@@ -1,8 +1,8 @@
 /* Gameday Picks pick reminders: the sender. An Apps Script project on the owner's own Google account (the account that
    owns the nates-toolbox Firebase project), so it reads Gameday Picks with the owner's own access and needs no key.
-   Every hour it reads this week's NFL games from ESPN, checks each player who turned reminders on (gp_remind/<uid>,
-   written by the app), and sends a phone notification through Firebase Cloud Messaging when one is due (remind.gs, the same
-   file as picks/remind.js). If the owner's own reminder can't reach a phone, it goes by email to the owner instead.
+   Every hour it reads this week's NFL games from ESPN and, only when a game kicks off within 2.5 hours, checks each player
+   who turned reminders on (gp_remind/<uid>, written by the app), and sends a phone notification through Firebase Cloud
+   Messaging when one is due (remind.gs, the same file as picks/remind.js). If the owner's own reminder can't reach a phone, it goes by email to the owner instead.
 
    Setup (once): make a new Apps Script project, add three files with these contents (Code.gs, remind.gs = picks/remind.js,
    and appsscript.json, shown under Project Settings > "Show appsscript.json manifest file in editor"), then run setup()
@@ -33,6 +33,9 @@ function run() {
   try {
     const now = Date.now();
     const week = nflWeek_(); if (!week || !Object.keys(week.games).length) return;
+    // Only ESPN is asked every hour. The database is read only when a game kicks off within the reminder window (2.5 hours),
+    // since nobody can be due a reminder otherwise. Most hours of the week this stops here.
+    if (!kickoffSoon_(week.games, now)) return;
     const players = remindPlayers_(week.key);
     if (!players.length) return;
     const props = PropertiesService.getScriptProperties();
@@ -46,6 +49,15 @@ function run() {
     });
     props.setProperty("sent", JSON.stringify(GPRemind.pruneSent(sent, now)));
   } finally { lock.releaseLock(); }
+}
+
+// A game that hasn't started kicks off between 5 minutes and 2.5 hours from now (the same window remind.gs uses).
+function kickoffSoon_(games, now) {
+  return Object.keys(games || {}).some(id => {
+    const g = games[id]; if (!g || (g.state || "pre") !== "pre") return false;
+    const mins = (new Date(g.date).getTime() - now) / 60000;
+    return mins >= GPRemind.SOON_MIN && mins <= GPRemind.LEAD_MIN;
+  });
 }
 
 /* ---------- a test, any time ---------- */

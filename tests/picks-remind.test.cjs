@@ -131,10 +131,23 @@ test('sender: a phone that is gone is dropped; the owner gets an email instead',
   eq(s.mail.length, 1); eq(s.mail[0].to, 'owner@example.com');
   assert(/5 games not picked/.test(s.mail[0].body));
 });
-test('sender: nothing outside the window', () => {
+test('sender: nothing outside the window, and the database is not read (only ESPN is asked)', () => {
   const st = baseState(); st.now = at('2026-11-19T15:00:00Z'); const s = sender(st);
   s.ctx.run();
   eq(s.calls.filter(c => c[1].includes('fcm.googleapis.com')).length, 0);
+  eq(s.calls.filter(c => c[1].includes('firestore.googleapis.com')).length, 0, 'no Firestore reads in a quiet hour');
+  eq(s.calls.filter(c => c[1].includes('site.api.espn.com')).length, 1);
+});
+test('sender: skipping quiet hours never drops a reminder: every hour of the week sends the same ones as reading the database every hour', () => {
+  const full = baseState(), skip = baseState(); const a = sender(full), b = sender(skip);
+  const vmRun = (s, st) => { s.ctx.run(); };
+  // the same week, run hourly from Wednesday to Tuesday, once with the quiet-hour check and once with it turned off
+  a.ctx.kickoffSoon_ = () => true;
+  let reads = 0; const t0 = at('2026-11-18T00:05:00Z');
+  for (let h = 0; h < 24 * 7; h++) { full.now = skip.now = t0 + h * 36e5; vmRun(a, full); const before = b.calls.length; vmRun(b, skip); reads += b.calls.slice(before).filter(c => c[1].includes('firestore.googleapis.com')).length; }
+  const sent = s => s.calls.filter(c => c[1].includes('fcm.googleapis.com')).map(c => JSON.parse(c[2]).message.token + ' ' + JSON.parse(c[2]).message.data.body);
+  assert(sent(a).length > 0, 'some reminders went out'); eq(JSON.stringify(sent(b)), JSON.stringify(sent(a)), 'same reminders');
+  const allReads = a.calls.filter(c => c[1].includes('firestore.googleapis.com')).length; assert(reads < allReads / 3, 'far fewer database reads: ' + reads + ' vs ' + allReads);
 });
 
 const failed = results.filter(r => !r[1]).length;
