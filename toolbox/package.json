@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-toolbox \"node --test tests/rules.test.mjs\""
+    "test": "firebase emulators:exec --only firestore --project demo-toolbox \"node --test tests/rules.test.mjs\"",
+    "test:join": "firebase emulators:exec --only firestore,auth --project demo-toolbox \"node --test tests/read20-join.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
