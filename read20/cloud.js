@@ -48,7 +48,7 @@
       fb.auth().onAuthStateChanged(u => {
         cloud.email = u && u.email || "";
         if (u) { const pk = pendingKey(), kk = pendingKid(), pc = pendingCode(); put(PEND, ""); put(PENDK, ""); put(PENDC, ""); if (pk) put(SHARE, pk); set("signedin"); if (pc) finishCode(pc); else if (kk) finishKid(kk); else sync(); }
-        else set("signedout", back ? "" : cloud.msg);
+        else { set("signedout", backErr); backErr = ""; }
         if (first) { first = false; ready = true; res(); }
       });
     })).then(() => {
@@ -129,7 +129,7 @@
   function schedule(ms) { if (!flag() || cloud.status === "off") return; if (ms == null && timer) return; clearTimeout(timer); timer = setTimeout(() => { timer = 0; sync(); }, ms == null ? 20000 : ms); } // at most one send per 20 seconds while she reads
 
   /* ----- iPhone home-screen app: sign in with Google by sending the phone there and back ----- */
-  let back = null;   // the Google sign-in this page was just handed, waiting for Firebase
+  let back = null, backErr = "";   // the Google sign-in this page was just handed (waiting for Firebase), or why one was turned away
   const iosApp = () => { try { return window.__r20Redirect === true || navigator.standalone === true; } catch (e) { return false; } };
   const here = () => location.origin + location.pathname.replace(/[^/]*$/, "");
   const rand = n => { const b = new Uint8Array(n); (window.crypto || window.msCrypto).getRandomValues(b); return Array.from(b, x => ("0" + x.toString(16)).slice(-2)).join(""); };
@@ -156,7 +156,7 @@
     const p = new URLSearchParams(h); let o = null; try { o = JSON.parse(get(OAUTH) || "null"); } catch (e) {} put(OAUTH, "");
     const t = p.get("id_token") || "", c = jwt(t);
     if (o && o.st === p.get("state") && Date.now() - o.at < 20 * 60 * 1000 && c && c.nonce === o.nonce && c.aud === o.cid && c.exp * 1000 > Date.now()) { back = t; flag(true); return; }
-    cloud.msg = p.get("error") === "access_denied" ? "" : "Sign-in did not finish. Try again.";
+    backErr = p.get("error") === "access_denied" ? "" : "Sign-in did not finish. Try again.";
   }
 
   cloud.init = (opts) => { getS = opts.get; apply = opts.apply; applyReader = opts.applyReader; kidJoin = opts.kidJoin; cloud.onchange = opts.onchange || cloud.onchange; takeBack(); if (flag()) start(); };
