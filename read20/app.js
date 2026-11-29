@@ -6,7 +6,7 @@
   const CL = window.R20Cloud, WD = window.R20Words, AU = window.R20Audio, I = window.R20Icons;
   // Anonymous "someone really used it" counts for the owner's numbers page: a phone code and the week, nothing else (see install.js).
   function count(kind) { try { if (window.nateCount) window.nateCount(kind); } catch (e) {} }
-  const BUILD = "2026-11-29";   // change on each release; shown in Settings so a phone that is behind is easy to spot
+  const BUILD = "2026-11-29.2";   // change on each release; shown in Settings so a phone that is behind is easy to spot
   const teen = () => S.lv === "older";   // older readers get the darker look with line icons
   const icon = (name, fallback, size) => (teen() ? I(name, size) : fallback);
   /* A computer (a mouse and a big screen, like a kids' laptop) or a phone or tablet. It only changes the words ("this computer"),
@@ -17,8 +17,9 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const today = () => window.__today || C.dayKey();
-  /* Which day reading counts for: today, or last night while finishing it in the morning (ui.makeup). */
-  const dayKey = () => ui.makeup || today();
+  /* Which day reading counts for: today, or last night while finishing it in the morning (ui.makeup). Finishing last night
+     ends by itself at noon, or once that night is no longer last night (the app was left open), so later reading counts for today. */
+  const dayKey = () => { if (ui.makeup && (ui.makeup !== C.addDays(today(), -1) || !(nowHour() < 12))) { ui.makeup = null; ui.pbm = ""; } return ui.makeup || today(); };
   const nowHour = () => new Date().getHours();
   const byId = {}; B.books.forEach(b => (byId[b.id] = b));
 
@@ -154,13 +155,13 @@
     const whole = Math.floor(ui.acc); ui.acc -= whole;
     if (whole > 0) { C.addSeconds(S, k, ui.book.id, whole); save(); count("reads"); }
     paintTimer();
-    const d = C.day(S, k);
-    if (before < C.goalSec(S) && C.daySec(S, k) >= C.goalSec(S) && d && !d.done) { d.done = 1; save(); count("goals"); celebrate(); }
+    const d = C.day(S, k), g = C.dayGoalSec(S, k);
+    if (before < g && C.daySec(S, k) >= g && d && !d.done) { d.done = 1; save(); count("goals"); celebrate(); }
     else if (d && d.done) { const m = R.active + "|" + k + "|" + Math.floor(C.daySec(S, k) / 60); if (ui.pbm !== m) { ui.pbm = m; checkBestDay(k); } }
   }
   function paintTimer() {
     const el = $("#tm"); if (!el) return;
-    const sec = C.daySec(S, dayKey()), goal = C.goalSec(S);
+    const k = dayKey(), sec = C.daySec(S, k), goal = C.dayGoalSec(S, k);
     $("#tmnum").textContent = C.fmtClock(sec);
     $("#tmgoal").textContent = sec >= goal ? (teen() ? "goal reached" : "goal reached! ⭐") : "of " + C.fmtClock(goal) + (ui.makeup ? " · last night" : "");
     $("#tmbar").style.width = Math.min(100, sec / goal * 100) + "%";
@@ -216,7 +217,7 @@
     let seen = {}; try { seen = JSON.parse(localStorage.getItem("read20.pb") || "{}"); } catch (e) {}
     const key = R.active + "|" + k; if (seen[key]) return;
     const sec = C.daySec(S, k), prev = C.bestDay(S, k);
-    if (sec < C.goalSec(S) || prev < C.goalSec(S) || sec <= prev) return;
+    const g = C.dayGoalSec(S, k); if (sec < g || prev < g || sec <= prev) return;
     seen[key] = 1; const ks = Object.keys(seen).slice(-40), o = {}; ks.forEach(x => (o[x] = 1)); try { localStorage.setItem("read20.pb", JSON.stringify(o)); } catch (e) {}
     banner((teen() ? I("star", 20) : "🏆") + " <b>New personal best!</b> " + mm(sec) + " minutes in one night");
     confetti(true);
@@ -240,13 +241,13 @@
     const m = ui.makeup ? null : C.makeup(S, today(), nowHour()); if (!m) return;
     const key = R.active + "|" + m.day, seen = mkSeen(); if (seen[key] || ui.mkAsked === key) return; ui.mkAsked = key;
     const o = sheet(`<div class="wordpop"><h2>${teen() ? "" : "🌅 "}Good morning${S.name ? ", " + esc(S.name) : ""}!</h2>
-      <p class="fine left" style="text-align:center">Last night you read ${Math.floor(m.sec / 60)} of ${S.goal} minutes. Want to finish the other ${Math.ceil(m.left / 60)} now?</p>
+      <p class="fine left" style="text-align:center">Last night you read ${Math.floor(m.sec / 60)} of ${m.goal} minutes. Want to finish the other ${Math.ceil(m.left / 60)} now?</p>
       <button class="btn" id="mkyes">Yes, finish last night</button><button class="btn alt" id="mkno">Not now</button></div>`);
     $("#mkyes").onclick = () => { closeOverlay(o, startMakeup); };
     $("#mkno").onclick = () => { const s2 = mkSeen(); s2[key] = 1; const ks = Object.keys(s2).slice(-30), out = {}; ks.forEach(x => (out[x] = 1)); try { localStorage.setItem("read20.mkno", JSON.stringify(out)); } catch (e) {} closeOverlay(o); };
   }
   function renderShelf() {
-    const k = dayKey(), sec = C.daySec(S, k), goal = C.goalSec(S), done = sec >= goal, streak = C.streak(S, k), offer = ui.makeup ? null : C.makeup(S, today(), nowHour());
+    const k = dayKey(), sec = C.daySec(S, k), goal = C.dayGoalSec(S, k), done = sec >= goal, streak = C.streak(S, k), offer = ui.makeup ? null : C.makeup(S, today(), nowHour());
     const fin = C.finishedIds(S), nx = nextUp(), left = Math.max(0, Math.ceil((goal - sec) / 60));
     const older = S.lv === "older";
     if (!ui.levelSet) { ui.level = nx.level || 1; ui.topic = nx.topic || "sports"; ui.levelSet = true; }
@@ -259,7 +260,7 @@
     <div class="home"><div class="hside">
     ${freshPhone() ? `<section class="nudge joincard"><b>Joining a family?</b><p>Got a code from a parent? Type it in to open your reader.</p><button class="btn" id="jcodego">Enter code</button></section>` : ""}
     <div class="readers" role="tablist" aria-label="Readers">${R.order.map(id => `<button role="tab" aria-selected="${id === R.active}" class="rd ${id === R.active ? "on" : ""}" data-id="${esc(id)}"><span class="av" aria-hidden="true">${avOf(id)}</span><span class="nm">${esc(who(R.profiles[id]))}</span></button>`).join("")}${kid() ? "" : '<button class="rd add" id="addrd" aria-label="Add a reader"><span class="av" aria-hidden="true">＋</span><span class="nm">Add</span></button>'}</div>
-    ${offer ? `<section class="nudge makeup"><b>${teen() ? "" : "🌅 "}Finish last night?</b><p>${S.name ? esc(S.name) + ", you" : "You"} read ${Math.floor(offer.sec / 60)} of ${S.goal} minutes last night. You have until noon to finish the other ${Math.ceil(offer.left / 60)}.</p><button class="btn" id="mkgo">Finish last night's reading</button></section>` : ""}
+    ${offer ? `<section class="nudge makeup"><b>${teen() ? "" : "🌅 "}Finish last night?</b><p>${S.name ? esc(S.name) + ", you" : "You"} read ${Math.floor(offer.sec / 60)} of ${offer.goal} minutes last night. You have until noon to finish the other ${Math.ceil(offer.left / 60)}.</p><button class="btn" id="mkgo">Finish last night's reading</button></section>` : ""}
     ${ui.makeup ? `<p class="nudge makeup"><b>Finishing last night.</b> Your reading now counts for last night.<br><button class="linkbtn" id="mkoff">Never mind, back to tonight</button></p>` : ""}
     <section class="today ${done ? "ok" : ""}">
       <div class="ringbox">${ring(sec, goal)}<div class="rtxt"><b>${Math.floor(sec / 60)}</b><span>min</span></div></div>
@@ -613,7 +614,7 @@
       $("#svc").onchange = () => { AU.setVoice($("#svc").value); AU.speak("Hello! Let's read a story together tonight.", getRate()); };
       $("#srt").onchange = () => { setRate(+$("#srt").value); AU.speak("This is how fast I will read.", getRate()); }; }
     if ($("#slk")) $("#slk").onchange = () => { setLook($("#slk").value); applyTheme(); };
-    $("#sd").onclick = () => { S.name = $("#sn").value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 20); S.av = av; if ($("#slv").value !== S.lv) { S.lv = $("#slv").value; ui.levelSet = false; } S.goal = +$("#sg").value; S.size = +$("#sz").value; S.say = $("#ss").checked; save(); closeOverlay(o); route(); };
+    $("#sd").onclick = () => { S.name = $("#sn").value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 20); S.av = av; if ($("#slv").value !== S.lv) { S.lv = $("#slv").value; ui.levelSet = false; } C.setGoal(S, +$("#sg").value); S.size = +$("#sz").value; S.say = $("#ss").checked; save(); closeOverlay(o); route(); };
   }
 
   /* Clears the saved copies of the app's files (never the reading log) and loads the newest version. */
@@ -790,7 +791,7 @@
       if (!$("#ccmsg")) { CL.onchange = prev; return; }
       if (kid()) { CL.onchange = prev; while (overlays.length) closeOverlay(overlays[overlays.length - 1]); stale = false; route(); return; }   // linked: show the reader
       const st = CL.status;
-      $("#ccmsg").textContent = st === "badcode" ? "That code didn't work. It may be used up or more than a day old. Ask for a new one."
+      $("#ccmsg").textContent = st === "badcode" ? "That code didn't work. It may be used up or more than a day old, or codes may not be turned on yet. Ask for a new one, or ask the parent for a reader link instead."
         : st === "badlink" ? "That code's reader wasn't found. Ask for a new code."
         : st === "denied" ? "Codes are not turned on yet. Ask the parent who sent it to publish the Read 20 rules."
         : st === "offline" ? "No signal right now. Try again when you have signal."
@@ -928,7 +929,8 @@
           const before = C.daySec(p, w.d);
           if (!C.addManual(p, w.d, C.WATCH_TITLE, w.min)) continue;
           added++; const d = C.day(p, w.d);
-          if (before < C.goalSec(p) && C.daySec(p, w.d) >= C.goalSec(p) && !d.done) { d.done = 1; count("goals"); if (id === R.active && w.d === dayKey()) party = true; }
+          const g = C.dayGoalSec(p, w.d);
+          if (before < g && C.daySec(p, w.d) >= g && !d.done) { d.done = 1; count("goals"); if (id === R.active && w.d === dayKey()) party = true; }
         }
         if (added) {
           save(true); count("reads"); store.idbAt = 0;
@@ -953,12 +955,20 @@
     n.querySelectorAll("button").forEach(b => (b.onclick = () => go(b.dataset.go)));
   }
 
+  /* Left open overnight, the home screen would still show last night (its star, minutes and ring) until reopened. When the
+     day changes, draw it again for today: now if nothing covers it, else as soon as the pop-up closes. Never mid-story. */
+  let shownDay = "";
+  function newDay() {
+    const t = today(); if (!shownDay) { shownDay = t; return; } if (t === shownDay) return; shownDay = t;
+    if (ui.book) return; if (document.querySelector(".overlay")) stale = true; else route();
+  }
   function init() {
     try { let d = localStorage.getItem("read20.dev"); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem("read20.dev", d); } C.dev = d; } catch (e) { C.dev = "t" + Math.random().toString(36).slice(2, 8); }
     load(); applyTheme();
     window.addEventListener("hashchange", route);
     window.addEventListener("pagehide", () => save(true));
-    document.addEventListener("visibilitychange", () => { if (document.hidden) { save(true); CL.flush(); } });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) { save(true); CL.flush(); } else newDay(); });
+    setInterval(newDay, 60000);
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {} // ask Chrome never to clear her log to free space
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
     /* Installed on a computer: Chrome opens an installed app in a smallish window the first time, so open it big once
@@ -971,7 +981,7 @@
       }
     } catch (e) {}
     CL.init({ get: () => R, apply: adopt, applyReader: adoptReader, kidJoin, onchange: cloudChanged });
-    route(); recover().then(() => { store.ready = true; save(true); });
+    shownDay = today(); route(); recover().then(() => { store.ready = true; save(true); });
     /* Back from signing in with Google in the middle of typing a code: show the code screen while it finishes. */
     if (CL.codePending() && !kid()) openCode(CL.codePending(), true);
     /* The watch: on open, whenever the app comes back on screen, and every 30 seconds while it is showing. */

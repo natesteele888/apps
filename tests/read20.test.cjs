@@ -111,6 +111,31 @@ const TODAY = '2026-11-08';
     eq(C.makeup(s, '2026-11-09', 12), null, 'not after noon'); eq(C.makeup(s, '2026-11-09', 19), null); eq(C.makeup(s, '2026-11-10', 8), null, 'only the night just before');
     C.addSeconds(s, '2026-11-08', 'a', 480); eq(C.makeup(s, '2026-11-09', 8), null, 'a finished night is not offered'); eq(C.makeup(C.empty(), '2026-11-09', 8), null, 'a night with no reading is not offered');
   });
+  /* An old-style save (no per-night goal, kept on this phone before phones were tracked): 5 short nights, a gap, then 40 nights
+     of 21 minutes ending last night. These counts are what the app showed before per-night goals existed. */
+  const oldLog = goal => { const days = {}; let k = C.addDays(TODAY, -47); for (let i = 0; i < 5; i++, k = C.addDays(k, 1)) days[k] = { done: 0, sec: 720, books: { a: { sec: 720, fin: 0 } }, extra: [] };
+    k = C.addDays(k, 2); for (let i = 0; i < 40; i++, k = C.addDays(k, 1)) days[k] = { done: 1, sec: 1260, books: { a: { sec: 1260, fin: i === 3 ? 1 : 0 } }, extra: [] }; return { v: 1, name: 'Reader', goal, days }; };
+  await test('core: a save from before nights kept their goal counts exactly as it always did, at every goal', () => {
+    const want = { 10: [40, 40, 45], 15: [40, 40, 40], 20: [40, 40, 40], 25: [0, 0, 0], 30: [0, 0, 0] };
+    for (const g of C.GOALS) {
+      const s = C.sanitize(oldLog(g)), nights = Object.keys(s.days).filter(k => C.isDone(s, k)).length;
+      eq([C.streak(s, TODAY), C.bestStreak(s), nights].join(), want[g].join(), 'goal ' + g); eq(C.total(s), 40 * 1260 + 5 * 720, 'total at goal ' + g);
+      const back = C.sanitize(JSON.parse(JSON.stringify(C.serialize(s)))); eq(C.streak(back, TODAY), want[g][0], 'saved and loaded again'); eq(C.total(back), C.total(s));
+      eq(Object.keys(back.days).filter(k => back.days[k].g).length, 0, 'loading and saving notes no goal on old nights');
+    }
+  });
+  await test('core: changing the goal keeps every night (and the streak) it already earned; new nights use the new goal', () => {
+    const s = C.sanitize(oldLog(20)); eq(C.streak(s, TODAY), 40);
+    eq(C.setGoal(s, 25), true); eq(s.goal, 25); eq(C.streak(s, TODAY), 40, 'raising the goal no longer wipes the streak'); eq(C.bestStreak(s), 40); eq(C.total(s), 40 * 1260 + 5 * 720, 'no time changed');
+    eq(C.isDone(s, C.addDays(TODAY, -47)), false, 'a short night stays short');
+    C.addSeconds(s, TODAY, 'a', 21 * 60); eq(C.isDone(s, TODAY), false, '21 minutes is not enough tonight on the new goal'); eq(C.streak(s, TODAY), 40);
+    C.addSeconds(s, TODAY, 'a', 4 * 60); eq(C.isDone(s, TODAY), true); eq(C.streak(s, TODAY), 41);
+    const back = C.sanitize(JSON.parse(JSON.stringify(C.serialize(s)))); eq(C.streak(back, TODAY), 41, 'the noted goals are saved'); eq(back.days[TODAY].g, 25); eq(back.days[C.addDays(TODAY, -1)].g, 20);
+    eq(C.setGoal(back, 10), true); eq(C.isDone(back, C.addDays(TODAY, -47)), true, 'lowering the goal still helps, as before'); eq(C.setGoal(back, 10), false, 'same goal: nothing to do'); eq(C.setGoal(back, 17), false, 'not a goal the app offers');
+    const m = C.sanitize(oldLog(20)), other = C.sanitize(oldLog(20)); C.setGoal(other, 30); eq(C.streak(C.merge(m, other), TODAY), 40, 'merged with a phone that raised the goal: still counted'); eq(C.streak(C.merge(other, m), TODAY), 40, 'either order');
+    const mk = C.sanitize({ goal: 20, days: { '2026-11-07': { parts: { a: { sec: 900, books: {}, extra: [] } } } } }); C.setGoal(mk, 30); const mm = C.makeup(mk, TODAY, 8);
+    eq(mm.left, 300, 'finishing last night needs last night\'s goal'); eq(mm.goal, 20);
+  });
   await test('core: longest streak, best day and the cheers for tonight', () => {
     const s = C.empty(); ['2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'].forEach(k => C.addSeconds(s, k, 'a', 1200)); C.addSeconds(s, '2026-11-01', 'a', 1500);
     eq(C.bestStreak(s), 4); eq(C.bestDay(s), 1500); eq(C.bestDay(s, '2026-11-01'), 1200);
@@ -880,6 +905,19 @@ const TODAY = '2026-11-08';
     await a.page.locator('#mkgo').click(); await a.page.locator('#mkoff').click(); await a.page.waitForSelector('#mkgo'); eq(await a.page.locator('#mkoff').count(), 0);
     const b = await morning({ at: '2026-11-09T14:00:00' }); await b.page.waitForTimeout(800); eq(await b.page.locator('#mkyes').count() + await b.page.locator('#mkgo').count(), 0, 'afternoon: no offer');
     const c = await morning({ sec: 0 }); await c.page.waitForTimeout(800); eq(await c.page.locator('#mkyes').count() + await c.page.locator('#mkgo').count(), 0, 'no reading last night: no offer');
+  });
+  await test('second chance: finishing last night ends at noon, so later reading counts for today', async () => {
+    const { page } = await morning({ at: '2026-11-09T11:57:00' }); await page.locator('#mkyes').click(); await page.waitForSelector('.makeup #mkoff');
+    await page.locator('.cover', { hasText: 'Sam the Cat' }).click(); await page.waitForSelector('.reader'); await page.locator('.w').first().click();
+    await readMin(page, 1); const last = await daySecOf(page, '2026-11-08'); assert.ok(last > 720, 'before noon it counts for last night');
+    await readMin(page, 4); eq(await daySecOf(page, '2026-11-08') < last + 200, true, 'after noon nothing more goes to last night'); assert.ok(await daySecOf(page, '2026-11-09') >= 120, 'it counts for today');
+    assert.ok(!/last night/.test(await page.locator('#tmgoal').innerText()), 'the timer no longer says last night');
+  });
+  await test('home screen: left open overnight, it redraws for the new day', async () => {
+    const o = await newPage(br, { today: TODAY }); await seedDays([TODAY], 1200)(o.page); await o.page.clock.install({ time: new Date('2026-11-08T21:00:00') }); await o.page.goto(srv.url); await o.page.waitForSelector('.cover');
+    const page = o.page; assert.ok(await page.locator('section.today.ok').count() === 1, 'tonight is done');
+    await page.evaluate(() => { window.__today = '2026-11-09'; }); await page.clock.runFor(61000);
+    await page.waitForFunction(() => !document.querySelector('section.today.ok')); assert.ok(/to go tonight|ready to read/i.test(await page.locator('section.today').innerText()), 'the new day starts at zero');
   });
   /* ============ the watch link (../watchlink.js, Firestore REST stubbed) ============ */
   const until = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('timed out waiting'); await new Promise(r => setTimeout(r, 40)); } };

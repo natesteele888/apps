@@ -57,7 +57,7 @@
   };
   const myPart = d => (d.parts || (d.parts = {}))[C.dev] || (d.parts[C.dev] = { sec: 0, books: {}, extra: [] });
   /* What gets saved and sent: only the parts (the totals are rebuilt on load). */
-  C.serialize = s => { const o = Object.assign({}, s, { days: {} }); for (const k of Object.keys(s.days)) o.days[k] = { done: s.days[k].done, parts: s.days[k].parts }; return o; };
+  C.serialize = s => { const o = Object.assign({}, s, { days: {} }); for (const k of Object.keys(s.days)) { const d = s.days[k]; o.days[k] = { done: d.done, parts: d.parts }; if (d.g) o.days[k].g = d.g; } return o; };
 
   /* Anything read back from storage goes through here, so a damaged save can't break the app. */
   C.sanitize = raw => {
@@ -74,6 +74,7 @@
     for (const k of Object.keys(days)) {
       if (!C.parseDay(k)) continue;
       const d = days[k] || {}, out = { sec: 0, done: d.done ? 1 : 0, books: {}, extra: [], parts: {} };
+      if (C.GOALS.includes(d.g)) out.g = d.g;   // the goal in force when this night was first logged (older saves have none)
       if (d.parts && typeof d.parts === "object") Object.keys(d.parts).slice(0, 12).forEach(dev => { const p = cleanPart(d.parts[dev]); if (p) out.parts[clean(dev, 12) || "x"] = p; });
       else { const p = cleanPart(d); if (p) out.parts.old = p; }   // a save from before phones were tracked separately: it all belongs to "old"
       C.derive(out); s.days[k] = out;
@@ -81,10 +82,21 @@
     return s;
   };
 
-  C.day = (s, k, make) => { if (!s.days[k] && make) s.days[k] = { sec: 0, done: 0, books: {}, extra: [], parts: {} }; return s.days[k]; };
+  /* Making or adding to a day notes the goal it is being read against (g), once, so changing the goal later can't undo it. */
+  C.day = (s, k, make) => { if (!s.days[k] && make) s.days[k] = { sec: 0, done: 0, books: {}, extra: [], parts: {} }; const d = s.days[k]; if (d && make && !d.g) d.g = s.goal; return d; };
   C.daySec = (s, k) => (s.days[k] ? s.days[k].sec : 0);
   C.goalSec = s => s.goal * 60;
-  C.isDone = (s, k) => C.daySec(s, k) >= C.goalSec(s);
+  /* The goal one night is judged by: the goal noted when it was logged, or the goal now if that is lower. So raising the goal
+     never takes a finished night (or a streak) away, and lowering it still helps. A night saved before goals were noted (no g)
+     is judged by the goal now, exactly as it always was. */
+  C.dayGoalSec = (s, k) => { const d = s.days[k], g = d && C.GOALS.includes(d.g) ? d.g : 0; return (g ? Math.min(g, s.goal) : s.goal) * 60; };
+  C.isDone = (s, k) => C.daySec(s, k) >= C.dayGoalSec(s, k);
+  /* Change the goal. Every night logged so far keeps the goal it was read against (the old one, unless it already has one). */
+  C.setGoal = (s, goal) => {
+    if (!C.GOALS.includes(goal) || goal === s.goal) return false;
+    for (const k of Object.keys(s.days)) { const d = s.days[k]; if (!d.g && d.sec > 0) d.g = s.goal; }
+    s.goal = goal; return true;
+  };
 
   /* Time spent in a story. Whole seconds only; the day total and the story total move together. */
   C.addSeconds = (s, k, id, sec) => {
@@ -106,9 +118,9 @@
      { day, sec, left } so the app can offer to finish it. Otherwise null. */
   C.makeup = (s, today, hour) => {
     if (!(hour >= 0 && hour < 12)) return null;
-    const day = C.addDays(today, -1), sec = C.daySec(s, day);
-    if (sec <= 0 || sec >= C.goalSec(s)) return null;
-    return { day, sec, left: C.goalSec(s) - sec };
+    const day = C.addDays(today, -1), sec = C.daySec(s, day), goal = C.dayGoalSec(s, day);
+    if (sec <= 0 || sec >= goal) return null;
+    return { day, sec, left: goal - sec, goal: goal / 60 };
   };
   C.finishedIds = s => { const out = {}; for (const k of Object.keys(s.days)) for (const id of Object.keys(s.days[k].books)) if (s.days[k].books[id].fin) out[id] = (out[id] || 0) + 1; return out; };
 
@@ -162,6 +174,7 @@
       const x = out.days[k], y = o.days[k];
       if (!x) { out.days[k] = y; continue; }
       x.done = x.done || y.done;
+      if (y.g && (!x.g || y.g < x.g)) x.g = y.g;   // two phones noted different goals for the night: the easier one, so a night is never lost
       for (const dev of Object.keys(y.parts)) {
         const px = x.parts[dev], py = y.parts[dev]; if (!px) { x.parts[dev] = py; continue; }
         px.sec = Math.max(px.sec, py.sec);
