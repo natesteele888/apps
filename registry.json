@@ -1190,12 +1190,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Nov 28, 2026",
-          "t": "Sponsors: money bar toward the season goal in Numbers and reports",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/8408236a4794519c998c069203f535225a39bf26"
+          "d": "Nov 29, 2026",
+          "t": "Hit-a-thon prize status for prize donors",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/f2b10c08422de4d75c73a6fab7add93913b22545"
         },
-        "version": "1.10.1",
+        "version": "1.10.2",
         "history": [
+          {
+            "v": "1.10.2",
+            "t": "Hit-a-thon prize status for prize donors"
+          },
           {
             "v": "1.10.1",
             "t": "Sponsors: money bar toward the season goal in Numbers and reports"
@@ -1211,10 +1215,6 @@
           {
             "v": "1.9.8",
             "t": "Sponsors list: end point first, folding sections with counts, jump chips"
-          },
-          {
-            "v": "1.9.7",
-            "t": "Sponsors: Needs a payment nudge section with a reminder to preview and send"
           }
         ],
         "caps": [
