@@ -6,6 +6,7 @@
 // around 01:00 UTC, and again 2026-11-18 04:16 UTC with the watch link's Schedule (sc) and Practice Clock (pk) fields.
 // Fairway's watch field (fg), its back-nine and fam fields, and My Stats (ps) on the watch link were published 2026-11-18 around 17:45 UTC.
 // gp_remind (Gameday Picks pick reminders) added 2026-11-19; not published yet.
+// r20_codes (Read 20 short reader codes) added 2026-11-29; not published yet.
 // OWNER_EMAIL stands in for Nate's sign-in email (this repo is public, so the
 // real address is not committed). Put the real address back before pasting
 // this into the console. Test: cd toolbox && npm install && npm test
@@ -176,6 +177,29 @@ service cloud.firestore {
         && key.matches('[a-z2-7]{20}')
         && request.resource.data.keys().hasOnly(['log', 'updated'])
         && request.resource.data.log is string && request.resource.data.log.size() <= 900000;
+    }
+    // ---------- Read 20 short reader codes: a 6-character code that stands in for a one-reader link ----------
+    // A parent makes a code that points at one reader's long r20_shared code. A short code can be guessed far more easily
+    // than the 20-character one, so it can't be read by guessing: the only way to see what it points at is to claim it
+    // first, and a claim works once (it writes who claimed it), only before it runs out (at most 25 hours after it was
+    // made), and only with a Google sign-in. After a claim only that account (and the parent who made it) can read it.
+    // Nobody can list codes. The parent can delete theirs; the account that claimed it deletes it once it is used.
+    match /r20_codes/{code} {
+      function r20google() { return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com'; }
+      allow list: if false;
+      allow create: if r20google() && code.matches('[A-HJKMNP-Z2-9]{6}')
+        && request.resource.data.keys().hasOnly(['key', 'owner', 'exp'])
+        && request.resource.data.keys().hasAll(['key', 'owner', 'exp'])
+        && request.resource.data.key is string && request.resource.data.key.matches('[a-z2-7]{20}')
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.exp is timestamp && request.resource.data.exp > request.time
+        && request.resource.data.exp <= request.time + duration.value(25, 'h');
+      allow update: if r20google() && !('by' in resource.data)
+        && request.time < resource.data.exp
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['by'])
+        && request.resource.data.by == request.auth.uid;
+      allow get: if r20google() && (resource.data.owner == request.auth.uid || resource.data.get('by', '') == request.auth.uid);
+      allow delete: if r20google() && (resource.data.owner == request.auth.uid || resource.data.get('by', '') == request.auth.uid);
     }
     // ---------- Catch Log (apps/catchlog): one fishing crew per long random code ----------
     // The document id is a long random code that only people given the crew link know. Any Google sign-in can

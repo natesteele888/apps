@@ -427,17 +427,31 @@ const TODAY = '2026-11-08';
   /* ============ cloud backup (Firebase stubbed: the real scripts live on gstatic, which tests can't reach) ============ */
   const FAKE_FB = `(function(){ if (window.firebase) return; var L = [], user = null; try { user = JSON.parse(localStorage.getItem('fakeUser')); } catch (e) {}
     function Tx() { this.w = []; } Tx.prototype.get = async function (r) { var d = await window.__fsGet(r.path); if (d && d.__deny) { var e = new Error('denied'); e.code = 'permission-denied'; throw e; } return { exists: d != null, data: function () { return d; } }; }; Tx.prototype.set = function (r, d) { this.w.push([r.path, d]); };
-    var auth = { get currentUser() { return user; }, onAuthStateChanged: function (cb) { L.push(cb); setTimeout(function () { cb(user); }, 0); }, signInWithPopup: async function () { user = { uid: window.__uid || 'parent1', email: 'parent@example.com' }; localStorage.setItem('fakeUser', JSON.stringify(user)); L.forEach(function (f) { f(user); }); }, signOut: async function () { user = null; localStorage.removeItem('fakeUser'); L.forEach(function (f) { f(null); }); } };
-    var fs = { collection: function (c) { return { doc: function (id) { var path = c + '/' + id; return { path: path, get: async function () { var d = await window.__fsGet(path); if (d && d.__deny) { var e = new Error('denied'); e.code = 'permission-denied'; throw e; } return { exists: d != null, data: function () { return d; } }; } }; } }; }, runTransaction: async function (fn) { var t = new Tx(); await fn(t); for (var i = 0; i < t.w.length; i++) await window.__fsSet(t.w[i][0], t.w[i][1]); } };
-    window.firebase = { apps: [], initializeApp: function () { this.apps.push(1); }, auth: Object.assign(function () { return auth; }, { GoogleAuthProvider: function () { this.setCustomParameters = function () {}; } }), firestore: Object.assign(function () { return fs; }, { FieldValue: { serverTimestamp: function () { return 'TS'; } } }) }; })();`;
+    var auth = { get currentUser() { return user; }, onAuthStateChanged: function (cb) { L.push(cb); setTimeout(function () { cb(user); }, 0); }, signInWithPopup: async function () { user = { uid: window.__uid || 'parent1', email: 'parent@example.com' }; localStorage.setItem('fakeUser', JSON.stringify(user)); L.forEach(function (f) { f(user); }); }, signInWithCredential: async function (c) { window.__cred = c; user = { uid: window.__uid || 'parent1', email: 'parent@example.com' }; localStorage.setItem('fakeUser', JSON.stringify(user)); L.forEach(function (f) { f(user); }); }, signOut: async function () { user = null; localStorage.removeItem('fakeUser'); L.forEach(function (f) { f(null); }); } };
+    var fs = { collection: function (c) { return { doc: function (id) { var path = c + '/' + id; var deny = function () { var e = new Error('denied'); e.code = 'permission-denied'; throw e; }; return { path: path, set: async function (d) { if (await window.__fsDoc('set', path, d, user && user.uid)) deny(); }, update: async function (d) { if (await window.__fsDoc('update', path, d, user && user.uid)) deny(); }, delete: async function () { if (await window.__fsDoc('delete', path, null, user && user.uid)) deny(); }, get: async function () { var d = await window.__fsGet(path, user && user.uid); if (d && d.__deny) { var e = new Error('denied'); e.code = 'permission-denied'; throw e; } return { exists: d != null, data: function () { return d; } }; } }; } }; }, runTransaction: async function (fn) { var t = new Tx(); await fn(t); for (var i = 0; i < t.w.length; i++) await window.__fsSet(t.w[i][0], t.w[i][1]); } };
+    window.firebase = { apps: [], initializeApp: function () { this.apps.push(1); }, auth: Object.assign(function () { return auth; }, { GoogleAuthProvider: Object.assign(function () { this.setCustomParameters = function () {}; }, { credential: function (t) { return { idToken: t }; } }) }), firestore: Object.assign(function () { return fs; }, { FieldValue: { serverTimestamp: function () { return 'TS'; } }, Timestamp: { fromMillis: function (ms) { return { ms: ms }; } } }) }; })();`;
   const cloudDb = new Map(); let fsDeny = false;
   const mkPhone = async (opts = {}) => {
     const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     let hits = 0; const paths = [];
-    await ctx.exposeFunction('__fsGet', async p => { paths.push('get ' + p); if (fsDeny) return { __deny: true }; return cloudDb.has(p) ? cloudDb.get(p) : null; });
+    await ctx.exposeFunction('__fsGet', async (p, uid) => { paths.push('get ' + p); if (fsDeny) return { __deny: true }; const d = cloudDb.has(p) ? cloudDb.get(p) : null;
+      if (/^r20_codes\//.test(p) && (!d || (d.owner !== uid && d.by !== uid))) return { __deny: true };   // like the rules: a code can only be read after claiming it
+      return d; });
+    await ctx.exposeFunction('__fsDoc', async (op, p, d, uid) => { paths.push(op + ' ' + p); if (fsDeny || !uid) return true; const cur = cloudDb.get(p);
+      if (op === 'set') { if (cur) return true; cloudDb.set(p, d); return false; }
+      if (op === 'update') { if (!cur || cur.by || Object.keys(d).join() !== 'by' || d.by !== uid) return true; cloudDb.set(p, { ...cur, by: uid }); return false; }
+      if (op === 'delete') { if (!cur || (cur.owner !== uid && cur.by !== uid)) return true; cloudDb.delete(p); return false; } return true; });
     await ctx.exposeFunction('__fsSet', async (p, d) => { paths.push('set ' + p); cloudDb.set(p, d); });
     await ctx.route(/gstatic\.com\/firebasejs/, r => { hits++; opts.offline ? r.abort() : r.fulfill({ contentType: 'text/javascript', body: FAKE_FB }); });
+    if (opts.ios) {
+      await ctx.route(/identitytoolkit\.googleapis\.com/, r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ authUri: 'https://accounts.google.com/o/oauth2/auth?client_id=123-test.apps.googleusercontent.com&redirect_uri=x' }) }));
+      await ctx.route(/accounts\.google\.com/, r => { const q = new URL(r.request().url()).searchParams; ctx.googleAsk = Object.fromEntries(q);
+        const b = o => Buffer.from(JSON.stringify(o)).toString('base64url'), tok = b({ alg: 'RS256' }) + '.' + b({ aud: q.get('client_id'), nonce: opts.badNonce ? 'nope' : q.get('nonce'), exp: 4102444800, email: 'mom@example.com' }) + '.sig';
+        const back = q.get('redirect_uri') + '#state=' + q.get('state') + '&id_token=' + tok + '&authuser=0';
+        r.fulfill({ contentType: 'text/html', body: '<script>location.replace(' + JSON.stringify(back) + ')</script>' }); });
+    }
     const o = await newPage(br, { context: ctx, today: TODAY }); await o.page.clock.install({ time: new Date('2026-11-08T19:00:00') }); if (opts.uid) await o.page.addInitScript(u => { window.__uid = u; }, opts.uid);
+    if (opts.ios) await o.page.addInitScript(() => { window.__r20Redirect = true; }); o.ctx = ctx;
     await o.page.goto(srv.url + (opts.hash || '')); await o.page.waitForSelector('.cover'); o.hits = () => hits; o.paths = paths; return o;
   };
   const logMin = async (page, title, min) => { await page.locator('#manual').click(); await page.fill('#mt', title); await page.fill('#mm', String(min)); await page.locator('#ms').click(); await page.waitForSelector('.cover'); };
@@ -939,6 +953,48 @@ const TODAY = '2026-11-08';
     await page.locator('#swdone').click(); eq(await page.locator('#party').count(), 0, 'nor on Settings once the watch closes'); await page.locator('#sd').click(); await page.clock.runFor(1000); await page.locator('#party').waitFor(); eq(r20Patch(w.patches[0]).today, 20); eq(r20Patch(w.patches[0]).name, '');
     assert.ok(/firestore\.googleapis\.com/.test(require('fs').readFileSync(path_.join(__dirname, '../apps/read20/sw.js'), 'utf8')), 'the service worker leaves the watch link alone');
     assert.ok(/\.\.\/watchlink\.js/.test(require('fs').readFileSync(path_.join(__dirname, '../apps/read20/index.html'), 'utf8')));
+  });
+  await test('reader codes: a new phone shows "Joining a family?" first; a phone with reading on it does not', async () => {
+    cloudDb.clear(); fsDeny = false; const a = await mkPhone();
+    assert.ok(await a.page.locator('.joincard #jcodego').isVisible(), 'Enter code is on the first screen'); eq(await a.page.locator('.joincard b').innerText(), 'Joining a family?');
+    const top = await a.page.evaluate(() => [document.querySelector('.joincard').getBoundingClientRect().top, document.querySelector('.today').getBoundingClientRect().top]); assert.ok(top[0] < top[1], 'the card is above tonight\'s reading');
+    await a.page.screenshot({ path: SHOTS + '/read20-joincard.png' });
+    await a.page.locator('#jcodego').click(); await a.page.locator('#ccode').waitFor(); eq(await a.page.locator('#ccgo').innerText(), 'Sign in with Google');
+    await a.page.fill('#ccode', 'abc'); await a.page.locator('#ccgo').click(); assert.ok(/doesn't look right/.test(await a.page.locator('#ccmsg').innerText())); eq(a.hits(), 0, 'nothing loaded for a code that is not a code');
+    await a.page.locator('#ccno').click(); await logMin(a.page, 'Read', 3); eq(await a.page.locator('.joincard').count(), 0, 'gone once the phone has reading');
+    const q = await a.page.evaluate(() => [R20Cloud.parseCode(' k7m-4tp '), R20Cloud.parseCode('K7M4TO'), R20Cloud.parseCode('K7M4T1'), R20Cloud.parseCode('K7M4TPX')]); eq(q.join('|'), 'K7M4TP|||', 'spaces, dashes and lower case are fine; O, 1 and wrong lengths are not codes');
+  });
+  await test('reader codes: a parent makes a code; an iPhone home-screen app types it, goes to Google and back, and lands on that one reader', async () => {
+    cloudDb.clear(); fsDeny = false;
+    const par = await mkPhone({ uid: 'parentC' }); await logMin(par.page, 'Parent-phone book', 10);
+    await par.page.locator('#addrd').click(); await par.page.fill('#rn', 'Kidcode'); await par.page.locator('#ra').click(); await par.page.waitForFunction(() => document.querySelector('.rd.on .nm').textContent === 'Kidcode');
+    await logMin(par.page, 'Kid book', 15); const kidId = await par.page.evaluate(() => R20App._root().active);
+    await par.page.locator('#gear').click(); await par.page.locator('#setcode').click(); await par.page.locator('#pcin').waitFor();
+    assert.ok(/Put Kidcode on another phone/.test(await par.page.locator('.sheet').last().innerText())); await par.page.locator('#pcin').click();
+    await par.page.locator('#pcmake').waitFor({ state: 'visible' }); await par.page.locator('#pcmake').click(); await par.page.locator('#pccode').waitFor({ state: 'visible' });
+    const code = (await par.page.locator('#pccode').innerText()).replace(/\s/g, ''); assert.ok(/^[A-HJKMNP-Z2-9]{6}$/.test(code), 'a 6 character code: ' + code);
+    const cdoc = cloudDb.get('r20_codes/' + code), key = await par.page.evaluate(id => R20Cloud.readerKeys()[id], kidId); assert.ok(cdoc && cdoc.key === key && cdoc.owner === 'parentC' && !cdoc.by, 'the code points at that reader\'s long code');
+    assert.ok(/good until/.test(await par.page.locator('#pcmsg').innerText())); assert.ok(await par.page.locator('#pcsend').isVisible()); await par.page.screenshot({ path: SHOTS + '/read20-makecode.png' });
+    await par.page.locator('#pcdone').click(); await par.page.locator('#sd').click();
+    // the iPhone: a brand new install in home-screen mode
+    const mom = await mkPhone({ uid: 'momC', ios: true }); await mom.page.locator('#jcodego').click(); await mom.page.fill('#ccode', code.toLowerCase().slice(0, 3) + ' ' + code.slice(3)); eq(await mom.page.inputValue('#ccode'), code, 'typed in capitals for her');
+    await mom.page.locator('#ccgo').click();
+    await mom.page.waitForFunction(() => R20Cloud.kid() && document.querySelector('.rd.on .nm') && document.querySelector('.rd.on .nm').textContent === 'Kidcode', null, { timeout: 10000 });
+    const ask = mom.ctx.googleAsk; eq(ask.response_type, 'id_token'); eq(ask.client_id, '123-test.apps.googleusercontent.com'); assert.ok(/\/read20\/$/.test(ask.redirect_uri), 'Google sends her back to the app: ' + ask.redirect_uri); assert.ok(ask.nonce && ask.state);
+    eq(await mom.page.evaluate(() => location.hash), '', 'the sign-in is taken off the address'); eq(await mom.page.evaluate(() => localStorage.getItem('read20.oauth')), null);
+    eq(await mom.page.locator('.rd[data-id]').count(), 1, 'one reader only'); eq(await mom.page.locator('#addrd').count(), 0); eq(await mom.page.locator('.joincard').count(), 0); eq(await mom.page.locator('.overlay').count(), 0, 'no pop-ups left');
+    eq(await sec(mom.page), 15 * 60, 'the reader\'s 15 minutes are there'); assert.ok(!cloudDb.has('r20_codes/' + code), 'a used code is deleted');
+    for (const p of mom.paths) assert.ok(p.endsWith('r20_codes/' + code) || p.endsWith('r20_shared/' + key), 'the iPhone touched ' + p);
+    await mom.page.screenshot({ path: SHOTS + '/read20-codejoined.png' });
+    // the same code again, on another phone: used up
+    const other = await mkPhone({ uid: 'stranger' }); await other.page.locator('#jcodego').click(); await other.page.fill('#ccode', code); await other.page.locator('#ccgo').click();
+    await other.page.waitForFunction(() => /didn't work/.test(document.querySelector('#ccmsg').textContent)); eq(await other.page.evaluate(() => R20Cloud.kid()), null);
+  });
+  await test('reader codes: a trip back from Google that this phone did not start signs nothing in', async () => {
+    cloudDb.clear(); fsDeny = false;
+    const mom = await mkPhone({ uid: 'momD', ios: true, badNonce: true }); await mom.page.locator('#jcodego').click(); await mom.page.fill('#ccode', 'ABCDEF'); await mom.page.locator('#ccgo').click();
+    await mom.page.waitForFunction(() => document.querySelector('#ccmsg') && /did not finish/.test(document.querySelector('#ccmsg').textContent), null, { timeout: 10000 });
+    eq(await mom.page.evaluate(() => window.__cred === undefined), true, 'nothing was handed to Firebase'); eq(await mom.page.evaluate(() => R20Cloud.kid()), null);
   });
   await test('offline: the service worker caches the app and it reopens with no network', async () => {
     const o = await newPage(br, { sw: true, today: TODAY }); const { page, ctx } = o;

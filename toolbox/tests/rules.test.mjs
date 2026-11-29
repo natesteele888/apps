@@ -2,8 +2,9 @@
 // Uses fake test accounts only. OWNER_EMAIL in the rules is swapped for a test address.
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, getDocs, collection, deleteDoc, query, where, orderBy, limitToLast, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, getDocs, collection, deleteDoc, query, where, orderBy, limitToLast, updateDoc, writeBatch, Timestamp } from 'firebase/firestore';
 
 const OWNER = 'owner@example.com';
 let env;
@@ -295,6 +296,67 @@ test('read20 shared: the code must be 20 letters/digits, and the document only t
   await assertFails(setDoc(doc(g('dad'), 'r20_shared/' + KEY), { ...r20Data, extra: 1 }));
 });
 
+
+// ---------- Read 20 short reader codes (r20_codes/<6 characters>) ----------
+const CODE = 'K7M4TP';
+const soon = (h) => Timestamp.fromMillis(Date.now() + h * 3600 * 1000);
+const codeData = (owner = 'dad', h = 24) => ({ key: KEY, owner, exp: soon(h) });
+const putCode = async (data, id = CODE) => env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'r20_codes/' + id), data); });
+
+test('read20 codes: a parent makes a code for one reader; it must look right and run out within a day', async () => {
+  await assertSucceeds(setDoc(doc(g('dad'), 'r20_codes/' + CODE), codeData()));
+  await assertSucceeds(getDoc(doc(g('dad'), 'r20_codes/' + CODE)), 'the parent can see their own code');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/k7m4tp'), codeData()), 'lower case is not a code');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/K7M4T'), codeData()), 'too short');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/K7M4TO'), codeData()), 'O is never in a code');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/AAAAA1'), codeData()), '1 is never in a code');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/AAAAAB'), codeData('dad', 48)), 'two days is too long');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/AAAAAC'), codeData('dad', -1)), 'already run out');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/AAAAAD'), { ...codeData(), exp: 123 }), 'exp must be a time');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/AAAAAE'), codeData('someoneelse')), 'owner must be the signed-in parent');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/AAAAAF'), { ...codeData(), key: 'short' }), 'must point at a 20-character code');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/AAAAAG'), { ...codeData(), by: 'dad' }), 'no claim at birth');
+  await assertFails(setDoc(doc(g('dad'), 'r20_codes/AAAAAH'), { key: KEY, owner: 'dad' }), 'exp is required');
+  await assertFails(setDoc(doc(anonUser(), 'r20_codes/AAAAAJ'), codeData('anon1')), 'anonymous sessions cannot make codes');
+  await assertFails(setDoc(doc(anon(), 'r20_codes/AAAAAK'), codeData()), 'signed-out visitors cannot make codes');
+});
+test('read20 codes: a code cannot be read by guessing; you have to claim it, and only with a Google sign-in', async () => {
+  await putCode(codeData());
+  await assertFails(getDoc(doc(g('mom'), 'r20_codes/' + CODE)), 'an unclaimed code shows nothing to someone who only knows the 6 characters');
+  await assertFails(getDoc(doc(g('mom'), 'r20_codes/ZZZZZZ')), 'a missing code looks the same as one you may not read');
+  await assertFails(getDocs(collection(g('mom'), 'r20_codes')), 'no listing');
+  await assertFails(getDoc(doc(anon(), 'r20_codes/' + CODE)));
+  await assertFails(updateDoc(doc(anonUser(), 'r20_codes/' + CODE), { by: 'anon1' }), 'anonymous sessions cannot claim');
+  await assertFails(updateDoc(doc(anon(), 'r20_codes/' + CODE), { by: 'x' }));
+});
+test('read20 codes: a claim works once; after it, only that account and the parent can read it', async () => {
+  await putCode(codeData());
+  await assertFails(updateDoc(doc(g('mom'), 'r20_codes/' + CODE), { by: 'someoneelse' }), 'a claim names the account making it');
+  await assertFails(updateDoc(doc(g('mom'), 'r20_codes/' + CODE), { by: 'mom', key: 'abcdefghijklmnopqrsz' }), 'a claim cannot change what it points at');
+  await assertFails(updateDoc(doc(g('mom'), 'r20_codes/' + CODE), { by: 'mom', exp: soon(20) }), 'a claim cannot change when it runs out');
+  await assertSucceeds(updateDoc(doc(g('mom'), 'r20_codes/' + CODE), { by: 'mom' }));
+  const snap = await assertSucceeds(getDoc(doc(g('mom'), 'r20_codes/' + CODE))); assert.equal(snap.data().key, KEY);
+  await assertSucceeds(getDoc(doc(g('dad'), 'r20_codes/' + CODE)), 'the parent still sees it');
+  await assertFails(updateDoc(doc(g('stranger'), 'r20_codes/' + CODE), { by: 'stranger' }), 'a second claim fails');
+  await assertFails(updateDoc(doc(g('mom'), 'r20_codes/' + CODE), { by: 'mom' }), 'even the same account cannot claim twice');
+  await assertFails(getDoc(doc(g('stranger'), 'r20_codes/' + CODE)), 'nobody else can read it');
+  await assertFails(deleteDoc(doc(g('stranger'), 'r20_codes/' + CODE)));
+  await assertSucceeds(deleteDoc(doc(g('mom'), 'r20_codes/' + CODE)), 'the account that used it cleans it up');
+});
+test('read20 codes: a code that has run out cannot be claimed; the parent can cancel one', async () => {
+  await putCode({ key: KEY, owner: 'dad', exp: Timestamp.fromMillis(Date.now() - 60000) });
+  await assertFails(updateDoc(doc(g('mom'), 'r20_codes/' + CODE), { by: 'mom' }), 'run out');
+  await putCode(codeData(), 'AAAAAA');
+  await assertFails(deleteDoc(doc(g('mom'), 'r20_codes/AAAAAA')), 'someone who has not claimed it cannot delete it');
+  await assertSucceeds(deleteDoc(doc(g('dad'), 'r20_codes/AAAAAA')), 'the parent cancels it');
+  await assertFails(updateDoc(doc(g('mom'), 'r20_codes/AAAAAA'), { by: 'mom' }), 'a cancelled code is gone');
+});
+test('read20 codes: claiming a code gives nothing beyond the one reader link; the family backup stays private', async () => {
+  await putCode(codeData()); await assertSucceeds(updateDoc(doc(g('mom'), 'r20_codes/' + CODE), { by: 'mom' }));
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'r20_users/dad'), r20Data); });
+  await assertFails(getDoc(doc(g('mom'), 'r20_users/dad')));
+  await assertFails(getDoc(doc(g('mom'), 'projects/p1')));
+});
 
 // ---------- Catch Log crews (apps/catchlog) ----------
 const CREW = 'abcdefghjkmnpqrstuv2345k9x';

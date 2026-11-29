@@ -363,3 +363,9 @@ html.night{color-scheme:dark;--bg:#1a1626;--ink:#efe6d4;--soft:#a79fbd;--card:#2
   .reader:not(.older) .rtop{padding:6px 0}
   .pgbtn{height:66px}
 }
+/* Short reader codes: big, easy to read and type */
+.sheet input.codein{font-size:2rem;font-weight:700;letter-spacing:.3em;text-align:center;text-transform:uppercase;min-height:64px}
+.bigcode{font-size:2.6rem;font-weight:700;letter-spacing:.2em;text-align:center;padding:14px;margin:8px 0;border:3px dashed var(--pur);border-radius:18px;user-select:all}
+.bigcode[hidden]{display:none}
+.nudge.joincard{background:#fff3c4;border-color:#ffd84d;margin-top:0}.night .nudge.joincard{background:#40361a;border-color:#a88420}.teen .nudge.joincard{background:var(--card);border-color:var(--line)}
+.nudge.joincard .btn{margin:10px 0 2px}

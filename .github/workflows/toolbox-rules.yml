@@ -1,11 +1,12 @@
 name: Toolbox rules tests
-# Runs toolbox/tests/rules.test.mjs against the Firestore emulator whenever the Toolbox rules or their tests change.
+# Runs toolbox/tests/rules.test.mjs against the Firestore emulator whenever the Toolbox rules or their tests change,
+# and the Read 20 code join (tests/read20-join.mjs: the app's cloud.js with the Auth and Firestore emulators).
 on:
   pull_request:
-    paths: ["toolbox/firestore.rules", "toolbox/tests/**", "toolbox/package*.json", ".github/workflows/toolbox-rules.yml"]
+    paths: ["toolbox/firestore.rules", "toolbox/tests/**", "toolbox/package*.json", "toolbox/firebase.json", "read20/cloud.js", "read20/core.js", ".github/workflows/toolbox-rules.yml"]
   push:
     branches: [main]
-    paths: ["toolbox/firestore.rules", "toolbox/tests/**", "toolbox/package*.json", ".github/workflows/toolbox-rules.yml"]
+    paths: ["toolbox/firestore.rules", "toolbox/tests/**", "toolbox/package*.json", "toolbox/firebase.json", "read20/cloud.js", "read20/core.js", ".github/workflows/toolbox-rules.yml"]
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -26,3 +27,4 @@ jobs:
           java-version: "21"
       - run: npm ci
       - run: npm test
+      - run: npm run test:join

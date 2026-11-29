@@ -6,7 +6,7 @@
   const CL = window.R20Cloud, WD = window.R20Words, AU = window.R20Audio, I = window.R20Icons;
   // Anonymous "someone really used it" counts for the owner's numbers page: a phone code and the week, nothing else (see install.js).
   function count(kind) { try { if (window.nateCount) window.nateCount(kind); } catch (e) {} }
-  const BUILD = "2026-11-17";   // change on each release; shown in Settings so a phone that is behind is easy to spot
+  const BUILD = "2026-11-29";   // change on each release; shown in Settings so a phone that is behind is easy to spot
   const teen = () => S.lv === "older";   // older readers get the darker look with line icons
   const icon = (name, fallback, size) => (teen() ? I(name, size) : fallback);
   /* A computer (a mouse and a big screen, like a kids' laptop) or a phone or tablet. It only changes the words ("this computer"),
@@ -68,6 +68,8 @@
   }
   /* A child's own phone, linked to one reader: it shows only that reader and none of the parent screens. */
   const kid = () => { const k = CL.kid(); return !!(k && R.profiles[k.id]); };
+  /* A brand new install: one empty reader, nothing read, not linked or shared. It shows "Joining a family? Enter code" first. */
+  const freshPhone = () => !kid() && R.order.length === 1 && C.totalAll(R) === 0 && !CL.shareKey() && !Object.keys(CL.readerKeys()).length;
   const bkDate = () => R.order.reduce((m, i) => (R.profiles[i].bk > m ? R.profiles[i].bk : m), "");
   const markBackup = () => R.order.forEach(i => (R.profiles[i].bk = today()));
   const who = p => p.name || "Reader";
@@ -255,6 +257,7 @@
     <header class="top"><h1>${icon("logo", "📖 ")}Read ${S.goal}</h1><span class="cloudbadge" id="cloudbadge" title="Backed up online" ${CL.status === "ok" ? "" : "hidden"}>☁️✓</span>${teen() ? "" : `<button class="icon moon" id="moon" aria-label="${night() ? "Switch to light screen" : "Switch to dark screen (easier on the eyes in bed)"}">${night() ? "☀️" : "🌙"}</button>`}<button class="icon" id="gear" aria-label="Settings">${icon("sliders", "⚙️")}</button></header>
     ${warnHtml()}
     <div class="home"><div class="hside">
+    ${freshPhone() ? `<section class="nudge joincard"><b>Joining a family?</b><p>Got a code from a parent? Type it in to open your reader.</p><button class="btn" id="jcodego">Enter code</button></section>` : ""}
     <div class="readers" role="tablist" aria-label="Readers">${R.order.map(id => `<button role="tab" aria-selected="${id === R.active}" class="rd ${id === R.active ? "on" : ""}" data-id="${esc(id)}"><span class="av" aria-hidden="true">${avOf(id)}</span><span class="nm">${esc(who(R.profiles[id]))}</span></button>`).join("")}${kid() ? "" : '<button class="rd add" id="addrd" aria-label="Add a reader"><span class="av" aria-hidden="true">＋</span><span class="nm">Add</span></button>'}</div>
     ${offer ? `<section class="nudge makeup"><b>${teen() ? "" : "🌅 "}Finish last night?</b><p>${S.name ? esc(S.name) + ", you" : "You"} read ${Math.floor(offer.sec / 60)} of ${S.goal} minutes last night. You have until noon to finish the other ${Math.ceil(offer.left / 60)}.</p><button class="btn" id="mkgo">Finish last night's reading</button></section>` : ""}
     ${ui.makeup ? `<p class="nudge makeup"><b>Finishing last night.</b> Your reading now counts for last night.<br><button class="linkbtn" id="mkoff">Never mind, back to tonight</button></p>` : ""}
@@ -289,6 +292,7 @@
     $("#next").onclick = () => go("b/" + nx.id);
     $("#manual").onclick = openManual;
     if ($("#bknow")) $("#bknow").onclick = openSafe;
+    if ($("#jcodego")) $("#jcodego").onclick = () => openCode("");
     document.querySelectorAll(".lv").forEach(b => (b.onclick = () => { if (b.dataset.tp) ui.topic = b.dataset.tp; else ui.level = +b.dataset.lv; renderShelf(); }));
     const on = document.querySelector(".lv.on"); if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest" });
     document.querySelectorAll(".cover").forEach(b => (b.onclick = () => go("b/" + b.dataset.id)));
@@ -578,6 +582,7 @@
         ${teen() ? "" : `<label>Screen look (this ${PH})<select id="slk">${[["auto", "Match my " + PH], ["light", "Light"], ["dark", "Dark (easy on the eyes in bed)"]].map(([v, t]) => `<option value="${v}" ${getLook() === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>`}
         <label class="chk"><input type="checkbox" id="ss" ${S.say ? "checked" : ""}> Say a word out loud when it is tapped</label>
         ${AU.canSpeak() ? `<label>Reading voice (this ${PH})<select id="svc"></select></label><label>Voice speed<select id="srt">${SPEEDS.map(([v, t]) => `<option value="${v}" ${Math.abs(getRate() - v) < 0.02 ? "selected" : ""}>${t}</option>`).join("")}</select></label><p class="fine left" id="svh">Pick the most natural-sounding one. Voices that say "Enhanced", "Natural" or "Premium" sound the most like a person.</p>` : ""}
+        ${kid() ? "" : `<button class="btn alt" id="setcode">📲 Put ${esc(who(S))} on another phone…</button>`}
         ${WL ? `<button class="btn alt" id="setwatch">⌚ Time reading on a watch…</button>` : ""}
         ${R.order.length > 1 && !kid() ? `<button class="linkbtn danger" id="srm">Remove ${esc(who(S))}…</button>` : ""}
       </section>
@@ -594,6 +599,7 @@
     wireAvatars(o, a => (av = a));
     if ($("#setsafe")) $("#setsafe").onclick = openSafe;
     if ($("#setwatch")) $("#setwatch").onclick = openWatch;
+    if ($("#setcode")) $("#setcode").onclick = openPutReader;
     if ($("#kunlink")) $("#kunlink").onclick = () => { if (confirm("Stop linking this " + PH + "? It keeps the reading it has, but it stops syncing with the parent's phone.")) { CL.unlinkKid(); closeOverlay(o); route(); } };
     $("#srefresh").onclick = refreshApp;
     if ($("#srm")) $("#srm").onclick = () => removeReader(o);
@@ -687,7 +693,7 @@
     $("#rlsend").onclick = async () => { const url = CL.readerLink(CL.readerKeys()[R.active]), text = "Open this link on the phone that should read " + who(S) + "'s stories:"; try { if (navigator.share) { await navigator.share({ title: "Read 20 reader link", text, url }); return; } } catch (e) { if (e && e.name === "AbortError") return; } try { await navigator.clipboard.writeText(url); $("#rlmsg").textContent = "Link copied. Paste it into a text message."; } catch (e) { $("#rlmsg").textContent = url; } };
     $("#rlcopy").onclick = async () => { const url = CL.readerLink(CL.readerKeys()[R.active]); try { await navigator.clipboard.writeText(url); $("#rlmsg").textContent = "Link copied. Paste it into a text message."; } catch (e) { $("#rlmsg").textContent = url; } };
     $("#rlstop").onclick = () => { CL.unlinkReader(R.active); paintReader(); };
-    $("#rgo").onclick = () => { const k = CL.parseReaderKey($("#rcode").value); if (!k) { $("#rlmsg").textContent = "That does not look like a Read 20 reader link or code."; return; } openJoinReader(k); };
+    $("#rgo").onclick = () => { const sc = CL.parseCode($("#rcode").value); if (sc) { openCode(sc); return; } const k = CL.parseReaderKey($("#rcode").value); if (!k) { $("#rlmsg").textContent = "That does not look like a Read 20 reader link or code."; return; } openJoinReader(k); };
     $("#cin").onclick = () => CL.signIn();
     $("#shmake").onclick = async () => { $("#shmsg").textContent = "Making the link…"; const k = await CL.makeShare(); paintCloud(); if (!k) $("#shmsg").textContent = "Could not make the link. Check the signal, and that the cloud backup is allowed."; };
     $("#shsend").onclick = () => shareLink($("#shmsg"));
@@ -766,6 +772,82 @@
     CL.onchange = () => { prev(); update(); };
     $("#jrno").onclick = () => { CL.forgetJoin(); closeOverlay(o); };
     $("#jryes").onclick = async () => { $("#jrmsg").textContent = "Linking…"; $("#jryes").disabled = true; const ok = await CL.joinReader(key); $("#jryes").disabled = false; if (ok) { const el = document.querySelector(".overlay"); if (el === o) closeOverlay(o); } update(); };
+  }
+
+  /* ---------- short reader codes: the simple way to put one reader on another phone ---------- */
+  /* The other phone (a new install): type the 6-character code, sign in with Google once, and this phone becomes that reader's phone. */
+  function openCode(prefill, waiting) {
+    const signed = !!CL.email;
+    const o = sheet(`<h2>Enter your code</h2>
+      <p>Type the code you were sent. It has 6 letters and numbers.</p>
+      <input id="ccode" class="codein" maxlength="9" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Code" placeholder="ABC123" value="${esc(prefill || "")}">
+      <p class="fine left">${signed ? "Tap Join to finish." : "Then tap the button and sign in with Google. Any Google account works."} This ${PH} will show just that one reader.</p>
+      <p class="fine left codemsg" id="ccmsg" role="status"></p>
+      <button class="btn" id="ccgo">${signed ? "Join" : "Sign in with Google"}</button>
+      <button class="linkbtn" id="ccno">Not now</button>`);
+    const prev = CL.onchange;
+    const update = () => {
+      if (!$("#ccmsg")) { CL.onchange = prev; return; }
+      if (kid()) { CL.onchange = prev; while (overlays.length) closeOverlay(overlays[overlays.length - 1]); stale = false; route(); return; }   // linked: show the reader
+      const st = CL.status;
+      $("#ccmsg").textContent = st === "badcode" ? "That code didn't work. It may be used up or more than a day old. Ask for a new one."
+        : st === "badlink" ? "That code's reader wasn't found. Ask for a new code."
+        : st === "denied" ? "Codes are not turned on yet. Ask the parent who sent it to publish the Read 20 rules."
+        : st === "offline" ? "No signal right now. Try again when you have signal."
+        : st === "loading" || st === "signedin" ? "Opening your reader…"
+        : st === "signedout" && CL.msg ? CL.msg : "";
+      const busy = st === "loading" || st === "signedin"; $("#ccgo").disabled = busy;
+    };
+    CL.onchange = () => { prev(); update(); };
+    const box = $("#ccode");
+    box.oninput = () => { const v = box.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); if (box.value !== v) box.value = v; };
+    $("#ccno").onclick = () => { CL.forgetJoin(); closeOverlay(o); };
+    $("#ccgo").onclick = async () => {
+      const code = CL.parseCode(box.value);
+      if (!code) { $("#ccmsg").textContent = "That doesn't look right. The code has 6 letters and numbers."; box.focus(); return; }
+      $("#ccmsg").textContent = "Opening your reader…"; $("#ccgo").disabled = true;
+      await CL.joinCode(code); update();
+    };
+    if (waiting) update(); else setTimeout(() => { try { if (!prefill) box.focus(); } catch (e) {} }, 50);
+  }
+  /* A parent's phone: make a code for the reader that is open, and text it. */
+  function openPutReader() {
+    const id = R.active, nm = who(S);
+    const o = sheet(`<h2>Put ${esc(nm)} on another phone</h2>
+      <p>Make a short code and text it. On the other phone they open Read 20, tap <b>Enter code</b>, type it and sign in with Google. That phone shows only ${esc(nm)}, and the reading adds up on both phones.</p>
+      <p class="fine left" id="pcmsg" role="status"></p>
+      <div class="bigcode" id="pccode" hidden></div>
+      <button class="btn" id="pcin" hidden>Sign in with Google first</button>
+      <button class="btn" id="pcmake" hidden>Make a code</button>
+      <button class="btn" id="pcsend" hidden>📤 Text the code</button>
+      <button class="btn alt" id="pcnew" hidden>Make a new code</button>
+      <p class="fine left">A code works once and runs out after 24 hours. Making a new one cancels the old one.</p>
+      <div class="row"><button class="btn" id="pcdone">Done</button></div>`);
+    let busy = false;
+    const paint = () => {
+      if (!$("#pcmsg")) return;
+      const st = CL.status, signed = st === "ok" || st === "signedin" || (st === "offline" && CL.email), c = CL.codeFor(id);
+      $("#pcin").hidden = signed || st === "loading"; $("#pcmake").hidden = !signed || !!c || busy; $("#pcsend").hidden = $("#pcnew").hidden = !c || busy;
+      $("#pccode").hidden = !c; if (c) $("#pccode").textContent = c.code.slice(0, 3) + " " + c.code.slice(3);
+      if (busy) return;
+      $("#pcmsg").textContent = c ? "Code for " + nm + ", good until " + new Date(c.exp).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) + ":" : signed ? "" : st === "loading" ? "Checking the sign-in…" : "Sign in with Google once on this " + PH + " (it also backs up the reading log).";
+    };
+    const prev = CL.onchange; CL.onchange = () => { prev(); if (!$("#pcmsg")) { CL.onchange = prev; return; } paint(); };
+    paint();
+    const make = async () => {
+      busy = true; paint(); $("#pcmsg").textContent = "Making the code…";
+      const c = await CL.makeCode(id); busy = false; paint();
+      if (!c) $("#pcmsg").textContent = "Could not make a code. Check the signal, and that the Read 20 rules are published.";
+    };
+    $("#pcin").onclick = () => CL.signIn();
+    $("#pcmake").onclick = make; $("#pcnew").onclick = make;
+    $("#pcsend").onclick = async () => {
+      const c = CL.codeFor(id); if (!c) return;
+      const text = "Here is " + nm + "'s Read 20 code: " + c.code + "\nOpen Read 20, tap Enter code, type it in, then sign in with Google. It works once, for 24 hours.";
+      try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+      try { await navigator.clipboard.writeText(text); $("#pcmsg").textContent = "Copied. Paste it into a text message."; } catch (e) { $("#pcmsg").textContent = text; }
+    };
+    $("#pcdone").onclick = () => closeOverlay(o);
   }
 
   /* ---------- family link: one log for two homes ---------- */
@@ -890,6 +972,8 @@
     } catch (e) {}
     CL.init({ get: () => R, apply: adopt, applyReader: adoptReader, kidJoin, onchange: cloudChanged });
     route(); recover().then(() => { store.ready = true; save(true); });
+    /* Back from signing in with Google in the middle of typing a code: show the code screen while it finishes. */
+    if (CL.codePending() && !kid()) openCode(CL.codePending(), true);
     /* The watch: on open, whenever the app comes back on screen, and every 30 seconds while it is showing. */
     if (WL) {
       watchSync();
