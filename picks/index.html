@@ -369,7 +369,10 @@ function subscribeAll(){
   ensureSel();
   setTimeout(watchSync,4000); // once the players and picks have loaded
 }
-let rr;function rerender(){clearTimeout(rr);rr=setTimeout(()=>{const a=document.activeElement;if(a&&a.tagName==="INPUT")return;render()},60)}
+/* Live updates redraw the page, except while a box is being typed in (a redraw would wipe it). Then the redraw waits and
+   happens as soon as the box loses focus, so no update is lost. */
+let rr,rrWait=false;function rerender(){clearTimeout(rr);rr=setTimeout(()=>{const a=document.activeElement;if(a&&a.tagName==="INPUT"){rrWait=true;return}rrWait=false;render()},60)}
+document.addEventListener("focusout",()=>{if(rrWait)setTimeout(()=>{if(rrWait)rerender()},0)});
 
 /* ---------- schedule (ESPN public scoreboard): NFL by week, MLB/NBA/NHL by day ---------- */
 const today=()=>C.localDay(window.__today?new Date(window.__today):new Date());
@@ -382,8 +385,8 @@ function ensureSel(){
 }
 function findNflWeek(){
   fetch(C.apiUrl("nfl")).then(r=>r.json()).then(d=>{S.season={year:d.season&&d.season.year,type:d.season&&d.season.type,week:d.week&&d.week.number};
-    if(S.sport!=="nfl")return;if(!S.sel&&S.season.year)S.sel=C.nflKey(S.season.year,S.season.type,S.season.week);S.selBy.nfl=S.sel;loadSlate(S.sel);render()})
-  .catch(()=>{if(S.sport!=="nfl")return;if(!S.sel){const k=Object.keys(S.weeks).filter(k=>C.sportOf(k)==="nfl").sort().pop();if(k)S.sel=k}render();toast("Couldn't reach the NFL schedule. Showing saved weeks.")});
+    if(S.sport!=="nfl")return;if(!S.sel&&S.season.year)S.sel=C.nflCurrent(S.season.year,S.season.type,S.season.week);S.selBy.nfl=S.sel;loadSlate(S.sel);render()})
+  .catch(()=>{if(S.sport!=="nfl")return;if(!S.sel){const k=C.savedNflWeek(S.weeks,window.__today?new Date(window.__today):new Date());if(k){S.sel=k;S.selBy.nfl=k}}render();toast("Couldn't reach the NFL schedule. Showing saved weeks.")});
 }
 async function loadSlate(key,quiet){
   const url=key&&C.fetchUrl(key);if(!url)return;S.loading=true;if(S.view==="picks")render();
@@ -431,7 +434,7 @@ const started=g=>C.started(g,window.__today?new Date(window.__today):undefined);
 function renderPicks(){
   const v=$("#view");const sp=C.sport(S.sport);
   if(!S.sel){v.innerHTML=`<p class="empty">Finding this ${sp.noun}'s games…</p>`;return}
-  let keys;if(S.sport==="nfl"){const p=C.parseKey(S.sel);keys=Array.from({length:C.nflWeeks(p.t)},(_,i)=>C.nflKey(p.y,p.t,i+1))}
+  let keys;if(S.sport==="nfl"){const p=C.parseKey(S.sel);keys=C.nflTabs(p.y,p.t);if(!keys.includes(S.sel))keys.push(S.sel)}
   else{keys=C.dayList(today()).map(d=>C.dayKey(S.sport,d));if(!keys.includes(S.sel))keys.unshift(S.sel)}
   const wk=S.weeks[S.sel];const games=wk?Object.entries(wk.games).sort((a,b)=>new Date(a[1].date)-new Date(b[1].date)):[];
   const mine=(S.picks[S.sel]||{})[S.user.uid]||{};

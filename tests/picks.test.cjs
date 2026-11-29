@@ -30,7 +30,19 @@ const event = (id, date, away, home, state, done) => ({ id, date, competitions: 
     eq(C.localDay(new Date(2026, 10, 9, 23, 59)), '2026-11-09'); eq(C.addDays('2026-11-30', 1), '2026-12-01'); eq(C.addDays('2027-01-01', -1), '2026-12-31'); eq(C.addDays('2028-02-28', 1), '2028-02-29');
     const days = C.dayList(TODAY); eq(days.length, 10); eq(days[0], '2026-11-06'); eq(days[3], TODAY); eq(days[9], '2026-11-15');
     eq(C.label('nba-' + TODAY, TODAY), 'Today'); eq(C.label('nba-2026-11-10', TODAY), 'Tomorrow'); eq(C.label('nba-2026-11-08', TODAY), 'Yesterday'); eq(C.label('nba-2026-11-12', TODAY), 'Thu 12');
-    eq(C.label('2026-2-10', TODAY), 'Wk 10'); eq(C.label('2026-1-2', TODAY), 'Pre 2'); eq(C.label('2026-3-1', TODAY), 'Playoffs 1'); eq(C.nflWeeks(2), 18); eq(C.nflWeeks(3), 5); eq(C.nflWeeks(1), 4);
+    eq(C.label('2026-2-10', TODAY), 'Wk 10'); eq(C.label('2026-1-2', TODAY), 'Pre 2'); eq(C.label('2026-3-1', TODAY), 'Wild Card'); eq(C.label('2026-3-2', TODAY), 'Divisional'); eq(C.label('2026-3-3', TODAY), 'Conf. Champ'); eq(C.label('2026-3-5', TODAY), 'Super Bowl'); eq(C.nflWeeks(2), 18); eq(C.nflWeeks(3), 5); eq(C.nflWeeks(1), 4);
+  });
+  await test('core: NFL week tabs (playoff rounds by name, no Pro Bowl, regular season kept) and the saved week to open with no signal', () => {
+    const reg = C.nflTabs(2026, 2); eq(reg.length, 18); eq(reg[0], '2026-2-1'); eq(reg[17], '2026-2-18');
+    const po = C.nflTabs(2026, 3); eq(po.length, 22, '18 regular season weeks, then 4 rounds'); eq(po.slice(0, 18).join(), reg.join()); eq(po.slice(18).join(), '2026-3-1,2026-3-2,2026-3-3,2026-3-5');
+    eq(po.map(k => C.label(k)).slice(17).join(), 'Wk 18,Wild Card,Divisional,Conf. Champ,Super Bowl'); assert(!po.includes('2026-3-4'), 'no Pro Bowl tab');
+    eq(C.nflTabs(2026, 1).join(), '2026-1-1,2026-1-2,2026-1-3,2026-1-4'); eq(C.nflCurrent(2026, 3, 4), '2026-3-5', 'Pro Bowl week opens the Super Bowl'); eq(C.nflCurrent(2026, 2, 12), '2026-2-12');
+    eq(['2026-2-9', '2026-2-10', '2026-1-4', '2026-3-1', '2025-2-18'].sort(C.nflOrder).join(), '2025-2-18,2026-1-4,2026-2-9,2026-2-10,2026-3-1', 'weeks sort as numbers, not text');
+    const g = (date, done) => ({ date, done, state: done ? 'post' : 'pre' });
+    const weeks = { '2026-2-9': { games: { a: g('2026-11-02T18:00:00Z', true) } }, '2026-2-10': { games: { a: g('2026-11-08T18:00:00Z', true), b: g('2026-11-10T01:15:00Z', false) } },
+      '2026-2-11': { games: { a: g('2026-11-15T18:00:00Z', false) } }, 'nba-2026-11-09': { games: { n: g('2026-11-09T23:00:00Z', false) } } };
+    eq(C.savedNflWeek(weeks, new Date('2026-11-09T12:00:00Z')), '2026-2-10', 'this week (Monday night still to come), not Week 9'); eq(C.savedNflWeek(weeks, new Date('2026-11-11T12:00:00Z')), '2026-2-11');
+    eq(C.savedNflWeek(weeks, new Date('2026-12-30T12:00:00Z')), '2026-2-11', 'all over: the latest saved week'); eq(C.savedNflWeek({}, new Date()), null);
   });
   await test('core: the watch gets this player and the NFL standings (top 8, the player kept in), never picks', () => {
     const players = {}; for (let i = 0; i < 10; i++) players['u' + i] = { name: 'Player' + i };

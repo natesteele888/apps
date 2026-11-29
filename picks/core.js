@@ -43,7 +43,7 @@
   const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   function label(key, today) {
     const p = parseKey(key); if (!p) return key;
-    if (p.sport === "nfl") return (p.t === 1 ? "Pre " : p.t === 3 ? "Playoffs " : "Wk ") + p.w;
+    if (p.sport === "nfl") return p.t === 3 ? (ROUNDS[p.w] || "Playoffs " + p.w) : (p.t === 1 ? "Pre " : "Wk ") + p.w;
     if (today && p.date === today) return "Today";
     if (today && p.date === addDays(today, 1)) return "Tomorrow";
     if (today && p.date === addDays(today, -1)) return "Yesterday";
@@ -51,6 +51,27 @@
   }
   // The NFL regular season has 18 weeks, the preseason 4, the playoffs 5 rounds.
   const nflWeeks = t => (t === 3 ? 5 : t === 1 ? 4 : 18);
+  // ESPN numbers the postseason weeks 1 to 5; week 4 is the Pro Bowl, which has nothing to pick.
+  const ROUNDS = { 1: "Wild Card", 2: "Divisional", 3: "Conf. Champ", 4: "Pro Bowl", 5: "Super Bowl" };
+  /* The week tabs for an NFL slate: the 4 preseason weeks in the preseason; otherwise the 18 regular season weeks, and in the
+     playoffs the rounds after them (Wild Card, Divisional, Conf. Champ, Super Bowl), so the season's weeks stay one tap away. */
+  function nflTabs(y, t) {
+    if (t === 1) return [1, 2, 3, 4].map(w => nflKey(y, 1, w));
+    const reg = Array.from({ length: 18 }, (_, i) => nflKey(y, 2, i + 1));
+    return t === 3 ? reg.concat([1, 2, 3, 5].map(w => nflKey(y, 3, w))) : reg;
+  }
+  // The slate for ESPN's current NFL week: the Pro Bowl's week opens the Super Bowl instead.
+  const nflCurrent = (y, t, w) => (t === 3 && w === 4 ? nflKey(y, 3, 5) : nflKey(y, t, w));
+  // NFL slate keys in season order. As text "2026-2-9" sorts after "2026-2-10", so compare the numbers.
+  function nflOrder(a, b) { const x = parseKey(a) || {}, y = parseKey(b) || {}; return (x.y - y.y) || (x.t - y.t) || (x.w - y.w); }
+  /* No signal: which saved NFL week to open. The first week (in season order) that still has a game to come or under way
+     (not over, and kicking off no more than 12 hours ago), else the latest saved week. */
+  function savedNflWeek(weeks, now) {
+    const t = (now || new Date()).getTime();
+    const ks = Object.keys(weeks || {}).filter(k => /^\d{4}-\d+-\d+$/.test(k)).sort(nflOrder);
+    const open = ks.find(k => Object.values((weeks[k] && weeks[k].games) || {}).some(g => g && !g.done && new Date(g.date).getTime() > t - 432e5));
+    return open || ks[ks.length - 1] || null;
+  }
 
   /* ---------- ESPN's scoreboard → our games ---------- */
   function parseGames(d) {
@@ -104,5 +125,5 @@
     return { uid, name: me ? me.name : "", board: top.map(r => ({ name: r.name, w: r.w, l: r.l, me: r.u === uid })) };
   }
 
-  return { SPORTS, ORDER, sport, apiUrl, nflKey, dayKey, sportOf, parseKey, fetchUrl, localDay, addDays, dayList, label, nflWeeks, parseGames, started, record, teamStats, watchSummary };
+  return { SPORTS, ORDER, sport, apiUrl, nflKey, dayKey, sportOf, parseKey, fetchUrl, localDay, addDays, dayList, label, nflWeeks, ROUNDS, nflTabs, nflCurrent, nflOrder, savedNflWeek, parseGames, started, record, teamStats, watchSummary };
 });
