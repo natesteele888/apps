@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-11-29",
+  "updated": "2026-12-01",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -1190,31 +1190,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Nov 29, 2026",
-          "t": "Hit-a-thon prize status for prize donors",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/f2b10c08422de4d75c73a6fab7add93913b22545"
+          "d": "Dec 1, 2026",
+          "t": "2027 banners: list what to order and what's in stock",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/2ec1a6712d7ccce2197a4e58518077ce94ef3f13"
         },
-        "version": "1.10.2",
+        "version": "1.11.0",
         "history": [
           {
-            "v": "1.10.2",
-            "t": "Hit-a-thon prize status for prize donors"
+            "v": "1.11.0",
+            "t": "2027 banners: list what to order and what's in stock"
           },
           {
-            "v": "1.10.1",
-            "t": "Sponsors: money bar toward the season goal in Numbers and reports"
+            "v": "1.10.9",
+            "t": "Outreach: Steps tab, every sponsor's step and next move"
           },
           {
-            "v": "1.10.0",
-            "t": "Sponsors: count of sponsors committed up top; Became a sponsor on a not-signed-up card"
+            "v": "1.10.8",
+            "t": "Outreach and Follow-ups lists show names without the sheet's bracketed note, like the emails do"
           },
           {
-            "v": "1.9.9",
-            "t": "Sponsor card: logo on every sponsor, not only from Teams"
+            "v": "1.10.7",
+            "t": "Follow-ups: an automatic \"we got your email\" note or a newsletter doesn't count as writing back"
           },
           {
-            "v": "1.9.8",
-            "t": "Sponsors list: end point first, folding sections with counts, jump chips"
+            "v": "1.10.6",
+            "t": "Outreach: First emails and Follow-ups tabs; reminder dates on Sponsors cards"
           }
         ],
         "caps": [
