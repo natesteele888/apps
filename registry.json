@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-02",
+  "updated": "2026-12-04",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -1190,12 +1190,20 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 1, 2026",
-          "t": "Sponsors: use a made-up donor name in the Crossbar notice example",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/0b7236f3306d0069b5978ec8f748f12243ffe8b3"
+          "d": "Dec 3, 2026",
+          "t": "Bell on cards that need a reminder, and a Reminder sent group",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/b293690d963b05c43814760d9376575c82718a5b"
         },
-        "version": "1.11.3",
+        "version": "1.11.5",
         "history": [
+          {
+            "v": "1.11.5",
+            "t": "Bell on cards that need a reminder, and a Reminder sent group"
+          },
+          {
+            "v": "1.11.4",
+            "t": "Reminders that fit where each sponsor stands"
+          },
           {
             "v": "1.11.3",
             "t": "Sponsors: use a made-up donor name in the Crossbar notice example"
@@ -1207,14 +1215,6 @@
           {
             "v": "1.11.1",
             "t": "2027 banners: pictures; Fields: real names, Not placed yet only this season"
-          },
-          {
-            "v": "1.11.0",
-            "t": "2027 banners: list what to order and what's in stock"
-          },
-          {
-            "v": "1.10.9",
-            "t": "Outreach: Steps tab, every sponsor's step and next move"
           }
         ],
         "caps": [
