@@ -1190,12 +1190,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 3, 2026",
-          "t": "Bell on cards that need a reminder, and a Reminder sent group",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/b293690d963b05c43814760d9376575c82718a5b"
+          "d": "Dec 4, 2026",
+          "t": "Renamed sponsors keep their banner; taps in a receipt preview stay there",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/a0ad9c402b1b12243d69be32dda9d8bd3d5f4555"
         },
-        "version": "1.11.5",
+        "version": "1.11.6",
         "history": [
+          {
+            "v": "1.11.6",
+            "t": "Renamed sponsors keep their banner; taps in a receipt preview stay there"
+          },
           {
             "v": "1.11.5",
             "t": "Bell on cards that need a reminder, and a Reminder sent group"
@@ -1211,10 +1215,6 @@
           {
             "v": "1.11.2",
             "t": "Outreach clean-up: last email, reply text, how they came in, packet colors, clearer labels, new payment reminder"
-          },
-          {
-            "v": "1.11.1",
-            "t": "2027 banners: pictures; Fields: real names, Not placed yet only this season"
           }
         ],
         "caps": [
