@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-04",
+  "updated": "2026-12-08",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -1190,31 +1190,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 4, 2026",
-          "t": "Renamed sponsors keep their banner; taps in a receipt preview stay there",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/a0ad9c402b1b12243d69be32dda9d8bd3d5f4555"
+          "d": "Dec 8, 2026",
+          "t": "Sponsor pop-up on phones: hide the Help button while open, roomier card page",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/b41e396d0446966d2b7fa6ca8c2f06ba44989d87"
         },
-        "version": "1.11.6",
+        "version": "1.12.2",
         "history": [
           {
-            "v": "1.11.6",
-            "t": "Renamed sponsors keep their banner; taps in a receipt preview stay there"
+            "v": "1.12.2",
+            "t": "Sponsor pop-up on phones: hide the Help button while open, roomier card page"
           },
           {
-            "v": "1.11.5",
-            "t": "Bell on cards that need a reminder, and a Reminder sent group"
+            "v": "1.12.1",
+            "t": "Sponsor pop-up: pick Pay now, check or later after sign-up"
           },
           {
-            "v": "1.11.4",
-            "t": "Reminders that fit where each sponsor stands"
+            "v": "1.12.0",
+            "t": "Payment reminder links the donation page, not Become a Sponsor"
           },
           {
-            "v": "1.11.3",
-            "t": "Sponsors: use a made-up donor name in the Crossbar notice example"
+            "v": "1.11.9",
+            "t": "Follow-up on a card: tap to preview, hold 3 seconds to send"
           },
           {
-            "v": "1.11.2",
-            "t": "Outreach clean-up: last email, reply text, how they came in, packet colors, clearer labels, new payment reminder"
+            "v": "1.11.8",
+            "t": "Send the sheet's Name on jersey to the jersey order"
           }
         ],
         "caps": [
