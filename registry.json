@@ -1190,12 +1190,20 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 9, 2026",
-          "t": "Sponsor pop-up: never show the sign-up form twice",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/05b1eb0a0bc49e0d69c7b7d8849c980b0c6debef"
+          "d": "Dec 10, 2026",
+          "t": "Sponsors: do-not-contact mark that carries into next season",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/af99d52067000f76525d1fa2f074e890b9a63e91"
         },
-        "version": "1.12.3",
+        "version": "1.12.5",
         "history": [
+          {
+            "v": "1.12.5",
+            "t": "Sponsors: do-not-contact mark that carries into next season"
+          },
+          {
+            "v": "1.12.4",
+            "t": "Sponsor packet opens with the email and phone already on file"
+          },
           {
             "v": "1.12.3",
             "t": "Sponsor pop-up: never show the sign-up form twice"
@@ -1207,14 +1215,6 @@
           {
             "v": "1.12.1",
             "t": "Sponsor pop-up: pick Pay now, check or later after sign-up"
-          },
-          {
-            "v": "1.12.0",
-            "t": "Payment reminder links the donation page, not Become a Sponsor"
-          },
-          {
-            "v": "1.11.9",
-            "t": "Follow-up on a card: tap to preview, hold 3 seconds to send"
           }
         ],
         "caps": [
