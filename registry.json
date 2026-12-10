@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-08",
+  "updated": "2026-12-10",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,31 +766,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Nov 22, 2026",
-          "t": "Take the owner's email out of the public README",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/d055a87b807ebf61866fb4d7fbb55fc3c11ce1f1"
+          "d": "Dec 9, 2026",
+          "t": "Notes to the softball coordinator; tighter phone sizes",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/aad1a64e9b918aa6d26f2eca48cc24f79e176c2e"
         },
-        "version": "1.29.5",
+        "version": "1.33.4",
         "history": [
           {
-            "v": "1.29.5",
-            "t": "Take the owner's email out of the public README"
+            "v": "1.33.4",
+            "t": "Notes to the softball coordinator; tighter phone sizes"
           },
           {
-            "v": "1.29.4",
-            "t": "Age page: make the macleague.org and league email links tappable"
+            "v": "1.33.3",
+            "t": "Schedule page: phone layout"
           },
           {
-            "v": "1.29.2",
-            "t": "Field Time: the league's softball numbers for Fitzgerald"
+            "v": "1.33.2",
+            "t": "Firebase Hosting for the pilot link (lybs-ballclub.web.app), so no personal address is shared"
           },
           {
-            "v": "1.29.1",
-            "t": "Field Time: shared field booking, starting with Fitzgerald Softball"
+            "v": "1.33.1",
+            "t": "Team Schedule security: coach-only alerts, a script nobody else can edit, claim gate accounts"
           },
           {
-            "v": "1.29.0",
-            "t": "One sign-in for coaches, and every division's standings a tap away"
+            "v": "1.33.0",
+            "t": "Team Schedule: phone alerts for coaches and families"
           }
         ],
         "caps": [
@@ -1190,12 +1190,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 8, 2026",
-          "t": "Sponsor pop-up on phones: hide the Help button while open, roomier card page",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/b41e396d0446966d2b7fa6ca8c2f06ba44989d87"
+          "d": "Dec 9, 2026",
+          "t": "Sponsor pop-up: never show the sign-up form twice",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/05b1eb0a0bc49e0d69c7b7d8849c980b0c6debef"
         },
-        "version": "1.12.2",
+        "version": "1.12.3",
         "history": [
+          {
+            "v": "1.12.3",
+            "t": "Sponsor pop-up: never show the sign-up form twice"
+          },
           {
             "v": "1.12.2",
             "t": "Sponsor pop-up on phones: hide the Help button while open, roomier card page"
@@ -1211,10 +1215,6 @@
           {
             "v": "1.11.9",
             "t": "Follow-up on a card: tap to preview, hold 3 seconds to send"
-          },
-          {
-            "v": "1.11.8",
-            "t": "Send the sheet's Name on jersey to the jersey order"
           }
         ],
         "caps": [
