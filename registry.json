@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-10",
+  "updated": "2026-12-13",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,31 +766,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 9, 2026",
-          "t": "Notes to the softball coordinator; tighter phone sizes",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/aad1a64e9b918aa6d26f2eca48cc24f79e176c2e"
+          "d": "Dec 13, 2026",
+          "t": "Schedule page: logo feather blue in place of mustard; games in navy",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/a8d48450dd9b25313900878164bcec3fedbed840"
         },
-        "version": "1.33.4",
+        "version": "1.34.6",
         "history": [
           {
-            "v": "1.33.4",
-            "t": "Notes to the softball coordinator; tighter phone sizes"
+            "v": "1.34.6",
+            "t": "Schedule page: logo feather blue in place of mustard; games in navy"
           },
           {
-            "v": "1.33.3",
-            "t": "Schedule page: phone layout"
+            "v": "1.34.5",
+            "t": "Board goes field by field; Chat becomes Requests"
           },
           {
-            "v": "1.33.2",
-            "t": "Firebase Hosting for the pilot link (lybs-ballclub.web.app), so no personal address is shared"
+            "v": "1.34.4",
+            "t": "Every league field, named as on the league website"
           },
           {
-            "v": "1.33.1",
-            "t": "Team Schedule security: coach-only alerts, a script nobody else can edit, claim gate accounts"
+            "v": "1.34.3",
+            "t": "Practice sheet: Schedule tab holds the whole season"
           },
           {
-            "v": "1.33.0",
-            "t": "Team Schedule: phone alerts for coaches and families"
+            "v": "1.34.2",
+            "t": "Board GameChanger export on the coaches' schedule page"
           }
         ],
         "caps": [
