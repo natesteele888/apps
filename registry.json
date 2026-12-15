@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-13",
+  "updated": "2026-12-15",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,31 +766,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 13, 2026",
-          "t": "Schedule page: logo feather blue in place of mustard; games in navy",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/a8d48450dd9b25313900878164bcec3fedbed840"
+          "d": "Dec 15, 2026",
+          "t": "Take the email way in out of the schedule",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/b0ba3f41c2d024dc4a90f4b95b0c266b3fa6621f"
         },
-        "version": "1.34.6",
+        "version": "1.35.8",
         "history": [
           {
-            "v": "1.34.6",
-            "t": "Schedule page: logo feather blue in place of mustard; games in navy"
+            "v": "1.35.8",
+            "t": "Take the email way in out of the schedule"
           },
           {
-            "v": "1.34.5",
-            "t": "Board goes field by field; Chat becomes Requests"
+            "v": "1.35.7",
+            "t": "Board messages: one To dropdown instead of a wall of team buttons"
           },
           {
-            "v": "1.34.4",
-            "t": "Every league field, named as on the league website"
+            "v": "1.35.6",
+            "t": "Board can message teams, a field's teams, divisions or programs"
           },
           {
-            "v": "1.34.3",
-            "t": "Practice sheet: Schedule tab holds the whole season"
+            "v": "1.35.5",
+            "t": "Add a 'Save this app to your phone' bar to the Schedule screen"
           },
           {
-            "v": "1.34.2",
-            "t": "Board GameChanger export on the coaches' schedule page"
+            "v": "1.35.4",
+            "t": "Add a navy header strip with the knight helmet and app name to the Schedule screen"
           }
         ],
         "caps": [
@@ -1190,12 +1190,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 10, 2026",
-          "t": "Sponsors: do-not-contact mark that carries into next season",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/af99d52067000f76525d1fa2f074e890b9a63e91"
+          "d": "Dec 15, 2026",
+          "t": "New-sponsor sign-up: page, site pop-up, save and invite email",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/941137a902acb7ddba2350b1221158cbc1dcff35"
         },
-        "version": "1.12.5",
+        "version": "1.12.6",
         "history": [
+          {
+            "v": "1.12.6",
+            "t": "New-sponsor sign-up: page, site pop-up, save and invite email"
+          },
           {
             "v": "1.12.5",
             "t": "Sponsors: do-not-contact mark that carries into next season"
@@ -1211,10 +1215,6 @@
           {
             "v": "1.12.2",
             "t": "Sponsor pop-up on phones: hide the Help button while open, roomier card page"
-          },
-          {
-            "v": "1.12.1",
-            "t": "Sponsor pop-up: pick Pay now, check or later after sign-up"
           }
         ],
         "caps": [
