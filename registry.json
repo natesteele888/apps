@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-16",
+  "updated": "2026-12-18",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,12 +766,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 16, 2026",
-          "t": "Schedule: board can add a coach by email; tidy CI jobs",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/84e5fd37210c1fa12f2c3f16fb982c132a368958"
+          "d": "Dec 18, 2026",
+          "t": "Access admins: only a short list of board emails can see people's emails and change access",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/4ebc4a1c0812d1981096bc2a9f29164e6a4ca696"
         },
-        "version": "1.36.2",
+        "version": "1.36.3",
         "history": [
+          {
+            "v": "1.36.3",
+            "t": "Access admins: only a short list of board emails can see people's emails and change access"
+          },
           {
             "v": "1.36.2",
             "t": "Schedule: board can add a coach by email; tidy CI jobs"
@@ -787,10 +791,6 @@
           {
             "v": "1.35.9",
             "t": "First-time walk-through for coaches and the board"
-          },
-          {
-            "v": "1.35.8",
-            "t": "Take the email way in out of the schedule"
           }
         ],
         "caps": [
