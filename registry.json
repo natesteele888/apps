@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-18",
+  "updated": "2026-12-22",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,12 +766,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 18, 2026",
-          "t": "Access admins: only a short list of board emails can see people's emails and change access",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/4ebc4a1c0812d1981096bc2a9f29164e6a4ca696"
+          "d": "Dec 22, 2026",
+          "t": "Phone alerts for every coach on their field; board members who coach",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/4449c970c3d6ad9913a4efe5bf8ce720500cc855"
         },
-        "version": "1.36.3",
+        "version": "1.36.4",
         "history": [
+          {
+            "v": "1.36.4",
+            "t": "Phone alerts for every coach on their field; board members who coach"
+          },
           {
             "v": "1.36.3",
             "t": "Access admins: only a short list of board emails can see people's emails and change access"
@@ -787,10 +791,6 @@
           {
             "v": "1.36.0",
             "t": "Board gets told about coach bookings, asks and swaps; swaps move on the other coach's yes"
-          },
-          {
-            "v": "1.35.9",
-            "t": "First-time walk-through for coaches and the board"
           }
         ],
         "caps": [
