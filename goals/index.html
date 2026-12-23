@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Copyright (c) 2026 Nate Steele. All rights reserved. Not licensed for copying, hosting or resale. See LICENSE. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Season Goals</title>
+<meta name="description" content="Set your season goals for every sport you play, break them into milestones and check them off. Everything stays on your phone.">
+<meta name="theme-color" content="#0b1220">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Goals">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/apps/icons/goals-192.png">
+<link rel="apple-touch-icon" href="/apps/icons/goals-192.png">
+<script src="https://natesteele888.github.io/apps/install.js" defer></script><script src="https://natesteele888.github.io/apps/health.js" defer></script>
+<style>
+:root{--bg:#0b1220;--card:#141e33;--card2:#1b2742;--line:#26334f;--txt:#f3f6fc;--mut:#93a1bd;--ac:#ff8a1f;--ac2:#ffb347;--ok:#35d07f;--bad:#ff5d5d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{min-height:100vh;padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+header{position:sticky;top:0;z-index:5;background:linear-gradient(180deg,var(--bg) 80%,rgba(11,18,32,0));padding:calc(12px + env(safe-area-inset-top)) 16px 8px}
+.top{display:flex;align-items:center;gap:10px}
+.brand{font-weight:900;font-size:22px;letter-spacing:.3px;flex:1}
+.brand b{color:var(--ac)}
+.trophy{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-weight:800;font-size:15px}
+.gear{width:44px;height:44px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:20px}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:12px 0 4px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;min-height:48px;padding:0 16px;border-radius:999px;background:var(--card);border:2px solid var(--line);font-weight:800;font-size:16px;white-space:nowrap}
+.tab.on{background:var(--ac);border-color:var(--ac);color:#1a0d00}
+.tab.add{border-style:dashed;color:var(--mut)}
+main{padding:4px 16px}
+.hero{background:linear-gradient(135deg,#1d2b4d,#141e33);border:1px solid var(--line);border-radius:20px;padding:16px;margin:6px 0 14px}
+.hero h1{margin:0;font-size:26px;font-weight:900;display:flex;align-items:center;gap:10px}
+.hero h1 .em{font-size:34px}
+.hero .season{color:var(--mut);font-weight:700;margin-top:2px}
+.hero .row{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-weight:800}
+.bar{height:14px;background:#0b1220;border-radius:999px;overflow:hidden;margin-top:8px;border:1px solid var(--line)}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:999px;transition:width .4s}
+.bar.done i{background:linear-gradient(90deg,#1fb869,var(--ok))}
+.edit{min-height:40px;padding:0 12px;border-radius:10px;background:var(--card2);color:var(--mut);font-weight:700;font-size:14px}
+.goal{background:var(--card);border:1px solid var(--line);border-radius:18px;margin-bottom:12px;overflow:hidden}
+.goal.done{border-color:#1f7a4b;background:linear-gradient(135deg,#12301f,#141e33)}
+.gh{display:flex;align-items:center;gap:12px;padding:14px}
+.chk{flex:0 0 auto;width:48px;height:48px;border-radius:14px;border:3px solid var(--mut);display:grid;place-items:center;font-size:26px;font-weight:900;color:transparent;background:#0b1220}
+.done>.gh .chk,.ms.done .chk{background:var(--ok);border-color:var(--ok);color:#06230f}
+.gt{flex:1;min-width:0}
+.gt .name{font-weight:800;font-size:18px;word-wrap:break-word}
+.done>.gh .gt .name{text-decoration:line-through;text-decoration-thickness:2px;color:#cfe9d9}
+.gt .sub{color:var(--mut);font-size:14px;font-weight:700;margin-top:3px}
+.more{flex:0 0 auto;width:44px;height:44px;border-radius:12px;background:var(--card2);font-size:18px;color:var(--mut)}
+.gb{padding:0 14px 14px}
+.gb .bar{margin:0 0 10px}
+.ms{display:flex;align-items:center;gap:12px;padding:6px 0}
+.ms .chk{width:40px;height:40px;border-radius:12px;font-size:21px}
+.ms .t{flex:1;font-weight:700;word-wrap:break-word;min-width:0}
+.ms.done .t{color:var(--mut);text-decoration:line-through}
+.ms .x{width:40px;height:40px;border-radius:10px;color:var(--mut);font-size:18px}
+.addms{display:flex;gap:8px;margin-top:6px}
+input[type=text]{flex:1;min-width:0;min-height:48px;border-radius:12px;border:2px solid var(--line);background:#0b1220;padding:0 12px;font-size:16px}
+input[type=text]:focus{outline:none;border-color:var(--ac)}
+.btn{min-height:48px;padding:0 16px;border-radius:12px;background:var(--ac);color:#1a0d00;font-weight:900;font-size:16px}
+.btn.ghost{background:var(--card2);color:var(--txt)}
+.btn.red{background:var(--bad);color:#fff}
+.btn.wide{width:100%}
+.fab{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));min-height:60px;border-radius:18px;font-size:19px;box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:6}
+.empty{text-align:center;color:var(--mut);padding:40px 16px;font-weight:700}
+.empty .big{font-size:60px}
+.empty h2{color:var(--txt);margin:8px 0}
+.sechead{color:var(--mut);font-size:13px;font-weight:800;letter-spacing:1px;text-transform:uppercase;margin:18px 2px 8px}
+/* sheets */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end}
+.sheet{width:100%;max-height:92vh;overflow:auto;background:var(--card);border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.sheet h2{margin:0 0 12px;font-size:22px}
+.sheet label{display:block;font-weight:800;color:var(--mut);font-size:14px;margin:14px 0 6px}
+.sheet .acts{display:flex;gap:10px;margin-top:18px}
+.sheet .acts .btn{flex:1}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pick{min-height:64px;border-radius:14px;background:var(--card2);border:2px solid var(--line);font-weight:800;font-size:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.pick span{font-size:24px}
+.pick.on{border-color:var(--ac);background:#3a2410}
+.ideas{display:flex;flex-wrap:wrap;gap:8px}
+.idea{min-height:40px;padding:0 12px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-weight:700;font-size:14px;color:var(--txt)}
+.menu .btn{display:block;width:100%;margin-top:10px;text-align:left}
+.fine{color:var(--mut);font-size:14px}
+.toast{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ok);color:#06230f;font-weight:900;padding:12px 18px;border-radius:14px;z-index:40;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:calc(100% - 32px);text-align:center}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
+.confetti i{position:absolute;top:-20px;width:10px;height:16px;border-radius:3px;animation:fall 1.8s ease-in forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg);opacity:.9}}
+@media (prefers-reduced-motion:reduce){.confetti{display:none}.bar i{transition:none}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="brand">Season <b>Goals</b></div>
+    <div class="trophy" id="trophy" title="Goals done">🏆 0</div>
+    <button class="gear" id="gear" type="button" aria-label="Settings">⚙️</button>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Sports"></nav>
+</header>
+<main id="view"></main>
+<button class="btn fab" id="fab" type="button" hidden>＋ Add a goal</button>
+<div id="layer"></div>
+<input type="file" id="restore" accept="application/json,.json" hidden>
+<script>
+(function(){
+"use strict";
+var KEY="goals.v1";
+var SPORTS=[["Baseball","⚾"],["Football","🏈"],["Basketball","🏀"],["Soccer","⚽"],["Hockey","🏒"],["Lacrosse","🥍"],["Softball","🥎"],["Track","🏃"],["Swimming","🏊"],["Wrestling","🤼"],["Golf","⛳"],["Tennis","🎾"],["Volleyball","🏐"],["Martial arts","🥋"],["Other","🏅"]];
+var IDEAS={
+  Baseball:["Hit over .300","Hit a home run","Steal 10 bases","Make the all-star team","Throw 70% strikes","No errors in a game","Get 20 hits"],
+  Football:["Make 20 tackles","Score a touchdown","Catch 15 passes","Run for 300 yards","Get an interception","Start every game","Win the league"],
+  Basketball:["Score 10 points in a game","Make 75% of free throws","Get 5 rebounds a game","Hit a three"],
+  Soccer:["Score 5 goals","Get 5 assists","Keep a clean sheet","Learn a new move"],
+  Softball:["Hit over .300","Steal 10 bases","Make the all-star team"],
+  Hockey:["Score 5 goals","Get 10 points","Win more faceoffs"],
+  _:["Make the team","Win a championship","Be a captain","Never miss practice","Get faster","Get stronger"]
+};
+function uid(){return Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-4)}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function seasonGuess(){var d=new Date(),m=d.getMonth(),y=d.getFullYear();return m>=10?"Spring "+(y+1):m<=4?"Spring "+y:m<=6?"Summer "+y:"Fall "+y}
+
+/* ---------- data ---------- */
+var S=load();
+function blank(){return{v:1,sports:[],active:null,open:{}}}
+function clean(d){
+  if(!d||typeof d!=="object"||!Array.isArray(d.sports))return blank();
+  var out={v:1,sports:[],active:null,open:d.open&&typeof d.open==="object"?d.open:{}};
+  d.sports.forEach(function(s){
+    if(!s||typeof s!=="object")return;
+    var sp={id:String(s.id||uid()),name:String(s.name||"Sport").slice(0,40),emoji:String(s.emoji||"🏅").slice(0,8),season:String(s.season||"").slice(0,40),goals:[]};
+    (Array.isArray(s.goals)?s.goals:[]).forEach(function(g){
+      if(!g||typeof g!=="object")return;
+      sp.goals.push({id:String(g.id||uid()),text:String(g.text||"Goal").slice(0,120),done:!!g.done,doneAt:g.doneAt||null,created:g.created||Date.now(),
+        ms:(Array.isArray(g.ms)?g.ms:[]).filter(function(m){return m&&typeof m==="object"}).map(function(m){return{id:String(m.id||uid()),text:String(m.text||"Step").slice(0,120),done:!!m.done}})});
+    });
+    out.sports.push(sp);
+  });
+  out.active=out.sports.some(function(s){return s.id===d.active})?d.active:(out.sports[0]&&out.sports[0].id)||null;
+  return out;
+}
+function load(){try{return clean(JSON.parse(localStorage.getItem(KEY)))}catch(e){return blank()}}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(S))}
+  catch(e){toast("Couldn't save on this phone. Storage may be full.",true);if(window.nateHealth)nateHealth.note("save","Goals could not be saved ("+(e&&e.name||"error")+")")}
+}
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+function sport(){return S.sports.find(function(s){return s.id===S.active})||null}
+function findGoal(id){var s=sport();return s&&s.goals.find(function(g){return g.id===id})}
+function allDone(){var n=0;S.sports.forEach(function(s){s.goals.forEach(function(g){if(g.done)n++})});return n}
+function pct(g){if(g.done)return 100;if(!g.ms.length)return 0;return Math.round(100*g.ms.filter(function(m){return m.done}).length/g.ms.length)}
+
+/* ---------- drawing ---------- */
+var $=function(id){return document.getElementById(id)};
+function draw(){
+  $("trophy").textContent="🏆 "+allDone();
+  $("tabs").innerHTML=S.sports.map(function(s){return '<button type="button" class="tab'+(s.id===S.active?" on":"")+'" data-act="tab" data-id="'+esc(s.id)+'">'+esc(s.emoji)+" "+esc(s.name)+'</button>'}).join("")+
+    '<button type="button" class="tab add" data-act="addsport">＋ Sport</button>';
+  var s=sport(),v=$("view");
+  $("fab").hidden=!s;
+  if(!s){
+    v.innerHTML='<div class="empty"><div class="big">🎯</div><h2>Set your season goals</h2><p>Pick a sport, add the goals you want this season, and check them off as you crush them.</p><button class="btn wide" type="button" data-act="addsport">＋ Add your first sport</button></div>';
+    return;
+  }
+  var done=s.goals.filter(function(g){return g.done}).length,tot=s.goals.length,p=tot?Math.round(100*done/tot):0;
+  var h='<section class="hero"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><h1><span class="em">'+esc(s.emoji)+'</span>'+esc(s.name)+'</h1>'+(s.season?'<div class="season">'+esc(s.season)+'</div>':'')+'</div><button type="button" class="edit" data-act="editsport">Edit</button></div>'+
+    '<div class="row"><span>'+done+' of '+tot+' goals done</span><span>'+p+'%</span></div><div class="bar'+(tot&&done===tot?" done":"")+'"><i style="width:'+p+'%"></i></div></section>';
+  if(!tot)h+='<div class="empty"><div class="big">'+esc(s.emoji)+'</div><h2>No goals yet</h2><p>What do you want to do this season?</p></div>';
+  var open=s.goals.filter(function(g){return !g.done}),fin=s.goals.filter(function(g){return g.done});
+  h+=open.map(goalHTML).join("");
+  if(fin.length)h+='<div class="sechead">Crushed it ✅</div>'+fin.map(goalHTML).join("");
+  v.innerHTML=h;
+}
+function goalHTML(g){
+  var md=g.ms.filter(function(m){return m.done}).length,p=pct(g),isOpen=S.open[g.id]!==false;
+  var sub=g.ms.length?md+" of "+g.ms.length+" milestones":(g.done?"Done":"Tap ✓ when you get it");
+  if(g.done&&g.doneAt)sub+=" · done "+new Date(g.doneAt).toLocaleDateString(undefined,{month:"short",day:"numeric"});
+  var h='<article class="goal'+(g.done?" done":"")+'" data-goal="'+esc(g.id)+'"><div class="gh">'+
+    '<button type="button" class="chk" data-act="goal" aria-label="'+(g.done?"Mark not done":"Check off")+'" aria-pressed="'+g.done+'">✓</button>'+
+    '<button type="button" class="gt" data-act="toggle" style="text-align:left;padding:0"><div class="name">'+esc(g.text)+'</div><div class="sub">'+esc(sub)+'</div></button>'+
+    '<button type="button" class="more" data-act="goalmenu" aria-label="More">⋯</button></div>';
+  if(isOpen){
+    h+='<div class="gb">';
+    if(g.ms.length)h+='<div class="bar'+(p===100?" done":"")+'"><i style="width:'+p+'%"></i></div>';
+    h+=g.ms.map(function(m){return '<div class="ms'+(m.done?" done":"")+'" data-ms="'+esc(m.id)+'"><button type="button" class="chk" data-act="ms" aria-label="'+(m.done?"Mark not done":"Check off")+'" aria-pressed="'+m.done+'">✓</button><div class="t">'+esc(m.text)+'</div><button type="button" class="x" data-act="delms" aria-label="Remove milestone">✕</button></div>'}).join("");
+    if(!g.done)h+='<form class="addms" data-act="addms"><input type="text" maxlength="120" placeholder="Add a milestone" aria-label="New milestone"><button class="btn ghost" type="submit" aria-label="Add milestone">＋</button></form>';
+    h+='</div>';
+  }
+  return h+'</article>';
+}
+
+/* ---------- celebrations ---------- */
+function buzz(n){try{if(navigator.vibrate)navigator.vibrate(n||15)}catch(e){}}
+function toast(t,bad){var e=document.createElement("div");e.className="toast";if(bad)e.style.background="var(--bad)",e.style.color="#fff";e.textContent=t;e.setAttribute("role","status");document.body.appendChild(e);setTimeout(function(){e.remove()},2600)}
+function confetti(){
+  var c=document.createElement("div"),cols=["#ff8a1f","#ffb347","#35d07f","#4da3ff","#fff","#ff5d8f"];c.className="confetti";
+  for(var i=0;i<70;i++){var p=document.createElement("i");p.style.left=Math.random()*100+"%";p.style.background=cols[i%cols.length];p.style.animationDelay=Math.random()*.5+"s";p.style.animationDuration=1.4+Math.random()*1.2+"s";c.appendChild(p)}
+  document.body.appendChild(c);setTimeout(function(){c.remove()},3200);
+}
+var CHEERS=["Goal crushed! 🔥","Let's go! 💪","That's a W! 🏆","Beast mode! 🦍","Clutch! ⭐"];
+function cheer(){toast(CHEERS[Math.floor(Math.random()*CHEERS.length)]);confetti();buzz([30,40,60])}
+
+/* ---------- sheets ---------- */
+function sheet(html,onReady){
+  var L=$("layer");L.innerHTML='<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">'+html+'</div></div>';
+  var sh=L.querySelector(".sheet");if(onReady)onReady(sh);
+  var f=sh.querySelector("input[type=text]");if(f&&!f.value)setTimeout(function(){try{f.focus()}catch(e){}},50);
+  return sh;
+}
+function closeSheet(){$("layer").innerHTML=""}
+
+function sportSheet(edit){
+  var s=edit?sport():null;
+  var h='<h2>'+(edit?"Edit sport":"Add a sport")+'</h2>';
+  if(!edit)h+='<div class="grid">'+SPORTS.map(function(x,i){return '<button type="button" class="pick" data-i="'+i+'"><span>'+x[1]+'</span>'+esc(x[0])+'</button>'}).join("")+'</div>';
+  h+='<label for="spn">Sport name</label><input type="text" id="spn" maxlength="40" placeholder="e.g. Baseball" value="'+esc(s?s.name:"")+'">'+
+    '<label for="spe">Emoji</label><input type="text" id="spe" maxlength="8" value="'+esc(s?s.emoji:"🏅")+'" style="max-width:100px;font-size:24px;text-align:center">'+
+    '<label for="sps">Season</label><input type="text" id="sps" maxlength="40" placeholder="e.g. Spring 2027" value="'+esc(s?s.season:seasonGuess())+'">'+
+    '<div class="acts"><button type="button" class="btn ghost" data-act="close">Cancel</button><button type="button" class="btn" id="spok">'+(edit?"Save":"Add sport")+'</button></div>';
+  if(edit)h+='<button type="button" class="btn red wide" id="spdel" style="margin-top:14px">Delete '+esc(s.name)+'</button>';
+  sheet(h,function(sh){
+    sh.querySelectorAll(".pick").forEach(function(b){b.onclick=function(){sh.querySelectorAll(".pick").forEach(function(x){x.classList.remove("on")});b.classList.add("on");var x=SPORTS[+b.dataset.i];$("spn").value=x[0]==="Other"?"":x[0];$("spe").value=x[1];if(x[0]==="Other")$("spn").focus()}});
+    $("spok").onclick=function(){
+      var n=$("spn").value.trim();if(!n){$("spn").focus();toast("Give the sport a name",true);return}
+      var e=$("spe").value.trim()||"🏅",se=$("sps").value.trim();
+      if(edit){s.name=n;s.emoji=e;s.season=se}else{var ns={id:uid(),name:n,emoji:e,season:se,goals:[]};S.sports.push(ns);S.active=ns.id}
+      save();closeSheet();draw();
+      if(!edit)goalSheet();
+    };
+    if(edit)$("spdel").onclick=function(){
+      if(!confirm("Delete "+s.name+" and its "+s.goals.length+" goal"+(s.goals.length===1?"":"s")+"? This can't be undone."))return;
+      S.sports=S.sports.filter(function(x){return x!==s});S.active=S.sports[0]?S.sports[0].id:null;save();closeSheet();draw();
+    };
+  });
+}
+function goalSheet(g){
+  var s=sport();if(!s)return;
+  var ideas=(IDEAS[s.name]||[]).concat(IDEAS._).filter(function(t){return !s.goals.some(function(x){return x.text.toLowerCase()===t.toLowerCase()})}).slice(0,8);
+  var h='<h2>'+(g?"Edit goal":esc(s.emoji)+" New "+esc(s.name)+" goal")+'</h2>'+
+    '<label for="gtx">Your goal</label><input type="text" id="gtx" maxlength="120" placeholder="e.g. Hit a home run" value="'+esc(g?g.text:"")+'">';
+  if(!g&&ideas.length)h+='<label>Ideas</label><div class="ideas">'+ideas.map(function(t){return '<button type="button" class="idea">'+esc(t)+'</button>'}).join("")+'</div>';
+  if(!g)h+='<label for="gms">Milestones (optional, one per line)</label><textarea id="gms" rows="3" maxlength="600" placeholder="e.g. 5 hits&#10;10 hits&#10;20 hits" style="width:100%;border-radius:12px;border:2px solid var(--line);background:#0b1220;color:inherit;font:inherit;padding:10px 12px"></textarea><p class="fine">Milestones are the steps on the way. You can add more any time.</p>';
+  h+='<div class="acts"><button type="button" class="btn ghost" data-act="close">Cancel</button><button type="button" class="btn" id="gok">'+(g?"Save":"Add goal")+'</button></div>';
+  sheet(h,function(sh){
+    sh.querySelectorAll(".idea").forEach(function(b){b.onclick=function(){$("gtx").value=b.textContent;$("gtx").focus()}});
+    $("gtx").onkeydown=function(e){if(e.key==="Enter")$("gok").click()};
+    $("gok").onclick=function(){
+      var t=$("gtx").value.trim();if(!t){$("gtx").focus();toast("Type your goal first",true);return}
+      if(g)g.text=t;
+      else{var ms=($("gms").value||"").split("\n").map(function(x){return x.trim()}).filter(Boolean).slice(0,30).map(function(x){return{id:uid(),text:x.slice(0,120),done:false}});
+        var ng={id:uid(),text:t,done:false,doneAt:null,created:Date.now(),ms:ms};s.goals.push(ng);S.open[ng.id]=true}
+      save();closeSheet();draw();buzz();
+    };
+  });
+}
+function goalMenu(g){
+  var s=sport(),i=s.goals.indexOf(g);
+  sheet('<h2>'+esc(g.text)+'</h2><div class="menu">'+
+    '<button type="button" class="btn ghost" id="mEdit">✏️ Rename goal</button>'+
+    (i>0?'<button type="button" class="btn ghost" id="mUp">⬆️ Move up</button>':'')+
+    (i<s.goals.length-1?'<button type="button" class="btn ghost" id="mDown">⬇️ Move down</button>':'')+
+    '<button type="button" class="btn red" id="mDel">🗑️ Delete goal</button>'+
+    '<button type="button" class="btn ghost" data-act="close" style="text-align:center">Cancel</button></div>',function(){
+    $("mEdit").onclick=function(){goalSheet(g)};
+    if($("mUp"))$("mUp").onclick=function(){s.goals.splice(i,1);s.goals.splice(i-1,0,g);save();closeSheet();draw()};
+    if($("mDown"))$("mDown").onclick=function(){s.goals.splice(i,1);s.goals.splice(i+1,0,g);save();closeSheet();draw()};
+    $("mDel").onclick=function(){if(!confirm("Delete this goal?"))return;s.goals=s.goals.filter(function(x){return x!==g});delete S.open[g.id];save();closeSheet();draw()};
+  });
+}
+function settings(){
+  sheet('<h2>Settings</h2><div class="menu">'+
+    '<button type="button" class="btn ghost" id="sInst">📲 Add to home screen</button>'+
+    '<button type="button" class="btn ghost" id="sBack">💾 Save a backup file</button>'+
+    '<button type="button" class="btn ghost" id="sRest">📂 Restore from a backup</button>'+
+    '<button type="button" class="btn ghost" id="sBug">🛠️ Something wrong?</button>'+
+    '<button type="button" class="btn ghost" data-act="close" style="text-align:center">Close</button></div>'+
+    '<p class="fine" style="margin-top:14px">Your goals are saved on this phone only. Nothing is sent anywhere. Save a backup file now and then so a new phone can pick up where you left off.</p>',function(){
+    $("sInst").onclick=function(){closeSheet();if(window.nateInstall&&nateInstall.show)nateInstall.show();else toast("Use your browser menu: Add to Home screen")};
+    $("sBack").onclick=function(){
+      var blob=new Blob([JSON.stringify(S,null,1)],{type:"application/json"}),a=document.createElement("a");
+      a.href=URL.createObjectURL(blob);a.download="season-goals-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000);toast("Backup saved");
+    };
+    $("sRest").onclick=function(){$("restore").click()};
+    $("sBug").onclick=function(){closeSheet();if(window.nateHealth)nateHealth.report()};
+  });
+}
+$("restore").onchange=function(){
+  var f=this.files&&this.files[0];this.value="";if(!f)return;
+  f.text().then(function(t){var d=JSON.parse(t);if(!d||!Array.isArray(d.sports))throw 0;
+    if(!confirm("Replace the goals on this phone with the backup ("+d.sports.length+" sport"+(d.sports.length===1?"":"s")+")?"))return;
+    S=clean(d);save();closeSheet();draw();toast("Goals restored");
+  }).catch(function(){toast("That file isn't a Season Goals backup",true)});
+};
+
+/* ---------- taps ---------- */
+document.addEventListener("click",function(e){
+  var el=e.target.closest("[data-act]");if(!el)return;
+  var act=el.dataset.act;
+  if(act==="close"){if(e.target===el)closeSheet();return}
+  var art=el.closest("[data-goal]"),g=art&&findGoal(art.dataset.goal);
+  if(act==="tab"){S.active=el.dataset.id;save();draw();window.scrollTo(0,0)}
+  else if(act==="addsport")sportSheet(false);
+  else if(act==="editsport")sportSheet(true);
+  else if(act==="goal"&&g){g.done=!g.done;g.doneAt=g.done?Date.now():null;save();draw();if(g.done)cheer();else buzz()}
+  else if(act==="toggle"&&g){S.open[g.id]=S.open[g.id]===false;save();draw()}
+  else if(act==="goalmenu"&&g)goalMenu(g);
+  else if((act==="ms"||act==="delms")&&g){
+    var mid=el.closest("[data-ms]").dataset.ms,m=g.ms.find(function(x){return x.id===mid});if(!m)return;
+    if(act==="delms"){g.ms=g.ms.filter(function(x){return x!==m});save();draw();return}
+    m.done=!m.done;
+    var all=g.ms.length&&g.ms.every(function(x){return x.done});
+    if(all&&!g.done){g.done=true;g.doneAt=Date.now();save();draw();cheer();return}
+    if(!m.done&&g.done){g.done=false;g.doneAt=null}
+    save();draw();if(m.done){buzz();toast("Milestone ✓")}
+  }
+});
+document.addEventListener("submit",function(e){
+  var f=e.target;if(f.dataset.act!=="addms")return;e.preventDefault();
+  var g=findGoal(f.closest("[data-goal]").dataset.goal),inp=f.querySelector("input"),t=inp.value.trim();
+  if(!g||!t){inp.focus();return}
+  g.ms.push({id:uid(),text:t.slice(0,120),done:false});save();draw();buzz();
+  var again=document.querySelector('[data-goal="'+g.id+'"] .addms input');if(again)again.focus();
+});
+$("fab").onclick=function(){goalSheet()};
+$("gear").onclick=settings;
+addEventListener("keydown",function(e){if(e.key==="Escape")closeSheet()});
+addEventListener("storage",function(e){if(e.key===KEY){S=load();draw()}});
+draw();
+window.__goals={state:function(){return JSON.parse(JSON.stringify(S))}};
+if('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) navigator.serviceWorker.register('sw.js').catch(function(){});
+})();
+</script>
+</body>
+</html>
