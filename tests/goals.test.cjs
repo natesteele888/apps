@@ -155,6 +155,30 @@ const eq = (a, b, m) => assert.strictEqual(a, b, (m ? m + ': ' : '') + 'expected
     await ctx.close();
   });
 
+  await test('a move link carries the goals to a new address: imports on an empty phone, asks first on a full one', async () => {
+    const { ctx, page, errors } = await newPage(br);
+    await page.addInitScript(() => { if (sessionStorage.getItem('seeded')) return; sessionStorage.setItem('seeded', '1'); localStorage.setItem('goals.v1', JSON.stringify({ v: 1, active: 's1', sports: [{ id: 's1', name: 'Football', emoji: '🏈', season: 'Fall 2026', goals: [{ id: 'a', text: 'Make 20 tackles — ünïcode ✓', done: false, ms: [{ id: 'm', text: '10 tackles', done: true }] }] }] })); });
+    await page.goto(srv.url);
+    const link = await page.evaluate(u => window.__goals.moveLink(u), srv.url);
+    eq(await page.locator('.moved').count(), 0, 'no move offer off github.io');
+    // the "new address": a fresh phone with nothing saved
+    const two = await newPage(br);
+    await two.page.goto(link);
+    let s = await two.page.evaluate(() => window.__goals.state());
+    eq(s.sports[0].goals[0].text, 'Make 20 tackles — ünïcode ✓');
+    eq(s.sports[0].goals[0].ms[0].done, true);
+    eq(await two.page.evaluate(() => location.hash), '', 'the link part is cleared');
+    await two.page.reload();
+    eq((await two.page.evaluate(() => window.__goals.state())).sports.length, 1, 'kept after reload');
+    // a phone that already has goals asks before replacing them
+    await two.page.evaluate(() => { const d = window.__goals.state(); d.sports[0].name = 'Already here'; localStorage.setItem('goals.v1', JSON.stringify(d)); });
+    two.page.once('dialog', d => d.dismiss());
+    await two.page.goto(link.replace('#', '?again#'));
+    eq((await two.page.evaluate(() => window.__goals.state())).sports[0].name, 'Already here', 'declined keeps what was there');
+    eq(errors.length + two.errors.length, 0, errors.concat(two.errors).join('\n'));
+    await ctx.close(); await two.ctx.close();
+  });
+
   await test('opens offline after one visit (real service worker)', async () => {
     const { ctx, page, errors } = await newPage(br, { sw: true });
     await page.goto(srv.url);

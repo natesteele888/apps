@@ -99,6 +99,8 @@ input[type=text]:focus,textarea:focus{outline:none;border-color:var(--ac)}
 .confetti i{position:absolute;top:-20px;width:10px;height:16px;border-radius:3px;animation:fall 1.8s ease-in forwards}
 @keyframes fall{to{transform:translateY(110vh) rotate(720deg);opacity:.9}}
 @media (prefers-reduced-motion:reduce){.confetti{display:none}.bar i{transition:none}}
+.moved{margin:calc(10px + env(safe-area-inset-top)) 16px 0;padding:14px;border-radius:16px;border:2px solid var(--ac);background:#03241f;display:flex;flex-direction:column;gap:8px}
+.moved span{color:var(--mut);font-size:14px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -339,8 +341,39 @@ $("fab").onclick=function(){goalSheet()};
 $("gear").onclick=settings;
 addEventListener("keydown",function(e){if(e.key==="Escape")closeSheet()});
 addEventListener("storage",function(e){if(e.key===KEY){S=load();draw()}});
+/* ---------- moving to the app's own address ----------
+   Saved goals live in this browser for this one web address, so a new address starts empty. The old copy
+   (on github.io) checks whether the new site is up (it serves moved.json to this address only) and then offers
+   one tap that carries the goals over in the link's # part, which never leaves the phone. The old copy keeps its goals. */
+var HOMES=["season-goals","steele-season-goals","season-goals-app"];
+function b64e(t){return btoa(unescape(encodeURIComponent(t))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+function b64d(t){t=t.replace(/-/g,"+").replace(/_/g,"/");while(t.length%4)t+="=";return decodeURIComponent(escape(atob(t)))}
+function takeMove(){
+  var m=/[#&]move=([A-Za-z0-9_-]+)/.exec(location.hash);if(!m)return;
+  try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}
+  var d;try{d=clean(JSON.parse(b64d(m[1])))}catch(e){toast("Couldn't read the goals in that link",true);return}
+  if(!d.sports.length)return;
+  if(S.sports.length&&!confirm("Replace the goals on this phone with the ones you're moving over?"))return;
+  S=d;save();toast("Your goals moved over 🎯");
+}
+function offerMove(){
+  if(!/\.github\.io$/.test(location.hostname)||!window.fetch)return;
+  (function next(i){
+    if(i>=HOMES.length)return;
+    var home="https://"+HOMES[i]+".web.app/";
+    fetch(home+"moved.json",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){
+      if(!j||j.app!=="season-goals")return next(i+1);
+      var b=document.createElement("div");b.className="moved";
+      b.innerHTML='<b>Season Goals has its own address now.</b><span>Tap to bring your goals with you, then add the new one to your home screen.</span><button type="button" class="btn">Move my goals</button>';
+      b.querySelector("button").onclick=function(){location.href=home+(S.sports.length?"#move="+b64e(JSON.stringify(S)):"")};
+      document.body.insertBefore(b,document.body.firstChild);
+    },function(){next(i+1)});
+  })(0);
+}
+takeMove();
 draw();
-window.__goals={state:function(){return JSON.parse(JSON.stringify(S))}};
+offerMove();
+window.__goals={state:function(){return JSON.parse(JSON.stringify(S))},moveLink:function(home){return home+"#move="+b64e(JSON.stringify(S))}};
 if('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) navigator.serviceWorker.register('sw.js').catch(function(){});
 })();
 </script>
