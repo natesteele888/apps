@@ -2962,6 +2962,16 @@
       "toolboxIds": [],
       "private": true,
       "store": false
+    },
+    {
+      "id": "goals",
+      "name": "Season Goals",
+      "live": "https://natesteele888.github.io/apps/goals/",
+      "repo": "natesteele888/apps",
+      "path": "goals/",
+      "toolboxIds": [],
+      "private": true,
+      "store": false
     }
   ],
   "comingSoon": []
