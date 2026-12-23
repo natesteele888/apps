@@ -69,6 +69,11 @@ const TODAY = '2026-11-08';
     for (const t of n1) { const b = l1.find(x => x.title === t); assert.ok(b, t + ' on Level 1'); assert.ok(b.pages.length >= 6 && b.pages.length <= 8, t + ' pages'); for (const p of b.pages) { assert.ok(p.pic.trim(), t + ' picture'); const ws = p.text.split(/\s+/); assert.ok(ws.length <= 7, t + ': "' + p.text + '"'); for (const raw of ws) { const w = raw.toLowerCase().replace(/[^a-z]/g, ''); assert.ok(sight1.has(w) || w === 'i' || (cvc.test(w) && !bad.test(w) && w.length <= 4), t + ': "' + w + '" is not a Level 1 word'); } } }
     for (const t of n2) { const b = l2.find(x => x.title === t); assert.ok(b, t + ' on Level 2'); assert.ok(b.pages.length >= 6 && b.pages.length <= 8, t + ' pages'); for (const p of b.pages) { assert.ok(p.pic.trim(), t + ' picture'); assert.ok(p.text.split(/\s+/).length <= 8, t + ': "' + p.text + '"'); } }
   });
+  await test('library: the holiday shelf has short first-grade stories that never mix into the numbered levels', () => {
+    const hol = B.books.filter(b => b.holiday); assert.ok(hol.length >= 6, 'holiday has ' + hol.length); eq(B.HOLIDAY.n, 'h');
+    for (const b of hol) { eq(b.level, 'h'); eq(b.shelf, 'early'); assert.ok(b.pages.length >= 6 && b.pages.length <= 8, b.id + ' pages'); for (const p of b.pages) { assert.ok(p.pic.trim(), b.id + ' picture'); assert.ok(p.text.split(/\s+/).length <= 8, b.id + ': "' + p.text + '"'); } }
+    for (const lv of B.LEVELS) assert.ok(!B.books.some(b => b.holiday && b.level === lv.n), 'no holiday story on level ' + lv.n);
+  });
   await test('library: level 1 and 2 pages stay short (first-grade length)', () => {
     for (const b of B.books.filter(b => b.level <= 2)) for (const p of b.pages) {
       const n = p.text.split(/\s+/).length;
@@ -995,6 +1000,33 @@ const TODAY = '2026-11-08';
     const mom = await mkPhone({ uid: 'momD', ios: true, badNonce: true }); await mom.page.locator('#jcodego').click(); await mom.page.fill('#ccode', 'ABCDEF'); await mom.page.locator('#ccgo').click();
     await mom.page.waitForFunction(() => document.querySelector('#ccmsg') && /did not finish/.test(document.querySelector('#ccmsg').textContent), null, { timeout: 10000 });
     eq(await mom.page.evaluate(() => window.__cred === undefined), true, 'nothing was handed to Firebase'); eq(await mom.page.evaluate(() => R20Cloud.kid()), null);
+  });
+  await test('holiday: in December the shelf gets snow, presents and a Holiday tab; Settings switches it off; the log is untouched', async () => {
+    const XMAS = '2026-12-23';
+    const o = await newPage(br, { today: XMAS }); const { page, errors } = o; await page.clock.install({ time: new Date('2026-12-23T19:00:00') });
+    await page.goto(srv.url); await page.waitForSelector('.cover');
+    assert.ok(await page.evaluate(() => document.documentElement.classList.contains('holiday')), 'holiday look on'); eq(await page.locator('#snow i').count(), 26);
+    eq(await page.locator('.lv').count(), 6); assert.ok(await page.locator('.lv.hol.on').count(), 'the Holiday tab opens first'); assert.ok(/Holiday Book Shop/.test(await page.locator('.sec').innerText()));
+    eq(await page.locator('.cover').count(), await page.evaluate(() => R20Books.books.filter(b => b.holiday).length)); assert.ok(/A Present for Pup/.test(await page.locator('#next').innerText()), 'read next is a holiday story');
+    await page.screenshot({ path: SHOTS + '/read20-holiday.png' });
+    await page.locator('.cover', { hasText: 'A Present for Pup' }).click(); await page.waitForSelector('.reader'); eq(await page.locator('#snow').count(), 0, 'no snow over a story page');
+    await page.clock.runFor(30000); await page.locator('.w').first().click(); await page.locator('#back').click(); await page.waitForSelector('.cover');
+    const before = await page.evaluate(() => JSON.stringify(window.R20App._state().days)); assert.ok(JSON.parse(before)[XMAS].books['a-present-for-pup'].sec >= 30);
+    await page.locator('.lv[data-lv="1"]').click(); assert.ok(await page.locator('.cover', { hasText: 'Sam the Cat' }).count(), 'the numbered levels still work');
+    await page.locator('#gear').click(); await page.selectOption('#shol', 'off'); await page.locator('#sd').click(); await page.waitForSelector('.cover');
+    assert.ok(!(await page.evaluate(() => document.documentElement.classList.contains('holiday'))), 'look off'); eq(await page.locator('#snow').count(), 0); eq(await page.locator('.lv').count(), 5);
+    eq(await page.evaluate(() => JSON.stringify(window.R20App._state().days)), before, 'switching the look changes no reading');
+    await page.locator('.nav button').nth(1).click(); await page.waitForSelector('.lt'); assert.ok(/A Present for Pup[\s\S]*Holiday story/.test(await page.locator('#view').innerText()), 'the log still shows the holiday story');
+    eq(errors.length, 0, errors.join('|'));
+  });
+  await test('holiday: off in November and after January 6 unless switched on', async () => {
+    for (const [d, want] of [['2026-11-30', false], ['2027-01-06', true], ['2027-01-07', false]]) {
+      const o = await newPage(br, { today: d }); await o.page.goto(srv.url); await o.page.waitForSelector('.cover');
+      eq(await o.page.evaluate(() => document.documentElement.classList.contains('holiday')), want, d); await o.ctx.close();
+    }
+    const o = await newPage(br, { today: '2026-11-30' }); await o.page.goto(srv.url); await o.page.waitForSelector('.cover');
+    await o.page.locator('#gear').click(); await o.page.selectOption('#shol', 'on'); await o.page.locator('#sd').click(); await o.page.waitForSelector('.lv.hol');
+    eq(await o.page.locator('#snow i').count(), 26); await o.ctx.close();
   });
   await test('offline: the service worker caches the app and it reopens with no network', async () => {
     const o = await newPage(br, { sw: true, today: TODAY }); const { page, ctx } = o;
