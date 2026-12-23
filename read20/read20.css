@@ -369,3 +369,19 @@ html.night{color-scheme:dark;--bg:#1a1626;--ink:#efe6d4;--soft:#a79fbd;--card:#2
 .bigcode[hidden]{display:none}
 .nudge.joincard{background:#fff3c4;border-color:#ffd84d;margin-top:0}.night .nudge.joincard{background:#40361a;border-color:#a88420}.teen .nudge.joincard{background:var(--card);border-color:var(--line)}
 .nudge.joincard .btn{margin:10px 0 2px}
+
+/* Winter holiday look (html.holiday): snow behind the shelf, holiday reds and greens, presents. Only the look changes. */
+#snow{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+#snow i{position:absolute;top:-2rem;font-style:normal;font-size:var(--sz,1rem);color:#9cc7ef;opacity:.75;animation:r20snow var(--d,9s) linear var(--dl,0s) infinite}
+@keyframes r20snow{0%{transform:translate(0,-2rem) rotate(0)}50%{transform:translate(18px,52vh) rotate(180deg)}100%{transform:translate(-8px,106vh) rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#snow i{top:auto;bottom:calc(var(--d) * 8vh)}}
+html.holiday #app{position:relative;z-index:1}
+html.holiday:not(.night):not(.teen){--bg:#f4f9ff;--line:#d9e6f2;--pur:#c8303f;--pur2:#951f2c;--sun:#ffd166}
+html.holiday:not(.night):not(.teen) .nav{background:rgba(244,249,255,.96)}
+html.holiday:not(.night):not(.teen) .today{background:linear-gradient(160deg,#fff,#eef6ff)}
+html.holiday:not(.night):not(.teen) .today.ok{background:#e8fbef}
+html.holiday:not(.night):not(.teen) .lv.on{background:#1e7a46;border-color:#1e7a46}
+html.holiday .lv.hol{border-color:#1e7a46}
+html.holiday.night #snow i{color:#cfe3ff;opacity:.55}
+html.holiday.teen #snow i{color:#cfe3ff;opacity:.35}
+.holhat{font-size:1.3rem;vertical-align:.1em}

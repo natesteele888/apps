@@ -941,6 +941,81 @@ She also won silver medals in the all-around and on the floor.|🥈
 Aly has six Olympic medals. She says a good leader helps everyone on the team.|🤝`]
   };
 
+  /* The winter holiday shelf: short stories written for this app. It shows as its own tab while the holiday look is on
+     (December 1 to January 6, or switched in Settings). The stories always stay in the library, so a holiday story in the
+     reading log still shows its title after the season. Level 2 length: 8 words a page at most. */
+  const HOLIDAY = { n: "h", name: "Holiday Stories", sub: "Snow, presents and cozy winter nights", icon: "🎄" };
+  const HOL = [`A Present for Pup|🎁|#ffd6d6
+Pup sees a big box.|🐶🎁
+The box has a red bow.|🎀
+"Is it for me?" said Pup.|🐶❓
+Pup sniffs the box.|🐶🎁
+Pup tugs on the red bow.|🐶🎀
+The box pops open!|🎁✨
+It is a big red ball!|🔴
+Pup is so happy.|🐶💖`,
+`The Snowman's Hat|⛄|#d6ecff
+Max and Liz made a snowman.|👦👧⛄
+He had a carrot nose.|🥕⛄
+He had two black eyes.|⚫⚫
+"He needs a hat," said Liz.|🎩
+Max got an old hat.|🎩
+The wind blew the hat off!|🌬️🎩
+Liz ran and got it back.|🏃‍♀️🎩
+Now the snowman looks so good!|😎⛄`,
+`Cookies for Santa|🍪|#ffe6c7
+Mom and I bake cookies.|👩🍪
+We mix and we stir.|🥣
+We cut out stars and trees.|⭐🎄
+The cookies smell so good.|😋🍪
+We put three on a plate.|🍪🍪🍪
+We leave a cup of milk.|🥛
+In the morning, the plate is empty!|🍽️
+Thank you, Santa!|🎅`,
+`Our Little Tree|🎄|#d4f0c4
+We got a little tree.|🎄
+It was not very big.|🌲
+We put on red balls.|🔴🎄
+We put on gold bells.|🔔🎄
+We put on a string of lights.|💡🎄
+Dad put a star on the top.|⭐🎄
+We turned off the big lights.|🌙
+Our little tree was the best!|🎄✨`,
+`Snow on My Nose|❄️|#e3f2ff
+One snowflake fell on my nose.|❄️👃
+Two snowflakes fell on my hat.|❄️❄️🧢
+Three fell on my red mitten.|❄️🧤
+Then lots and lots fell down!|🌨️
+The yard was all white.|🏡❄️
+My dog jumped in the snow.|🐕❄️
+I made a snow angel.|😇❄️
+I love snow days!|💙❄️`,
+`Rudy Learns to Fly|🦌|#f3e1c7
+Rudy the reindeer liked to run.|🦌💨
+But Rudy could not fly yet.|🦌
+He jumped and jumped.|🦌⬆️
+Bump! He fell in the snow.|💥❄️
+His friends said, "Try again!"|🦌🦌
+Rudy ran fast and took a big jump.|🦌💨
+Up, up, up he went!|⬆️✨
+Rudy flew over the trees!|🦌🌲✨`,
+`The Lost Mitten|🧤|#ffd6e0
+Ben lost a red mitten.|🧤
+Is it under the bed?|🛏️
+No, it is not.|🙅
+Is it in his coat?|🧥
+No, it is not.|🙅
+Is it by the cat?|🐱
+Yes! The cat is asleep on it.|😴🐱🧤`,
+`Hot Cocoa Night|☕|#e8d5c4
+It is cold out.|🥶❄️
+Dad makes hot cocoa.|☕
+I get a big mug.|☕
+Dad puts in three marshmallows.|☁️☁️☁️
+We sit by the window.|🪟
+We watch the snow fall.|🌨️
+"This is the best night," I said.|💛`];
+
   const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const books = [];
   Object.keys(SRC).forEach(lv => SRC[lv].forEach(block => {
@@ -952,7 +1027,16 @@ Aly has six Olympic medals. She says a good leader helps everyone on the team.|�
     });
   }));
 
-  const API = { LEVELS, books };
+  HOL.forEach(block => {
+    const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+    const [title, cover, color] = lines[0].split("|");
+    books.push({
+      id: slug(title), shelf: "early", level: "h", holiday: true, title, cover, color,
+      pages: lines.slice(1).map(l => { const i = l.lastIndexOf("|"); return { text: l.slice(0, i), pic: l.slice(i + 1) }; })
+    });
+  });
+
+  const API = { LEVELS, HOLIDAY, books };
   root.R20Books = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -6,7 +6,7 @@
   const CL = window.R20Cloud, WD = window.R20Words, AU = window.R20Audio, I = window.R20Icons;
   // Anonymous "someone really used it" counts for the owner's numbers page: a phone code and the week, nothing else (see install.js).
   function count(kind) { try { if (window.nateCount) window.nateCount(kind); } catch (e) {} }
-  const BUILD = "2026-11-29";   // change on each release; shown in Settings so a phone that is behind is easy to spot
+  const BUILD = "2026-12-23";   // change on each release; shown in Settings so a phone that is behind is easy to spot
   const teen = () => S.lv === "older";   // older readers get the darker look with line icons
   const icon = (name, fallback, size) => (teen() ? I(name, size) : fallback);
   /* A computer (a mouse and a big screen, like a kids' laptop) or a phone or tablet. It only changes the words ("this computer"),
@@ -118,10 +118,28 @@
   const setLook = v => { try { localStorage.setItem("read20.look", v); } catch (e) {} };
   const phoneDark = () => { try { return !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches); } catch (e) { return false; } };
   const night = () => !teen() && (getLook() === "dark" || (getLook() === "auto" && phoneDark()));
+  /* Winter holiday look (this phone, not each reader): snowflakes, presents, holiday colors and a Holiday Stories shelf.
+     "auto" turns it on by itself from December 1 to January 6; Settings can force it "on" or "off". It only changes the look and
+     which shelf tabs show: the reading log, streaks and stats are never touched. To end it for good, set HOLIDAY_SEASON to false. */
+  const HOLIDAY_SEASON = true;
+  const getHol = () => { try { const v = localStorage.getItem("read20.holiday"); return v === "on" || v === "off" ? v : "auto"; } catch (e) { return "auto"; } };
+  const setHol = v => { try { if (v === "on" || v === "off") localStorage.setItem("read20.holiday", v); else localStorage.removeItem("read20.holiday"); } catch (e) {} };
+  const holDates = () => { const md = String(today()).slice(5); return md >= "12-01" || (md >= "01-01" && md <= "01-06"); };
+  const holiday = () => HOLIDAY_SEASON && (getHol() === "on" || (getHol() === "auto" && holDates()));
+  const holShelf = () => holiday() && !teen();   // the holiday stories are first-grade stories, so only early readers get the tab
+  /* Falling snow behind the shelf and the log (never over a story page). It never takes taps, and stays still for "reduce motion". */
+  function paintSnow() {
+    let el = document.getElementById("snow"); const want = holiday() && !ui.book;
+    if (!want) { if (el) el.remove(); return; }
+    if (el) return;
+    el = document.createElement("div"); el.id = "snow"; el.setAttribute("aria-hidden", "true");
+    let h = ""; for (let i = 0; i < 26; i++) { const x = (i * 37 + 11) % 100, d = 7 + (i * 13) % 9, dl = -((i * 7) % 14), sz = 0.7 + ((i * 5) % 7) / 10; h += `<i style="left:${x}%;--d:${d}s;--dl:${dl}s;--sz:${sz.toFixed(1)}rem">${i % 5 === 0 ? "❅" : "❄"}</i>`; }
+    el.innerHTML = h; document.body.insertBefore(el, document.body.firstChild);
+  }
   function applyTheme() {
-    const t = teen(), n = night(), root = document.documentElement; root.classList.toggle("teen", t); root.classList.toggle("night", n);
+    const t = teen(), n = night(), root = document.documentElement; root.classList.toggle("teen", t); root.classList.toggle("night", n); root.classList.toggle("holiday", holiday());
     const set = (nm, v) => { const m = document.querySelector('meta[name="' + nm + '"]'); if (m) m.setAttribute("content", v); };
-    set("theme-color", t ? "#0b1020" : n ? "#1a1626" : "#fff6e3"); set("color-scheme", t || n ? "dark" : "light");
+    set("theme-color", t ? "#0b1020" : n ? "#1a1626" : holiday() ? "#f4f9ff" : "#fff6e3"); set("color-scheme", t || n ? "dark" : "light");
   }
   try { if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (getLook() === "auto") applyTheme(); }); } catch (e) {}
   function route() {
@@ -134,6 +152,7 @@
     else if (h.startsWith("reader=")) { const key = CL.parseReaderKey(h); try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} ui.book = null; renderShelf(); if (key && !kid()) openJoinReader(key); }
     else if (h.startsWith("join=")) { const key = CL.parseKey(h); try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} ui.book = null; renderShelf(); if (key) openJoin(key); }
     else { ui.book = null; renderShelf(); setTimeout(maybeMakeupPrompt, 350); }
+    paintSnow();
   }
   const go = h => { if (location.hash.replace(/^#/, "") === h) route(); else location.hash = h; };
 
@@ -206,7 +225,7 @@
     if (ch.record && !ch.milestone) lines.push(`${tr} <b>New longest streak: ${ch.streak} nights!</b>`);
     else if (ch.record && ch.milestone) lines.push(`${tr} New longest streak!`);
     const o = document.createElement("div"); o.className = "overlay"; o.id = "party";
-    o.innerHTML = `<div class="card party" role="dialog" aria-label="Twenty minutes done"><div class="big">${teen() ? I("star", 56) : ch.milestone ? "🎊🏆🎊" : "🎉⭐🎉"}</div><h2>${mk ? "Last night is finished!" : S.goal + " minutes!"}</h2>${lines.map(l => `<p class="cheer">${l}</p>`).join("")}<p>${mk ? who + " finished last night's reading. Great job!" : who + " did your reading tonight. Great job!"}</p><button class="btn" id="keep">${mk ? "Start today's reading" : "Keep reading"}</button><button class="btn alt" id="stop">${mk ? "I'm done for now" : "I'm done tonight"}</button></div>`;
+    o.innerHTML = `<div class="card party" role="dialog" aria-label="Twenty minutes done"><div class="big">${teen() ? I("star", 56) : ch.milestone ? "🎊🏆🎊" : holiday() ? "🎁🎄🎁" : "🎉⭐🎉"}</div><h2>${mk ? "Last night is finished!" : S.goal + " minutes!"}</h2>${lines.map(l => `<p class="cheer">${l}</p>`).join("")}<p>${mk ? who + " finished last night's reading. Great job!" : who + " did your reading tonight. Great job!"}</p><button class="btn" id="keep">${mk ? "Start today's reading" : "Keep reading"}</button><button class="btn alt" id="stop">${mk ? "I'm done for now" : "I'm done tonight"}</button></div>`;
     document.body.appendChild(o); trackOverlay(o); confetti(!!(ch.milestone || ch.record));
     $("#keep").onclick = () => { if (ui.makeup) { ui.makeup = null; ui.pbm = ""; } closeOverlay(o); touch(); };
     $("#stop").onclick = () => closeOverlay(o, () => { ui.makeup = null; go(""); });
@@ -226,6 +245,7 @@
   function nextUp() {
     const fin = C.finishedIds(S);
     if (S.lv === "older") return B.books.find(b => b.shelf === "older" && !fin[b.id]) || B.books.find(b => b.shelf === "older");
+    if (holShelf()) { const bk = B.books.find(b => b.holiday && !fin[b.id]); if (bk) return bk; }
     for (const lv of B.LEVELS) { const bk = B.books.find(b => b.level === lv.n && !fin[b.id]); if (bk) return bk; }
     return B.books.find(b => b.shelf !== "older");
   }
@@ -250,11 +270,12 @@
     const fin = C.finishedIds(S), nx = nextUp(), left = Math.max(0, Math.ceil((goal - sec) / 60));
     const older = S.lv === "older";
     if (!ui.levelSet) { ui.level = nx.level || 1; ui.topic = nx.topic || "sports"; ui.levelSet = true; }
-    const lv = B.LEVELS.find(l => l.n === ui.level) || B.LEVELS[0], tp = (B.TOPICS || []).find(t => t.id === ui.topic) || (B.TOPICS || [])[0];
+    if (ui.level === "h" && !holShelf()) ui.level = typeof nx.level === "number" ? nx.level : 1;   // the season ended or the look was switched off
+    const lv = ui.level === "h" ? B.HOLIDAY : B.LEVELS.find(l => l.n === ui.level) || B.LEVELS[0], tp = (B.TOPICS || []).find(t => t.id === ui.topic) || (B.TOPICS || [])[0];
     const list = older ? B.books.filter(b => b.shelf === "older" && b.topic === tp.id) : B.books.filter(b => b.level === ui.level);
     const readIn = list.filter(b => fin[b.id]).length;
     $("#view").innerHTML = `
-    <header class="top"><h1>${icon("logo", "📖 ")}Read ${S.goal}</h1><span class="cloudbadge" id="cloudbadge" title="Backed up online" ${CL.status === "ok" ? "" : "hidden"}>☁️✓</span>${teen() ? "" : `<button class="icon moon" id="moon" aria-label="${night() ? "Switch to light screen" : "Switch to dark screen (easier on the eyes in bed)"}">${night() ? "☀️" : "🌙"}</button>`}<button class="icon" id="gear" aria-label="Settings">${icon("sliders", "⚙️")}</button></header>
+    <header class="top"><h1>${icon("logo", "📖 ")}Read ${S.goal}${holiday() && !teen() ? ' <span class="holhat" aria-hidden="true">🎄</span>' : ""}</h1><span class="cloudbadge" id="cloudbadge" title="Backed up online" ${CL.status === "ok" ? "" : "hidden"}>☁️✓</span>${teen() ? "" : `<button class="icon moon" id="moon" aria-label="${night() ? "Switch to light screen" : "Switch to dark screen (easier on the eyes in bed)"}">${night() ? "☀️" : "🌙"}</button>`}<button class="icon" id="gear" aria-label="Settings">${icon("sliders", "⚙️")}</button></header>
     ${warnHtml()}
     <div class="home"><div class="hside">
     ${freshPhone() ? `<section class="nudge joincard"><b>Joining a family?</b><p>Got a code from a parent? Type it in to open your reader.</p><button class="btn" id="jcodego">Enter code</button></section>` : ""}
@@ -264,7 +285,7 @@
     <section class="today ${done ? "ok" : ""}">
       <div class="ringbox">${ring(sec, goal)}<div class="rtxt"><b>${Math.floor(sec / 60)}</b><span>min</span></div></div>
       <div class="ttxt">
-        <h2>${ui.makeup ? (done ? "Last night is finished!" : "Finish last night") : ""}${ui.makeup ? "" : done ? "Tonight's reading is done!" + (teen() ? "" : " ⭐") : (S.name ? esc(S.name) + ", " + (sec ? "keep going!" : "ready to read?") : (sec ? "Keep going!" : "Ready to read?"))}</h2>
+        <h2>${ui.makeup ? (done ? "Last night is finished!" : "Finish last night") : ""}${ui.makeup ? "" : done ? "Tonight's reading is done!" + (teen() ? "" : holiday() ? " 🎁" : " ⭐") : (S.name ? esc(S.name) + ", " + (sec ? "keep going!" : "ready to read?") : (sec ? "Keep going!" : "Ready to read?"))}</h2>
         <p>${done ? "You can read more if you want." : left + " more minute" + (left === 1 ? "" : "s") + (ui.makeup ? " to finish last night." : " to go tonight.")}</p>
         <p class="streak">${streak ? icon("flame", "🔥", 18) + " " + streak + " night" + (streak === 1 ? "" : "s") + " in a row" : "Start a streak tonight!"}</p>
       </div>
@@ -273,8 +294,8 @@
     </div><div class="hmain">
     ${older ? `<h2 class="sec">The Library</h2>
     <div class="levels" role="tablist" aria-label="Topics">${B.TOPICS.map(t => `<button role="tab" aria-selected="${t.id === tp.id}" class="lv ${t.id === tp.id ? "on" : ""}" data-tp="${t.id}"><span>${I(t.id, 18)}</span>${t.name}</button>`).join("")}</div>
-    <p class="lvinfo"><b>${esc(tp.name)}</b> · ${esc(tp.sub)}<br><small>${readIn} of ${list.length} read</small></p>` : `<h2 class="sec">The Book Shop</h2>
-    <div class="levels" role="tablist" aria-label="Levels">${B.LEVELS.map(l => `<button role="tab" aria-selected="${l.n === ui.level}" class="lv ${l.n === ui.level ? "on" : ""}" data-lv="${l.n}"><span>${l.icon}</span>Level ${l.n}</button>`).join("")}</div>
+    <p class="lvinfo"><b>${esc(tp.name)}</b> · ${esc(tp.sub)}<br><small>${readIn} of ${list.length} read</small></p>` : `<h2 class="sec">${holShelf() ? "The Holiday Book Shop ❄️" : "The Book Shop"}</h2>
+    <div class="levels" role="tablist" aria-label="Levels">${holShelf() ? `<button role="tab" aria-selected="${ui.level === "h"}" class="lv hol ${ui.level === "h" ? "on" : ""}" data-lv="h"><span>${B.HOLIDAY.icon}</span>Holiday</button>` : ""}${B.LEVELS.map(l => `<button role="tab" aria-selected="${l.n === ui.level}" class="lv ${l.n === ui.level ? "on" : ""}" data-lv="${l.n}"><span>${l.icon}</span>Level ${l.n}</button>`).join("")}</div>
     <p class="lvinfo"><b>${esc(lv.name)}</b> · ${esc(lv.sub)}<br><small>${readIn} of ${list.length} read</small></p>`}
     <div class="shelf">${list.map(b => `<button class="cover${older ? " tp-" + b.topic : ""}" data-id="${esc(b.id)}" style="--c:${esc(b.color)}" aria-label="${esc(b.title)}${fin[b.id] ? ", read" : ""}"><span class="ce">${older ? I(b.topic, 46) : esc(b.cover)}</span><span class="ct">${esc(b.title)}</span>${older ? `<span class="pips" aria-label="difficulty ${b.diff} of 3">${"●".repeat(b.diff)}${"○".repeat(3 - b.diff)}</span>` : ""}${fin[b.id] ? `<span class="check" aria-hidden="true">${older ? I("check", 18) : "✓"}</span>` : ""}</button>`).join("")}</div>
     </div><div class="hextra">
@@ -293,7 +314,7 @@
     $("#manual").onclick = openManual;
     if ($("#bknow")) $("#bknow").onclick = openSafe;
     if ($("#jcodego")) $("#jcodego").onclick = () => openCode("");
-    document.querySelectorAll(".lv").forEach(b => (b.onclick = () => { if (b.dataset.tp) ui.topic = b.dataset.tp; else ui.level = +b.dataset.lv; renderShelf(); }));
+    document.querySelectorAll(".lv").forEach(b => (b.onclick = () => { if (b.dataset.tp) ui.topic = b.dataset.tp; else ui.level = b.dataset.lv === "h" ? "h" : +b.dataset.lv; renderShelf(); }));
     const on = document.querySelector(".lv.on"); if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest" });
     document.querySelectorAll(".cover").forEach(b => (b.onclick = () => go("b/" + b.dataset.id)));
   }
@@ -325,7 +346,7 @@
         <button class="pgbtn go" id="nextp" ${end ? "disabled" : ""} aria-label="${ui.page === n - 1 ? "Finish the story" : "Next page"}">${icon("next", "▶", 26)}</button>
       </footer>
       <div class="tools"><button class="mini" id="sm" aria-label="Smaller words">A−</button><button class="mini" id="lg" aria-label="Bigger words">A+</button><button class="mini ${S.say ? "on" : ""}" id="spk" aria-pressed="${S.say}" aria-label="Say words out loud when tapped">${icon("volume", "🔊", 20)}</button>${AU.canSpeak() && !end ? `<button class="mini wide ${storyOn() ? "on" : ""}" id="story" aria-pressed="${storyOn()}" aria-label="Storytime: read each page aloud">${teen() ? I("volume", 18) + " " : "🎧 "}Storytime</button>${storyOn() ? `<button class="mini" id="hear" aria-label="Hear this page again">↻</button><button class="mini" id="spd" aria-label="Reading speed: ${speedName()}. Tap to change.">Speed: ${speedName()}</button>` : ""}` : ""}</div>
-      ${end && !older ? '<div class="confetti" aria-hidden="true">🎉</div>' : ""}
+      ${end && !older ? '<div class="confetti" aria-hidden="true">' + (holiday() ? "🎁" : "🎉") + '</div>' : ""}
     </div>`;
     $("#back").onclick = () => go("");
     $("#pause").onclick = () => { ui.paused = !ui.paused; ui.last = Date.now(); ui.lastAct = Date.now(); paintTimer(); };
@@ -470,7 +491,7 @@
     const label = dt.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
     let rows = "";
     if (d) {
-      Object.keys(d.books).forEach(id => { const b = byId[id], x = d.books[id]; if (!b) return; rows += `<li><span class="le">${b.shelf === "older" ? I(b.topic, 30) : esc(b.cover)}</span><span class="lt">${esc(b.title)}<small>${b.shelf === "older" ? esc(topicName(b.topic)) : "Level " + b.level}${x.fin ? " · finished ✓" : ""}</small></span><span class="lm">${C.fmtMin(x.sec)}</span>${delBtn(`data-bk="${esc(id)}"`, b.title)}</li>`; });
+      Object.keys(d.books).forEach(id => { const b = byId[id], x = d.books[id]; if (!b) return; rows += `<li><span class="le">${b.shelf === "older" ? I(b.topic, 30) : esc(b.cover)}</span><span class="lt">${esc(b.title)}<small>${b.shelf === "older" ? esc(topicName(b.topic)) : b.holiday ? "Holiday story" : "Level " + b.level}${x.fin ? " · finished ✓" : ""}</small></span><span class="lm">${C.fmtMin(x.sec)}</span>${delBtn(`data-bk="${esc(id)}"`, b.title)}</li>`; });
       d.extra.forEach(x => { const w = x.title === C.WATCH_TITLE; rows += `<li><span class="le">${w ? "⌚" : "📕"}</span><span class="lt">${esc(x.title)}<small>${w ? "timed on the watch" : "from home"}</small></span><span class="lm">${C.fmtMin(x.sec)}</span>${delBtn(`data-xd="${esc(x.dev)}" data-xi="${x.i}"`, x.title)}</li>`; });
     }
     $("#detail").innerHTML = `<section class="dcard"><h3>${esc(label)}</h3>${d && d.sec ? `<p class="dtot">${C.fmtMin(d.sec)} total${C.isDone(S, k) ? (teen() ? "" : " ⭐") : ""}</p><ul class="list">${rows}</ul>` : "<p class='dtot'>No reading logged this day.</p>"}</section>`;
@@ -580,6 +601,7 @@
         <label>Reading level<select id="slv"><option value="early">Learning to read</option><option value="older">Older reader (grades 5 and up)</option></select></label>
         <label>Word size<select id="sz">${(S.lv === "older" ? ["Normal", "Large", "Extra large"] : ["Big", "Bigger", "Biggest"]).map((t, i) => `<option value="${i}">${t}</option>`).join("")}</select></label>
         ${teen() ? "" : `<label>Screen look (this ${PH})<select id="slk">${[["auto", "Match my " + PH], ["light", "Light"], ["dark", "Dark (easy on the eyes in bed)"]].map(([v, t]) => `<option value="${v}" ${getLook() === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>`}
+        ${HOLIDAY_SEASON ? `<label>Holiday look: snow, presents and holiday stories (this ${PH})<select id="shol">${[["auto", "On in December, off after January 6"], ["on", "Always on"], ["off", "Off"]].map(([v, t]) => `<option value="${v}" ${getHol() === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
         <label class="chk"><input type="checkbox" id="ss" ${S.say ? "checked" : ""}> Say a word out loud when it is tapped</label>
         ${AU.canSpeak() ? `<label>Reading voice (this ${PH})<select id="svc"></select></label><label>Voice speed<select id="srt">${SPEEDS.map(([v, t]) => `<option value="${v}" ${Math.abs(getRate() - v) < 0.02 ? "selected" : ""}>${t}</option>`).join("")}</select></label><p class="fine left" id="svh">Pick the most natural-sounding one. Voices that say "Enhanced", "Natural" or "Premium" sound the most like a person.</p>` : ""}
         ${kid() ? "" : `<button class="btn alt" id="setcode">📲 Put ${esc(who(S))} on another phone…</button>`}
@@ -613,6 +635,7 @@
       $("#svc").onchange = () => { AU.setVoice($("#svc").value); AU.speak("Hello! Let's read a story together tonight.", getRate()); };
       $("#srt").onchange = () => { setRate(+$("#srt").value); AU.speak("This is how fast I will read.", getRate()); }; }
     if ($("#slk")) $("#slk").onchange = () => { setLook($("#slk").value); applyTheme(); };
+    if ($("#shol")) $("#shol").onchange = () => { setHol($("#shol").value); applyTheme(); paintSnow(); };
     $("#sd").onclick = () => { S.name = $("#sn").value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 20); S.av = av; if ($("#slv").value !== S.lv) { S.lv = $("#slv").value; ui.levelSet = false; } S.goal = +$("#sg").value; S.size = +$("#sz").value; S.say = $("#ss").checked; save(); closeOverlay(o); route(); };
   }
 
