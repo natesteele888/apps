@@ -1,6 +1,6 @@
 // Season Goals: network first, so updates show up right away; falls back to the last saved copy when offline.
-// Only the app's own files are cached (goals live in localStorage, never here).
-const CACHE = "goals-v1";
+// Only the app's own files and its font are cached (goals live in localStorage, never here).
+const CACHE = "goals-v2";
 const SHELL = ["./", "manifest.json", "/apps/icons/goals-192.png", "/apps/icons/goals-512.png"];
 self.addEventListener("install", e => {
   self.skipWaiting();
@@ -10,7 +10,7 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("goals-") && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim())));
-const cacheable = u => u.origin === self.location.origin;
+const cacheable = u => u.origin === self.location.origin || u.hostname === "fonts.googleapis.com" || u.hostname === "fonts.gstatic.com";
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   const u = new URL(e.request.url);
