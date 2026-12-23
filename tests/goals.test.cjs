@@ -120,7 +120,8 @@ const eq = (a, b, m) => assert.strictEqual(a, b, (m ? m + ': ' : '') + 'expected
 
   await test('typed text is shown as text, and a damaged save starts fresh', async () => {
     const { ctx, page, errors } = await newPage(br);
-    await page.addInitScript(() => localStorage.setItem('goals.v1', JSON.stringify({ v: 1, sports: [{ id: 's', name: '<img src=x onerror=window.__x=1>', goals: [{ id: 'g', text: '<b>bold</b>', ms: [null, { text: 'ok' }] }, 'junk'] }] })));
+    // seed once per tab: the init script also runs on reload, and the reload below must see the damaged save
+    await page.addInitScript(() => { if (sessionStorage.getItem('seeded')) return; sessionStorage.setItem('seeded', '1'); localStorage.setItem('goals.v1', JSON.stringify({ v: 1, sports: [{ id: 's', name: '<img src=x onerror=window.__x=1>', goals: [{ id: 'g', text: '<b>bold</b>', ms: [null, { text: 'ok' }] }, 'junk'] }] })); });
     await page.goto(srv.url);
     assert.match(await page.textContent('.hero h1'), /<img/);
     assert.match(await page.textContent('.goal .name'), /<b>bold<\/b>/);
@@ -135,7 +136,7 @@ const eq = (a, b, m) => assert.strictEqual(a, b, (m ? m + ': ' : '') + 'expected
 
   await test('backup file and restore bring the same goals back', async () => {
     const { ctx, page, errors } = await newPage(br);
-    await page.addInitScript(() => { if (!localStorage.getItem('goals.v1')) localStorage.setItem('goals.v1', JSON.stringify({ v: 1, active: 's1', sports: [{ id: 's1', name: 'Soccer', emoji: '⚽', season: '', goals: [{ id: 'a', text: 'Score 5 goals', done: true, ms: [{ id: 'm', text: '1 goal', done: true }] }] }] })); });
+    await page.addInitScript(() => { if (sessionStorage.getItem('seeded')) return; sessionStorage.setItem('seeded', '1'); localStorage.setItem('goals.v1', JSON.stringify({ v: 1, active: 's1', sports: [{ id: 's1', name: 'Soccer', emoji: '⚽', season: '', goals: [{ id: 'a', text: 'Score 5 goals', done: true, ms: [{ id: 'm', text: '1 goal', done: true }] }] }] })); });
     page.on('dialog', d => d.accept());
     await page.goto(srv.url);
     await page.click('#gear');
@@ -143,7 +144,7 @@ const eq = (a, b, m) => assert.strictEqual(a, b, (m ? m + ': ' : '') + 'expected
     const file = await dl.path();
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     eq(saved.sports[0].goals[0].text, 'Score 5 goals');
-    await page.evaluate(() => localStorage.clear());
+    await page.evaluate(() => localStorage.removeItem('goals.v1'));
     await page.reload();
     await page.waitForSelector('text=Add your first sport');
     await page.click('#gear');
