@@ -367,6 +367,8 @@ function S_setup() {
   <h2>Tonight</h2><label><span>Ball</span><select data-cfg="ball">${["Baseball", "Softball", "Plastic ball"].map(b => `<option ${db.cfg.ball === b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
   <label><span>R10 to the hitter</span><select data-cfg="ft">${[6, 7, 8].map(n => `<option value="${n}" ${db.cfg.ft === n ? "selected" : ""}>${n} feet</option>`).join("")}</select></label>
   <label><span>Field</span><select data-cfg="field">${Object.entries(PARKS).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
+  <label><span>Park on the TV</span><select data-cfg="real"><option value="on">3D stadium</option><option value="off" ${park3() === "off" || store.get(SLOW, false) ? "selected" : ""}>Drawn park, easier on the phone</option></select></label>
+  <label><span>Crowd noise</span><select data-cfg="sound"><option value="on">On</option><option value="off" ${soundOn() ? "" : "selected"}>Off</option></select></label>
   <button data-act="newsession">Start a new session</button>
   <h2>If it won't connect</h2><p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>
   <h2>Pretend mode</h2><p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>
@@ -384,8 +386,8 @@ function S_tv() {
   <div class="me"><div class="eye">${p || demo ? "Now hitting" : "Tap to pick"}</div><h2>${demo ? "Sample hitter" : p ? esc(p.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
   <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo ? "our distance" : "distance, est.")}${demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
   ${db.cfg.lb === false ? "" : `<div class="lb"><h2>Top exit velo</h2><p>${db.cfg.board === "night" ? "Tonight" : "All nights"}, mph${practice ? ", made-up names" : ""}</p>${b.slice(0, 6).map((x, i) => `<div class="${!demo && p && x.p.id === p.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${r1(x.top)}</b></div>`).join("") || `<p>No hits saved yet</p>`}</div>`}
-  <div class="foot"><div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div>` : ""}</div>
-  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
+  <div class="foot">${last && drawn(last) && trip(last).call === "over" ? `<div class="boom" id="boom" role="status"><b>Home run</b><span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span></div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div>` : ""}</div>
+  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
 }
 /* The buttons get out of the way after a few seconds. A tap anywhere brings them back. */
 let ctlT = 0;
@@ -394,6 +396,86 @@ function peek() { clearTimeout(ctlT); $("#tv").classList.add("show"); ctlT = set
 function fit() { const el = $("#tv"), w = el.clientWidth, h = el.clientHeight; if (!w || !h) return false; el.classList.toggle("tall", h >= w); el.style.setProperty("--u", Math.min(...(h >= w ? [w / 100, h / 165] : [h / 104, w / 196])).toFixed(3) + "px"); return true; }
 /* Every heading starts a card. */
 const cards = html => html.split(/<!--card-->|(?=<h2[ >])/).map((x, i) => i ? `<section class="card">${x}</section>` : x).join("");
+/* ---------- the 3D park ----------
+   park3d.js is our own code plus three.js. It loads only when the TV view opens. If the phone can't run it
+   smoothly it steps down in detail, and after that the drawn park takes over, so there is always a picture. */
+const DETAIL = [[1.5, 1], [1, .7], [.75, .4]], SLOW = "cagenight.slow3d";
+const P3 = { state: "none", park: null, cv: null, level: 0, key: "", n: 0, sum: 0, last: 0, size: "" };
+const PARK = "off", park3 = () => db.cfg.real || PARK;   /* which park shows until someone picks in Setup */
+const want3d = () => view3d && isMini() && park3() !== "off" && !store.get(SLOW, false);
+function load3d() {
+  if (P3.state !== "none" || !want3d()) return;
+  if (typeof Park3D !== "undefined") return make3d();
+  P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = make3d; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
+}
+function make3d() {
+  if (hot && anim && performance.now() - anim < 9000 && tvOn) { P3.state = "loading"; setTimeout(make3d, 1500); return; }   /* never in the middle of a hit */
+  try {
+    const cv = document.createElement("canvas"); cv.id = "tv3d"; cv.addEventListener("webglcontextlost", e => { e.preventDefault(); drop3d("the phone took its graphics back"); });
+    P3.park = Park3D.stadium(cv, { wall: MINIWALL, seats: MINIWALL.slice(0, -1).map((_, i) => SEATS[i] || RIGHTSEATS), base: park()[3], tall: 0 });
+    Object.assign(P3, { cv, state: "ready", level: 0, key: "", size: "", n: 0, sum: 0 }); log("3D park ready"); if (tvOn) field();
+  } catch (e) { drop3d(e.message); }
+}
+function drop3d(why, slow) { log("3D park off: " + why); try { P3.park && P3.park.stop(); } catch (e) {} P3.cv && P3.cv.remove(); Object.assign(P3, { state: slow ? "none" : "broken", park: null, cv: null }); if (slow) store.set(SLOW, true); if (tvOn) field(); }
+function size3d() {
+  const tv = $("#tv"), w = tv.clientWidth, h = tv.clientHeight, box = tv.getBoundingClientRect(), bar = $("#tv .bar").getBoundingClientRect(), me = $("#tv .me").getBoundingClientRect(), foot = $("#tv .foot").getBoundingClientRect(), tall = h >= w;
+  const y = (tall ? me.bottom : bar.bottom) - box.top, end = tall ? Math.min(h, foot.top - box.top + 1) : h, dpr = Math.min(devicePixelRatio || 1, DETAIL[P3.level][0]), key = [w, h, Math.round(y), Math.round(end), dpr, P3.level].join();
+  if (key === P3.size) return; P3.size = key; P3.park.size(w, h, dpr, { y, h: Math.max(120, end - y) }); P3.park.crowd(DETAIL[P3.level][1]);
+}
+function field3d(last, flying, still, tell) {
+  const tv = $("#tv"), t = last && drawn(last) ? trip(last) : null, key = t ? last.id + "/" + takes : "empty";
+  if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
+  size3d(); if (P3.key !== key) { P3.key = key; P3.park.calm = still || !flying; P3.park.play(t, t && r1(last.mph) + " MPH"); }
+  let told = false;
+  const go = () => {
+    raf = requestAnimationFrame(go); const now = performance.now(), gap = now - P3.last; if (flying && !anim) { anim = now; cheer(t); }
+    const s = flying && !still ? (now - anim) / 1000 : t ? t.secs + 9 : 0, busy = flying && !still && s < t.secs + 7;
+    if (!busy && gap < 62) return; P3.last = now;            /* between hits the crowd moves at an easy pace, to keep the phone cool */
+    if (busy && s > .4 && gap < 250) {
+      P3.sum += gap; if (++P3.n >= 45) { const avg = P3.sum / P3.n; P3.n = P3.sum = 0; if (avg > 42) { if (++P3.level >= DETAIL.length) { P3.level = 0; return drop3d(`${r0(1000 / avg)} pictures a second on the lowest detail`, true); } log(`3D park detail down to ${P3.level + 1}, was ${r0(1000 / avg)} pictures a second`); size3d(); } }
+    }
+    try { P3.park.frame(t ? Math.min(1, s / t.secs) : 0, s, now / 1000); } catch (e) { return drop3d(e.message); }
+    if (t && !told && s >= t.secs) { told = true; tell(); }
+  }; go();
+}
+
+/* ---------- a home run ---------- */
+/* Shown from the moment the ball clears the wall. The next hit replaces it at once, so nobody waits. */
+const PARTY = 6.5; let partyT = [];
+function party() { const el = $("#boom"); if (!el || !hot || !anim || !drawn(hot)) return; const t = trip(hot), s = (performance.now() - anim) / 1000; el.classList.toggle("on", t.call === "over" && s >= t.cut * .01 && s < t.cut * .01 + PARTY); }
+function plan() { partyT.forEach(clearTimeout); partyT = []; party(); if (!hot || !drawn(hot) || trip(hot).call !== "over") return; const at = trip(hot).cut * 10 - (anim ? performance.now() - anim : 0); for (const d of [at + 20, at + PARTY * 1000 + 20]) if (d > 0) partyT.push(setTimeout(party, d)); }
+/* Fireworks for the drawn park. The 3D park sets off its own. */
+function sparks(cv, s) {
+  const c = cv.getContext("2d"), w = cv.clientWidth, h = cv.clientHeight, rnd = n => { const v = Math.sin(n * 127.1) * 43758.5; return v - Math.floor(v); }; c.save(); c.globalCompositeOperation = "lighter";
+  for (let k = 0; k < 11; k++) { const a = s - k * .42; if (a < 0 || a > 1.8) continue; const x = w * (.36 + rnd(k + 1) * .28), y = h * (.16 + rnd(k + 20) * .16), R = Math.min(w, h) * (.09 + rnd(k + 40) * .06) * (1 - Math.exp(-a * 3)); c.fillStyle = ["#ffd166", "#6ee7a8", "#ff7a6b", "#7cc4ff", "#ff9be0"][k % 5]; c.globalAlpha = Math.max(0, 1 - a / 1.8);
+    for (let i = 0; i < 46; i++) { const g = i * 2.399, q = Math.sqrt((i + .5) / 46); c.beginPath(); c.arc(x + Math.cos(g) * q * R, y + Math.sin(g) * q * R + a * a * h * .02, Math.max(1.2, w / 640), 0, 7); c.fill(); } }
+  c.restore();
+}
+
+/* ---------- crowd noise ---------- */
+/* Both sounds are made from scratch by our own script (hundreds of made-up voices and claps), not recordings. */
+const SND = { ac: null, bed: null, roar: null, buf: {} };
+const soundOn = () => db.cfg.sound !== "off";
+async function openSound() {
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC || !soundOn()) return;
+  try {
+    if (!SND.ac) { SND.ac = new AC(); SND.out = SND.ac.createDynamicsCompressor(); SND.out.connect(SND.ac.destination); }
+    SND.ac.resume().catch(() => {});
+    if (!SND.buf.crowd) { SND.buf.crowd = SND.buf.roar = 1; for (const n of ["crowd", "roar"]) { const f = await fetch(n + ".webm"); if (!f.ok) throw new Error("no " + n); SND.buf[n] = await SND.ac.decodeAudioData(await f.arrayBuffer()); } }
+    if (SND.bed || !SND.buf.crowd.duration || !tvOn || !soundOn()) return;
+    const src = SND.ac.createBufferSource(), g = SND.ac.createGain(); src.buffer = SND.buf.crowd; src.loop = true; src.loopStart = 1; src.loopEnd = 9; g.gain.value = 0; g.gain.linearRampToValueAtTime(.22, SND.ac.currentTime + 1.5); src.connect(g).connect(SND.out); src.start(0, 1); SND.bed = { src, g };
+  } catch (e) { SND.buf = {}; log("No crowd noise: " + e.message); }
+}
+function hush(secs = .3) { if (!SND.roar) return; const { src, g } = SND.roar, n = SND.ac.currentTime; g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, secs / 3); try { src.stop(n + secs * 2); } catch (e) {} SND.roar = null; }
+function closeSound() { if (!SND.ac) return; hush(.1); if (SND.bed) { try { SND.bed.src.stop(); } catch (e) {} SND.bed = null; } SND.ac.suspend().catch(() => {}); }
+/* It builds while the ball is in the air, roars if it clears the wall, and settles. A new hit cuts the old cheer short. */
+function cheer(t) {
+  if (!SND.bed || !t) return; hush(); const n = SND.ac.currentTime, g = SND.bed.g.gain, at = t.cut < Infinity ? t.cut * .01 : (t.hit ?? t.pts.length - 1) * .01, top = Math.max(...t.pts.map(p => p[2])), big = t.call === "over", peak = big ? .8 : t.call === "wall" ? .65 : t.call === "foul" ? .28 : Math.min(.5, .24 + top / 160);
+  g.cancelScheduledValues(n); g.setValueAtTime(Math.max(.05, g.value), n); g.linearRampToValueAtTime(peak, n + Math.max(.3, at)); g.setTargetAtTime(.22, n + at + (big ? 4 : .4), big ? 1.4 : .8);
+  if ((big || t.call === "wall") && SND.buf.roar.duration) { const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = SND.buf.roar; if (!big) src.playbackRate.value = .93; v.gain.value = big ? 1 : .32; src.connect(v).connect(SND.out); src.start(n + at); if (!big) v.gain.setTargetAtTime(0, n + at + 1, .5); SND.roar = { src, g: v }; }
+}
+document.addEventListener("visibilitychange", () => { if (!SND.ac) return; document.visibilityState === "visible" ? tvOn && soundOn() && SND.ac.resume().catch(() => {}) : SND.ac.suspend().catch(() => {}); });
+
 let raf = 0;
 function draw() {
   const y = $("#tv .strip")?.scrollLeft;
@@ -407,16 +489,22 @@ function field() {
   cancelAnimationFrame(raf); clearTimeout(again); const cv = $("#tvfield"), s = db.sessions.at(-1); if (!cv || !fit()) return;
   const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], last = hs.at(-1), flying = hot && last && hot.id === last.id;
   const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = trip(last).text; el.className = "call " + trip(last).call; } };
+  plan(); const in3d = P3.state === "ready" && want3d(); $("#tv").classList.toggle("real", in3d); if (P3.cv && !in3d) P3.cv.remove();
   if (!view3d) { tell(); return chart(cv, hs, last); }
   const secs = last && drawn(last) ? trip(last).secs : 1, still = matchMedia("(prefers-reduced-motion:reduce)").matches && !asked;
+  const done = () => { tell(); if (demo && !still) again = setTimeout(() => { if (demo && tvOn) act.replay(); }, last && trip(last).call === "over" ? 7000 : 5000); };
+  if (in3d) return field3d(last, flying, still, done);
+  let told = false; const over = last && drawn(last) && trip(last).call === "over" && !still ? trip(last) : null;
   const go = () => {
-    if (flying && !anim) anim = performance.now();   /* the clock starts with the first picture, not before the screen is there */
+    if (flying && !anim) { anim = performance.now(); if (last && drawn(last)) cheer(trip(last)); }   /* the clock starts with the first picture, not before the screen is there */
     const f = flying && !still ? Math.max(0, Math.min(1, (performance.now() - anim) / (secs * 1000))) : 1; park3d(cv, hs, last, f);
-    if (f < 1) raf = requestAnimationFrame(go); else { tell(); if (demo && !still) again = setTimeout(() => { if (demo && tvOn) act.replay(); }, 5000); }
+    const s = flying && anim ? (performance.now() - anim) / 1000 : 99; if (over && s > over.cut * .01 && s < over.cut * .01 + PARTY) sparks(cv, s - over.cut * .01);
+    if (f < 1 || over && s < over.cut * .01 + PARTY) raf = requestAnimationFrame(go);
+    if (f >= 1 && !told) { told = true; done(); }
   }; go();
 }
-let again = 0, asked = false;
-function shown(h) { if (h !== demo) demo = null; hot = h; anim = 0; asked = false; }
+let again = 0, asked = false, takes = 0;
+function shown(h) { if (h !== demo) demo = null; hot = h; anim = 0; asked = false; takes++; }
 const resized = () => tvOn ? field() : charts();
 addEventListener("resize", resized);
 if (typeof ResizeObserver === "function") { let was = ""; new ResizeObserver(() => { const el = $("#tv"), now = el.clientWidth + "x" + el.clientHeight; if (tvOn && now !== was) { was = now; field(); } }).observe($("#tv")); }
@@ -464,13 +552,14 @@ const act = {
   move() { const h = of(db.up).at(-1); if (h) sheet(`<h2 style="margin-top:0">Whose hit was it?</h2><div class="names">${db.players.filter(p => p.id !== h.p).map(p => `<button type="button" data-mv="${h.id}|${p.id}">${esc(p.name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`, shut); },
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
   tv() {
-    tvOn = true; $("#tv").hidden = false; awake(); draw(); peek();
+    tvOn = true; $("#tv").hidden = false; awake(); draw(); peek(); openSound(); setTimeout(load3d, 60);
     if (!framed) try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation.lock("landscape")).catch(() => {}); } catch (e) {}
   },
   tvhelp() {
     sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol><p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
   },
-  tvoff() { tvOn = false; demo = null; $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
+  sound() { db.cfg.sound = soundOn() ? "off" : "on"; save(); soundOn() ? openSound() : closeSound(); draw(); },
+  tvoff() { tvOn = false; demo = null; cancelAnimationFrame(raf); partyT.forEach(clearTimeout); closeSound(); $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
   view() { view3d = !view3d; draw(); },
   sample() { demo = SAMPLE; view3d = true; shown(SAMPLE); asked = true; tvOn ? draw() : act.tv(); },
   replay() { const s = db.sessions.at(-1), h = demo || (db.up && s ? of(db.up, s.id).at(-1) : null); if (h) { view3d = true; shown(h); asked = true; draw(); } },
@@ -499,7 +588,7 @@ document.addEventListener("submit", e => { e.preventDefault(); onSubmit && onSub
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.id === "who") { look = t.value; draw(); }
-  else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); save(); }
+  else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); }
   else if (t.id === "file" && t.files[0]) { try { const d = JSON.parse(await t.files[0].text()); if (d.v !== 1 || !Array.isArray(d.players) || !Array.isArray(d.hits) || !Array.isArray(d.sessions)) throw 0; sheet(`<h2 style="margin-top:0">Replace what's here?</h2><p>The backup has ${d.players.length} players and ${d.hits.length} hits. It replaces the ${db.hits.length} hits on this phone.</p>${btns("Replace")}`, () => { db = { ...blank(), ...d }; memo.clear(); save(); shut(); draw(); }); } catch (x) { say("That file isn't a Cage Night backup."); } }
 });
 document.addEventListener("fullscreenchange", () => { if (tvOn) field(); });
@@ -522,5 +611,5 @@ if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.assign(globalThis.__test, { trip, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank });
+if (typeof globalThis.__test === "object") Object.assign(globalThis.__test, { shown, trip, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank });
 }
