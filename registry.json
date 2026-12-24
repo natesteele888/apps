@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,31 +766,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 22, 2026",
-          "t": "Schedule: Home page back, team and field dropdowns, Book label",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/b26753fd248864b46a0f581ea0c497d4523b4e8b"
+          "d": "Dec 23, 2026",
+          "t": "Drill review: every drill checked against its source",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/7d6acbe51a1432ceb12cfdc0f1ec1155a1c4f2c2"
         },
-        "version": "1.36.5",
+        "version": "1.37.6",
         "history": [
           {
-            "v": "1.36.5",
-            "t": "Schedule: Home page back, team and field dropdowns, Book label"
+            "v": "1.37.6",
+            "t": "Drill review: every drill checked against its source"
           },
           {
-            "v": "1.36.4",
-            "t": "Phone alerts for every coach on their field; board members who coach"
+            "v": "1.37.5",
+            "t": "Coaching go-live prep: database rules, development director role, private family sheets"
           },
           {
-            "v": "1.36.3",
-            "t": "Access admins: only a short list of board emails can see people's emails and change access"
+            "v": "1.37.4",
+            "t": "Coaching: 2027 winter clinic plans under Practices > Winter clinics"
           },
           {
-            "v": "1.36.2",
-            "t": "Schedule: board can add a coach by email; tidy CI jobs"
+            "v": "1.37.3",
+            "t": "Coaching: drill filters as two dropdowns, home practice sent to a player's family, tournament rules by level"
           },
           {
-            "v": "1.36.1",
-            "t": "Fill in the phone alert key and web app ids (public values)"
+            "v": "1.37.2",
+            "t": "Drop python cache from the drill layer scripts"
           }
         ],
         "caps": [
