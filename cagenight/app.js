@@ -553,7 +553,7 @@ function load3d(ahead) {
   if (typeof Park3D !== "undefined") return ahead ? 0 : make3d();
   P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = () => { P3.state = "none"; if (tvOn) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
 }
-const spec3d = () => { const base = park()[3], C = cityOf(onNow), seats = MINIWALL.slice(0, -1).map((_, i) => seatsAt(i)); return C ? { wall: MINIWALL, seats, base, tall: -1, colors: { seat: C.s, seat2: C.s, wall: C.w }, board: C.b, tex: C.t, props: C.p, berm: C.berm, city: C.c, seed: 11 + [...C.n].reduce((a, c) => a * 31 + c.charCodeAt(0) & 65535, 7), hiTop: C.hi } : { wall: MINIWALL, seats, base, tall: 0, boston: true, props: [["brick", -37, 0, 74, 40, "#7a4636"], ["brick", -19, 0, 66, 46, "#8a5a44"], ["flag", 6], ["pens", 16.5, 38.5], ["ladder"], ["redseat", 30.5]] }; };
+const spec3d = () => { const base = park()[3], C = cityOf(onNow), seats = MINIWALL.slice(0, -1).map((_, i) => seatsAt(i)); return C ? { wall: MINIWALL, seats, base, tall: -1, colors: { seat: C.s, seat2: C.s, wall: C.w }, board: C.b, tex: C.t, props: C.p, berm: C.berm, city: C.c, seed: 11 + [...C.n].reduce((a, c) => a * 31 + c.charCodeAt(0) & 65535, 7), hiTop: C.hi } : { wall: MINIWALL, seats, base, tall: 0, boston: true, props: [["flag", -9], ["pens", 16.5, 38.5], ["ladder"], ["redseat", 30.5]] }; };
 function make3d() {
   if (!demo && hot && anim && performance.now() - anim < 9000 && tvOn) { P3.state = "loading"; setTimeout(make3d, 1500); return; }   /* never in the middle of a hit */
   try {
