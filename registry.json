@@ -766,12 +766,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 23, 2026",
-          "t": "Drill review: every drill checked against its source",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/7d6acbe51a1432ceb12cfdc0f1ec1155a1c4f2c2"
+          "d": "Dec 24, 2026",
+          "t": "Schedule: My team and Field sides, team calendar, season list, Team page with roster",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/36fb3b7865e3ded7637e562f09fcb48fe6ab0666"
         },
-        "version": "1.37.6",
+        "version": "1.37.7",
         "history": [
+          {
+            "v": "1.37.7",
+            "t": "Schedule: My team and Field sides, team calendar, season list, Team page with roster"
+          },
           {
             "v": "1.37.6",
             "t": "Drill review: every drill checked against its source"
@@ -787,10 +791,6 @@
           {
             "v": "1.37.3",
             "t": "Coaching: drill filters as two dropdowns, home practice sent to a player's family, tournament rules by level"
-          },
-          {
-            "v": "1.37.2",
-            "t": "Drop python cache from the drill layer scripts"
           }
         ],
         "caps": [
