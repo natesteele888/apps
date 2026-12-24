@@ -404,7 +404,7 @@ const cards = html => html.split(/<!--card-->|(?=<h2[ >])/).map((x, i) => i ? `<
    smoothly it steps down in detail, and after that the drawn park takes over, so there is always a picture. */
 const DETAIL = [[1.5, 1], [1, .7], [.75, .4]], SLOW = "cagenight.slow3d";
 const P3 = { state: "none", park: null, cv: null, level: 0, key: "", n: 0, sum: 0, last: 0, size: "" };
-const PARK = "off", park3 = () => db.cfg.real || PARK;   /* which park shows until someone picks in Setup */
+const PARK = "on", park3 = () => db.cfg.real || PARK;   /* which park shows until someone picks in Setup */
 const want3d = () => view3d && isMini() && park3() !== "off" && !store.get(SLOW, false);
 /* The file is fetched quietly after the app opens. The park itself is built when the TV view opens, before any ball flies. */
 function load3d(ahead) {
