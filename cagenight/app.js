@@ -179,10 +179,10 @@ const drawn = x => x.side != null && x.up != null && real(x);
    Each target: where it stands (degrees from center, share of the way to the wall), how wide and tall, how high off the grass, and its points.
    The first board a ball meets takes it. The ramp pays and lets it carry on. Points, swings and targets can be changed in Setup. */
 const TARGETS = [
-  ["gl", "Left gate", -27, .42, 13, 4, 0, 50], ["gm", "Middle gate", -1, .5, 11, 4, 0, 50], ["gr", "Right gate", 27, .42, 13, 4, 0, 50],
-  ["ramp", "Ramp", 11, .56, 13, 5, 0, 75],
-  ["ll", "Left center board", -14, .66, 18, 10, 3, 100], ["lr", "Right center board", 21, .68, 18, 10, 3, 100],
-  ["bl", "Big left board", -34, .84, 20, 12, 6, 200], ["br", "Big right board", 35, .84, 20, 12, 6, 200],
+  ["gl", "Left gate", -23, .42, 13, 4, 0, 50], ["gm", "Middle gate", -1, .5, 11, 4, 0, 50], ["gr", "Right gate", 24, .42, 13, 4, 0, 50],
+  ["ramp", "Ramp", 8, .56, 13, 5, 0, 75],
+  ["ll", "Left center board", -11, .66, 18, 10, 3, 100], ["lr", "Right center board", 17, .68, 18, 10, 3, 100],
+  ["bl", "Big left board", -25, .85, 20, 12, 6, 200], ["br", "Big right board", 27, .85, 20, 12, 6, 200],
   ["top", "High board", 2, .88, 20, 12, 16, 300]
 ].map(([id, name, deg, far, w, tall, up, pts]) => ({ id, name, deg, far, w, tall, up, pts }));
 const PAYS = { hr: ["Home run", 250], wall: ["Off the wall", 100] };
@@ -554,6 +554,7 @@ function cheer(t) {
 }
 document.addEventListener("visibilitychange", () => { if (!SND.ac) return; document.visibilityState === "visible" ? tvOn && soundOn() && SND.ac.resume().catch(() => {}) : SND.ac.suspend().catch(() => {}); });
 
+document.fonts?.load?.("20px 'Bebas Neue'").catch(() => {});   /* the stadium paints its signs with it */
 setTimeout(() => load3d(true), 2500);
 
 let raf = 0;
