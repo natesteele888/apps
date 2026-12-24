@@ -68,7 +68,7 @@ function addHit({ mph, up, side, src }, who) {
   const s = session(), before = of(who).filter(h => (sess(h.s) || {}).ball === s.ball);
   const h = { id: uid(), p: who, s: s.id, t: Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src };
   h.pb = before.length >= 5 && h.mph > Math.max(...before.map(x => x.mph));
-  db.hits.push(h); save(); return h;
+  db.hits.push(h); if (derbyOn()) enter(h); save(); return h;
 }
 function board() {
   const s = db.sessions.at(-1), night = db.cfg.board === "night";
@@ -173,6 +173,63 @@ function trip(h) {
   out.secs = out.pts.length * .01; if (trips.size > 4000) trips.clear(); trips.set(key, out); return out;
 }
 const drawn = x => x.side != null && x.up != null && real(x);
+
+/* ---------- target derby ----------
+   Boards stand on the field with points on them, and a ramp sends a rolling ball back into the air.
+   Each target: where it stands (degrees from center, share of the way to the wall), how wide and tall, how high off the grass, and its points.
+   The first board a ball meets takes it. The ramp pays and lets it carry on. Points, swings and targets can be changed in Setup. */
+const TARGETS = [
+  ["gl", "Left gate", -27, .42, 13, 4, 0, 50], ["gm", "Middle gate", -1, .5, 11, 4, 0, 50], ["gr", "Right gate", 27, .42, 13, 4, 0, 50],
+  ["ramp", "Ramp", 11, .56, 13, 5, 0, 75],
+  ["ll", "Left center board", -14, .66, 18, 10, 3, 100], ["lr", "Right center board", 21, .68, 18, 10, 3, 100],
+  ["bl", "Big left board", -34, .84, 20, 12, 6, 200], ["br", "Big right board", 35, .84, 20, 12, 6, 200],
+  ["top", "High board", 2, .88, 20, 12, 16, 300]
+].map(([id, name, deg, far, w, tall, up, pts]) => ({ id, name, deg, far, w, tall, up, pts }));
+const PAYS = { hr: ["Home run", 250], wall: ["Off the wall", 100] };
+const derby = () => db.cfg.derby || {}, derbyOn = () => !!derby().on && isMini(), SWINGS = () => derby().swings ?? 10;
+const worth = (id, def) => { const v = (derby().pts || {})[id]; return v == null ? def : v; };
+const targets = () => TARGETS.filter(t => worth(t.id, t.pts) > 0).map(t => { const r = fence(t.deg) * t.far, [x, y] = pol(r, t.deg); return { ...t, pts: worth(t.id, t.pts), r, x, y }; });
+/* The whole ride: through the air, the bounces and the roll, until a board, the wall or the grass stops it. */
+const rides = new Map();
+function ride(h) {
+  const d = dir(h), key = [h.id, d, parkKey(), airF(), JSON.stringify(derby().pts || 0)].join("/"); if (rides.has(key)) return rides.get(key);
+  const f = fly(h), out = { pts: [], marks: [], cut: Infinity, call: "in", score: 0, text: "" };
+  if (Math.abs(d) > 45) { const t = trip(h); return { ...t, marks: [], score: 0, text: "Foul ball, no points" }; }
+  const W = wallAt(d), T = targets().map(t => { const a = (d - t.deg) * Math.PI / 180, ramp = t.id === "ramp"; return { ...t, at: t.r / Math.cos(a) - (ramp ? 8 : 0), off: Math.abs(t.r * Math.tan(a)), ramp }; }).filter(t => t.off < t.w / 2 + .12).sort((x, y) => x.at - y.at);
+  const put = (r, z) => { const [x, y] = pol(r, d); out.pts.push([x, y, z]); }, pay = (t, i) => { out.marks.push({ i, id: t.id, name: t.name, pts: t.pts }); out.score += t.pts; };
+  const P = f.path.map(p => [Math.hypot(p[0], p[1]), p[2]]), dt = .01; let i = 0, r = 0, z = P[0][1], vr = 0, vz = 0, air = true, on = null, n = 0;
+  put(0, z);
+  while (n++ < 1400) {
+    const r0 = r, z0 = z;
+    if (air === true) { i++; if (i >= P.length - 1) { const A = P[Math.max(0, P.length - 3)], B = P[Math.max(0, P.length - 2)]; vr = (B[0] - A[0]) / dt; vz = Math.min(-2, (B[1] - A[1]) / dt); r = P[P.length - 1][0]; z = 0; air = "hop"; vz = -vz * .42; vr *= .7; } else { [r, z] = P[i]; vr = (r - r0) / dt; vz = (z - z0) / dt; } }
+    else if (on) { r += vr * dt; z = Math.min(on.tall, (r - on.at) / 16 * on.tall); vr -= 10 * dt; if (r >= on.at + 16) { vz = vr * .36; air = "hop"; on = null; } if (vr < 3) { put(r, z); break; } }
+    else if (air === "hop") { vz -= 32.174 * dt; r += vr * dt; z += vz * dt; if (z <= 0) { z = 0; if (vz > -5) { air = false; vz = 0; } else { vz *= -.42; vr *= .74; } } }
+    else { vr -= 9 * dt; if (vr < 1) break; r += vr * dt; z = 0; }
+    let stop = false;
+    for (const t of T) {
+      if (t.done || r < t.at || r0 >= t.at) continue; const k = (t.at - r0) / (r - r0 || 1), hz = z0 + (z - z0) * k;
+      if (t.ramp) { if (hz < 1.2 && air !== true && vr > 16) { t.done = true; on = t; air = false; put(t.at, 0); pay(t, out.pts.length - 1); r = t.at; z = 0; } continue; }
+      if (hz >= t.up - .12 && hz <= t.up + t.tall + .12) { t.done = true; put(t.at - .3, Math.max(0, hz)); pay(t, out.pts.length - 1); out.hit = out.pts.length - 1; out.call = "target"; for (let s = dt, y = hz; y > 0; s += dt) { y = hz - 16.1 * s * s; put(t.at - .3 - 7 * s, Math.max(0, y)); } stop = true; break; }
+    }
+    if (stop) break;
+    if (r >= W.r && out.cut === Infinity) {
+      if (z > W.h) { const T2 = trip(h), a = out.pts.length; out.cut = a; out.call = "over"; if (air === true) { out.pts.push(...T2.pts.slice(T2.cut)); } else for (let s = 0; s < 60 && z > 0; s++) { vz -= 32.174 * dt; r += vr * dt; z += vz * dt; put(r, Math.max(0, z)); } if (out.pts.length === a) put(r, z); pay({ id: "hr", name: PAYS.hr[0], pts: worth("hr", PAYS.hr[1]) }, a); break; }
+      put(W.r - .4, z); out.hit = out.pts.length - 1; if (air === true || out.pts.length && z > 3) { if (!out.score || air === true) { pay({ id: "wall", name: PAYS.wall[0], pts: worth("wall", PAYS.wall[1]) }, out.hit); out.call = "wall"; } } for (let s = dt, y = z; y > 0; s += dt) { y = z - 16.1 * s * s; put(W.r - .4 - 9 * s, Math.max(0, y)); } break;
+    }
+    put(r, z);
+  }
+  if (out.score && out.call === "in") out.call = "target";
+  out.text = out.score ? out.marks.map(m => m.name).join(" and ") + `, ${out.score} points` : "No target, no points"; out.secs = out.pts.length * dt;
+  if (rides.size > 2000) rides.clear(); rides.set(key, out); return out;
+}
+/* The hit the way the screen shows it: a derby swing rides on to the targets, any other hit just flies. */
+const show = h => h.g ? ride(h) : trip(h);
+/* Swings belong to a turn. A turn ends after its number of swings, and the next swing starts a new one. */
+const swingsOf = (p, k) => db.hits.filter(h => h.g && h.g === derby().id && h.p === p && (k == null || h.k === k));
+function turnOf(p) { const a = swingsOf(p); if (!a.length) return { k: 1, n: 0, score: 0, done: false }; const k = Math.max(...a.map(h => h.k)), b = a.filter(h => h.k === k); return { k, n: b.length, score: b.reduce((s, h) => s + (h.pts || 0), 0), done: SWINGS() > 0 && b.length >= SWINGS() }; }
+function bestTurn(p) { const s = {}; for (const h of swingsOf(p)) s[h.k] = (s[h.k] || 0) + (h.pts || 0); const v = Object.values(s); return v.length ? Math.max(...v) : null; }
+function enter(h) { delete h.g; delete h.k; delete h.pts; const t = turnOf(h.p); h.g = derby().id; h.k = t.done ? t.k + 1 : t.k; h.pts = drawn(h) ? ride(h).score : 0; }
+const ranks = () => db.players.map(p => ({ p, top: bestTurn(p.id) })).filter(x => x.top != null).sort((a, b) => b.top - a.top);
 function pen(cv) { const w = cv.clientWidth, h = cv.clientHeight, q = Math.min(3, devicePixelRatio || 1); if (cv.width !== Math.round(w * q) || cv.height !== Math.round(h * q)) { cv.width = Math.round(w * q); cv.height = Math.round(h * q); } const c = cv.getContext("2d"); c.setTransform(q, 0, 0, q, 0, 0); c.clearRect(0, 0, w, h); return [c, w, h]; }
 function chart(cv, hits, hot) {
   const [c, w, h] = pen(cv); if (!w || !h) return;
@@ -290,12 +347,17 @@ function mini3d(cv, hits, hot, frac) {
   const layer = k => has ? c.drawImage(set[k], 0, 0, w, h) : (k === "back" ? back : front)(c);
   const dot = (p, big) => { const q = P(p); if (q[0] < 0 || q[0] > w || q[1] > h) return; c.beginPath(); c.ellipse(q[0], q[1], big ? 10 : 5, big ? 6 : 3, 0, 0, 7); if (big) { c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.stroke(); } else { c.fillStyle = "#fbbf24dd"; c.fill(); } };
   const red = pts => { if (pts.length < 2) return; trace(c, pts); c.lineJoin = c.lineCap = "round"; c.strokeStyle = "#5a0d0688"; c.lineWidth = 9; c.stroke(); c.strokeStyle = "#ff3b26"; c.lineWidth = 5; c.stroke(); };
-  const others = hits.filter(x => drawn(x) && !(hot && hot.id === x.id)).map(trip), T = hot && drawn(hot) ? trip(hot) : null, n1 = T ? Math.max(2, Math.ceil(T.pts.length * frac)) : 0, pts = T ? T.pts.slice(0, n1) : [], cut = T ? Math.min(T.cut, pts.length) : 0, past = T && pts.length > T.cut, done = frac >= 1;
+  const game = derbyOn() && !demo, others = game ? [] : hits.filter(x => drawn(x) && !(hot && hot.id === x.id)).map(trip), T = hot && drawn(hot) ? show(hot) : null, n1 = T ? Math.max(2, Math.ceil(T.pts.length * frac)) : 0, pts = T ? T.pts.slice(0, n1) : [], cut = T ? Math.min(T.cut, pts.length) : 0, past = T && pts.length > T.cut, done = frac >= 1;
   const ball = () => { const q = P(pts.at(-1)); c.beginPath(); c.arc(q[0], q[1], Math.max(4.5, 1.5 * q[2]), 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = "#b8332a"; c.lineWidth = 1.2; c.stroke(); };
+  const signs = (marks, upto) => { for (const t of targets().sort((a, b) => b.r - a.r)) {
+    const hit = marks.some(m => m.id === t.id && upto > m.i), s = Math.sin(t.deg * Math.PI / 180), q = Math.cos(t.deg * Math.PI / 180), at = (o, z, back = 0) => [t.x + q * o + s * back, t.y - s * o + q * back, z], W2 = t.w / 2, ramp = t.id === "ramp";
+    if (t.up) for (const o of [-W2 * .7, W2 * .7]) stroke(c, [at(o, 0), at(o, t.up)], "#94a3b8", 2);
+    paint(c, ramp ? [at(-W2, 0, -8), at(W2, 0, -8), at(W2, t.tall, 8), at(-W2, t.tall, 8)] : [at(-W2, t.up), at(W2, t.up), at(W2, t.up + t.tall), at(-W2, t.up + t.tall)], hit ? "#f5a623" : ramp ? "#b45309" : "#1d4ed8"); c.strokeStyle = "#fff"; c.lineWidth = 2; c.stroke();
+    const m = P(at(0, t.up + t.tall * (ramp ? .5 : .5))), fs = Math.min(t.tall * .8, t.w * .36) * m[2]; c.fillStyle = hit ? "#0a1628" : "#fff"; c.font = `400 ${Math.max(9, fs)}px 'Bebas Neue',Impact,sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t.pts, m[0], m[1] + fs * .06); c.textBaseline = "alphabetic"; } };
   layer("back");
   for (const t of others) if (t.cut < Infinity) dot(t.pts.at(-1));
   if (past) { red(pts.slice(T.cut - 1)); if (done) dot(pts.at(-1), true); ball(); }
-  layer("front");
+  layer("front"); if (game) signs(T ? T.marks || [] : [], n1);
   for (const t of others) if (t.cut === Infinity) dot(t.pts[t.hit || t.pts.length - 1]);
   if (T) { stroke(c, pts.slice(0, cut).map(p => [p[0], p[1], 0]), "#0007", 3); red(pts.slice(0, cut)); if (!past) { if (done) dot(pts.at(-1), true); ball(); } if (T.hit && pts.length > T.hit) { const q = P(T.pts[T.hit]); c.strokeStyle = "#fbbf24"; c.lineWidth = 3; c.beginPath(); c.arc(q[0], q[1], 8, 0, 7); c.stroke(); } }
 }
@@ -318,7 +380,8 @@ const status = () => live.on ? [live.phase === 5 || live.fault ? "bad" : live.ph
 const FAULT = { level: ["R10 isn't level", "Set it back to its usual tilt, then tap Reset level while it sits still."], hot: ["R10 is too hot", "Turn it off and let it cool."], radar: ["Radar is getting noise", "Move fans, metal and phones away from in front of it."], unknown: ["R10 reported a problem", "Turn it off and on."] };
 const names = () => db.players.map(p => `<button data-up="${p.id}" class="${db.up === p.id ? "up" : ""}" aria-pressed="${db.up === p.id}">${esc(p.name)}</button>`).join("");
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
-const callLine = h => `<p class="call ${trip(h).call}">${trip(h).text}</p>`;
+const callLine = h => `<p class="call ${show(h).call}">${show(h).text}</p>`;
+const left = t => SWINGS() ? (t.done ? "Turn over" : `${SWINGS() - t.n} left`) : `${t.n} taken`;
 const manual = `<button data-act="manual">Type a hit in</button>`;
 function S_hit() {
   const [dot, txt] = status(), p = player(db.up), last = p && of(p.id).at(-1), s = db.sessions.at(-1), tonight = p && s ? of(p.id, s.id) : [], t = sum(tonight), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, freshLast = last && s && last.s === s.id ? last : null;
@@ -331,9 +394,10 @@ function S_hit() {
   ${freshLast ? `<div class="trio"><div><b>${freshLast.up == null ? "--" : r0(freshLast.up) + "°"}</b><span>${kind(freshLast.up) || "launch angle"}</span></div><div><b>${freshLast.up != null && real(freshLast) ? r0(fly(freshLast).ft) + " ft" : "--"}</b><span>est. carry</span></div><div><b style="font-size:22px;line-height:30px">${where(freshLast)}</b><span>direction</span></div></div>
   ${drawn(freshLast) ? callLine(freshLast) : ""}
   <div class="row"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button></div>` : `<p class="dim">Waiting for the first hit.</p>`}</section>
+  ${derbyOn() ? (() => { const g = turnOf(p.id), b = bestTurn(p.id); return `<h2>Target derby</h2><div class="trio"><div><b>${g.score}</b><span>this turn</span></div><div><b style="font-size:24px;line-height:30px">${left(g)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>`; })() : ""}
   ${t ? `<h2>Tonight</h2><div class="trio"><div><b>${r1(t.top)}</b><span>top tonight</span></div><div><b>${r1(t.half)}</b><span>best half average</span></div><div><b>${t.n}</b><span>hits</span></div></div>
   ${before && t.n >= 5 && before.n >= 5 ? `<p>Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:300px"></canvas>` : ""}` : ""}
-  <div class="row" style="margin-top:12px">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}<button data-act="sample">Watch a sample hit</button></div>`;
+  <div class="row" style="margin-top:12px">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End target derby" : "Start target derby"}</button><button data-act="sample">Watch a sample hit</button></div>`;
 }
 function S_progress() {
   look = player(look) ? look : db.up || db.players[0]?.id; const p = player(look); if (!p) return `<h1>Progress</h1><p class="dim">Add a player on the Team screen.</p>`;
@@ -375,7 +439,11 @@ function S_setup() {
   <label><span>Field</span><select data-cfg="field">${Object.entries(PARKS).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
   <label><span>Air</span><select data-cfg="air">${[[50, "Cold, 50 degrees"], [70, "Normal, 70 degrees"], [90, "Hot, 90 degrees"]].map(([v, n]) => `<option value="${v}" ${airF() === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
   <p class="dim small">Distances use physicist Alan Nathan's published baseball numbers. They are estimates: the R10 measures how the ball leaves the bat, not where it lands. Balls carry a little farther in hot air.</p>
-  <label><span>Park on the TV</span><select data-cfg="real"><option value="on">3D stadium</option><option value="off" ${park3() === "off" || store.get(SLOW, false) ? "selected" : ""}>Drawn park, easier on the phone</option></select></label>
+  <h2>Target derby</h2><p class="dim">Boards on the field with points on them. The first board the ball meets takes it, and a ball that rolls up the ramp keeps going. Set a target to 0 to take it off the field.</p>
+  <button data-act="derby" class="${derbyOn() ? "" : "go"}">${derbyOn() ? "End target derby" : "Start target derby"}</button>
+  <label><span>Swings in a turn</span><select data-derby="swings">${[[5, "5"], [8, "8"], [10, "10"], [15, "15"], [0, "No limit"]].map(([v, n]) => `<option value="${v}" ${SWINGS() === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+  <div class="pays">${[...TARGETS.map(t => [t.id, t.name, t.pts]), ...Object.entries(PAYS).map(([k, v]) => [k, ...v])].map(([id, n, v]) => `<label><span>${n}</span><input type="number" inputmode="numeric" min="0" max="999" step="5" data-derby="${id}" value="${worth(id, v)}"></label>`).join("")}</div>
+  <h2>TV and sound</h2><label><span>Park on the TV</span><select data-cfg="real"><option value="on">3D stadium</option><option value="off" ${park3() === "off" || store.get(SLOW, false) ? "selected" : ""}>Drawn park, easier on the phone</option></select></label>
   <label><span>Crowd noise</span><select data-cfg="sound"><option value="on">On</option><option value="off" ${soundOn() ? "" : "selected"}>Off</option></select></label>
   <button data-act="newsession">Start a new session</button>
   <h2>If it won't connect</h2><p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>
@@ -387,15 +455,15 @@ const SAMPLE = { id: "sample", s: null, mph: 64.2, up: 40, side: -12.1 };
 let demo = null;
 function S_tv() {
   const p = player(db.up), s = db.sessions.at(-1), hs = p && s ? of(p.id, s.id) : [], last = demo || hs.at(-1), t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
-  const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = status();
+  const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = status(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, S = last && drawn(last) ? show(last) : null;
   $("#tv").classList.toggle("flat", !view3d);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
   <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i>${demo ? "Sample hit" : "Pretend mode"}</i>` : `<span class="dot ${dot}" title="${txt}"></span>`}</div>
   <div class="me"><div class="eye">${p || demo ? "Now hitting" : "Tap to pick"}</div><h2>${demo ? "Sample hitter" : p ? esc(p.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
-  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo ? "our distance" : "distance, est.")}${demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
-  ${db.cfg.lb === false ? "" : `<div class="lb"><h2>Top exit velo</h2><p>${db.cfg.board === "night" ? "Tonight" : "All nights"}, mph${practice ? ", made-up names" : ""}</p>${b.slice(0, 6).map((x, i) => `<div class="${!demo && p && x.p.id === p.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${r1(x.top)}</b></div>`).join("") || `<p>No hits saved yet</p>`}</div>`}
-  <div class="foot">${last && drawn(last) && trip(last).call === "over" ? `<div class="boom" id="boom" role="status"><b>Home run</b><span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span></div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div>` : ""}</div>
-  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
+  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo ? "our distance" : "distance, est.")}${demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
+  ${db.cfg.lb === false ? "" : `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : b).slice(0, 6).map((x, i) => `<div class="${!demo && p && x.p.id === p.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}</div>`}
+  <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div>` : ""}</div>
+  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Target derby"}</button><button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
 }
 /* The buttons get out of the way after a few seconds. A tap anywhere brings them back. */
 let ctlT = 0;
@@ -433,9 +501,9 @@ function size3d() {
   if (key === P3.size) return; P3.size = key; P3.park.size(w, h, dpr, { y, h: Math.max(120, end - y), left, right }); P3.park.crowd(DETAIL[P3.level][1]);
 }
 function field3d(last, flying, still, tell) {
-  const tv = $("#tv"), t = last && drawn(last) ? trip(last) : null, key = t ? last.id + "/" + takes : "empty";
+  const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + (derbyOn() && !demo ? JSON.stringify(derby()) : "");
   if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
-  size3d(); if (P3.key !== key) { P3.key = key; P3.park.calm = still || !flying; P3.park.play(t, t && r1(last.mph) + " MPH"); }
+  size3d(); if (P3.key !== key) { P3.key = key; P3.park.targets(derbyOn() && !demo ? targets() : []); P3.park.calm = still || !flying; P3.park.play(t, t && r1(last.mph) + " MPH"); }
   let told = false;
   const go = () => {
     raf = requestAnimationFrame(go); const now = performance.now(), gap = now - P3.last; if (flying && !anim) { anim = now; cheer(t); }
@@ -451,9 +519,9 @@ function field3d(last, flying, still, tell) {
 
 /* ---------- a home run ---------- */
 /* Shown from the moment the ball clears the wall. The next hit replaces it at once, so nobody waits. */
-const PARTY = 6.5; let partyT = [];
-function party() { const el = $("#boom"); if (!el || !hot || !anim || !drawn(hot)) return; const t = trip(hot), s = (performance.now() - anim) / 1000; el.classList.toggle("on", t.call === "over" && s >= t.cut * .01 && s < t.cut * .01 + PARTY); }
-function plan() { partyT.forEach(clearTimeout); partyT = []; party(); if (!hot || !drawn(hot) || trip(hot).call !== "over") return; const at = trip(hot).cut * 10 - (anim ? performance.now() - anim : 0); for (const d of [at + 20, at + PARTY * 1000 + 20]) if (d > 0) partyT.push(setTimeout(party, d)); }
+const PARTY = 6.5, partyAt = t => t.call === "over" ? t.cut * .01 : t.score ? t.marks.at(-1).i * .01 : Infinity; let partyT = [];
+function party() { const el = $("#boom"); if (!el || !hot || !anim || !drawn(hot)) return; const t = show(hot), at = partyAt(t), s = (performance.now() - anim) / 1000; el.classList.toggle("on", s >= at && s < at + PARTY); }
+function plan() { partyT.forEach(clearTimeout); partyT = []; party(); if (!hot || !drawn(hot) || partyAt(show(hot)) === Infinity) return; const at = partyAt(show(hot)) * 1000 - (anim ? performance.now() - anim : 0); for (const d of [at + 20, at + PARTY * 1000 + 20]) if (d > 0) partyT.push(setTimeout(party, d)); }
 /* Fireworks for the drawn park. The 3D park sets off its own. */
 function sparks(cv, s) {
   const c = cv.getContext("2d"), w = cv.clientWidth, h = cv.clientHeight, rnd = n => { const v = Math.sin(n * 127.1) * 43758.5; return v - Math.floor(v); }; c.save(); c.globalCompositeOperation = "lighter";
@@ -480,9 +548,9 @@ function hush(secs = .3) { if (!SND.roar) return; const { src, g } = SND.roar, n
 function closeSound() { if (!SND.ac) return; hush(.1); if (SND.bed) { try { SND.bed.src.stop(); } catch (e) {} SND.bed = null; } SND.ac.suspend().catch(() => {}); }
 /* It builds while the ball is in the air, roars if it clears the wall, and settles. A new hit cuts the old cheer short. */
 function cheer(t) {
-  if (!SND.bed || !t) return; hush(); const n = SND.ac.currentTime, g = SND.bed.g.gain, at = t.cut < Infinity ? t.cut * .01 : (t.hit ?? t.pts.length - 1) * .01, top = Math.max(...t.pts.map(p => p[2])), big = t.call === "over", peak = big ? .8 : t.call === "wall" ? .65 : t.call === "foul" ? .28 : Math.min(.5, .24 + top / 160);
+  if (!SND.bed || !t) return; hush(); const n = SND.ac.currentTime, g = SND.bed.g.gain, at = t.cut < Infinity ? t.cut * .01 : (t.score ? t.marks[0].i : t.hit ?? t.pts.length - 1) * .01, top = Math.max(...t.pts.map(p => p[2])), big = t.call === "over", peak = big ? .8 : t.call === "wall" || t.score ? .65 : t.call === "foul" ? .28 : Math.min(.5, .24 + top / 160);
   g.cancelScheduledValues(n); g.setValueAtTime(Math.max(.05, g.value), n); g.linearRampToValueAtTime(peak, n + Math.max(.3, at)); g.setTargetAtTime(.22, n + at + (big ? 4 : .4), big ? 1.4 : .8);
-  if ((big || t.call === "wall") && SND.buf.roar.duration) { const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = SND.buf.roar; if (!big) src.playbackRate.value = .93; v.gain.value = big ? 1 : .32; src.connect(v).connect(SND.out); src.start(n + at); if (!big) v.gain.setTargetAtTime(0, n + at + 1, .5); SND.roar = { src, g: v }; }
+  if ((big || t.call === "wall" || t.score) && SND.buf.roar.duration) { const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = SND.buf.roar; if (!big) src.playbackRate.value = .93; v.gain.value = big ? 1 : .32; src.connect(v).connect(SND.out); src.start(n + at); if (!big) v.gain.setTargetAtTime(0, n + at + 1, .5); SND.roar = { src, g: v }; }
 }
 document.addEventListener("visibilitychange", () => { if (!SND.ac) return; document.visibilityState === "visible" ? tvOn && soundOn() && SND.ac.resume().catch(() => {}) : SND.ac.suspend().catch(() => {}); });
 
@@ -500,15 +568,15 @@ function charts() { for (const cv of document.querySelectorAll("canvas[data-char
 function field() {
   cancelAnimationFrame(raf); clearTimeout(again); const cv = $("#tvfield"), s = db.sessions.at(-1); if (!cv || !fit()) return;
   const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], last = hs.at(-1), flying = hot && last && hot.id === last.id;
-  const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = trip(last).text; el.className = "call " + trip(last).call; } };
+  const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = show(last).text; el.className = "call " + show(last).call; } };
   plan(); const in3d = P3.state === "ready" && want3d(); $("#tv").classList.toggle("real", in3d); if (P3.cv && !in3d) P3.cv.remove();
   if (!view3d) { tell(); return chart(cv, hs, last); }
-  const secs = last && drawn(last) ? trip(last).secs : 1, still = matchMedia("(prefers-reduced-motion:reduce)").matches && !asked;
-  const done = () => { tell(); if (demo && !still) again = setTimeout(() => { if (demo && tvOn) act.replay(); }, last && trip(last).call === "over" ? 7000 : 5000); };
+  const secs = last && drawn(last) ? show(last).secs : 1, still = matchMedia("(prefers-reduced-motion:reduce)").matches && !asked;
+  const done = () => { tell(); if (demo && !still) again = setTimeout(() => { if (demo && tvOn) act.replay(); }, last && show(last).call === "over" ? 7000 : 5000); };
   if (in3d) return field3d(last, flying, still, done);
-  let told = false; const over = last && drawn(last) && trip(last).call === "over" && !still ? trip(last) : null;
+  let told = false; const over = last && drawn(last) && show(last).call === "over" && !still ? show(last) : null;
   const go = () => {
-    if (flying && !anim) { anim = performance.now(); if (last && drawn(last)) cheer(trip(last)); }   /* the clock starts with the first picture, not before the screen is there */
+    if (flying && !anim) { anim = performance.now(); if (last && drawn(last)) cheer(show(last)); }   /* the clock starts with the first picture, not before the screen is there */
     const f = flying && !still ? Math.max(0, Math.min(1, (performance.now() - anim) / (secs * 1000))) : 1; park3d(cv, hs, last, f);
     const s = flying && anim ? (performance.now() - anim) / 1000 : 99; if (over && s > over.cut * .01 && s < over.cut * .01 + PARTY) sparks(cv, s - over.cut * .01);
     if (f < 1 || over && s < over.cut * .01 + PARTY) raf = requestAnimationFrame(go);
@@ -560,6 +628,7 @@ const act = {
   connect: () => connect(false), all: () => connect(true), off: () => r10 && r10.disconnect(), add: () => editPlayer(null), manual: typeHit, shut,
   level: () => r10?.ask("level"), cal: () => r10?.ask("calibrate"),
   aim() { const s = db.sessions.at(-1), h = db.hits.at(-1); if (!s || !h || h.s !== s.id || h.side == null) return; const side = sideOf(h); if (Math.abs(side) > 15) return say(`That hit read ${r0(Math.abs(side))} degrees off, too much to correct here. Turn the R10 toward the pitcher and hit another.`); s.aim = +(-side).toFixed(1); log("Aim set by " + s.aim); save(); draw(); },
+  derby() { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }; d.on = !d.on; if (d.on) { d.id = uid(); if (!isMini()) db.cfg.field = "mini"; } demo = null; save(); draw(); },
   flip() {   /* turns over every hit the R10 read, and the aim that came from them, so old and new hits agree */
     for (const s of db.sessions) if (s.aim) { for (const h of db.hits) if (h.s === s.id && h.src !== "r10" && h.side != null) h.side = +(h.side + 2 * s.aim).toFixed(1); s.aim = -s.aim; }
     db.cfg.flip = !db.cfg.flip; log("Left and right swapped: " + (db.cfg.flip ? "yes" : "no")); save(); draw();
@@ -598,12 +667,13 @@ document.addEventListener("click", e => {
   else if (d.board) { db.cfg.board = d.board; save(); draw(); }
   else if (d.edit) editPlayer(d.edit);
   else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value); } else { db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
-  else if (d.mv) { const [h, p] = d.mv.split("|"); db.hits.find(x => x.id === h).p = p; save(); shut(); draw(); }
+  else if (d.mv) { const [h, p] = d.mv.split("|"); const x = db.hits.find(x => x.id === h); x.p = p; if (x.g && x.g === derby().id) enter(x); save(); shut(); draw(); }
 });
 document.addEventListener("submit", e => { e.preventDefault(); onSubmit && onSubmit(); });
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.id === "who") { look = t.value; draw(); }
+  else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings") d.swings = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
   else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); }
   else if (t.id === "file" && t.files[0]) { try { const d = JSON.parse(await t.files[0].text()); if (d.v !== 1 || !Array.isArray(d.players) || !Array.isArray(d.hits) || !Array.isArray(d.sessions)) throw 0; sheet(`<h2 style="margin-top:0">Replace what's here?</h2><p>The backup has ${d.players.length} players and ${d.hits.length} hits. It replaces the ${db.hits.length} hits on this phone.</p>${btns("Replace")}`, () => { db = { ...blank(), ...d }; memo.clear(); save(); shut(); draw(); }); } catch (x) { say("That file isn't a Cage Night backup."); } }
 });
@@ -627,5 +697,5 @@ if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.assign(globalThis.__test, { shown, trip, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank });
+if (typeof globalThis.__test === "object") Object.assign(globalThis.__test, { shown, trip, ride, show, targets, turnOf, bestTurn, ranks, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank });
 }
