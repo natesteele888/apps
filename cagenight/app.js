@@ -19,14 +19,15 @@ function save() { saveBad = !store.set(practice ? KEY.practice : KEY.real, db); 
 
 /* ---------- baseball flight ----------
    The R10 sends no distance, so this works it out for a real baseball: 5.125 oz, 9.125 in around.
-   Physicist Alan Nathan's published numbers for drag and lift ("Analysis of Baseball Trajectories" and "Carry", v2,
-   baseball.physics.illinois.edu), in our own code. Drag grows with spin, lift with spin over speed. His spin wear-off is left out.
-   Spin isn't taken from the R10, since it only guesses spin for a ball with no marker dots. A usual amount is used instead:
-   more for higher and harder hits, topspin on one hit down. Everything here is in feet and seconds. */
+   It follows physicist Alan Nathan's own trajectory calculator (new 3D version, June 2026, baseball.physics.illinois.edu), in our own code:
+   his drag and lift, and his usual spin for a batted ball, both the backspin that holds it up and the sidespin that only slows it.
+   His spin rule was fitted to hits near 100 mph, so it is scaled with speed here: half as hard, half the spin.
+   The R10's own spin isn't used, since it only guesses spin on a ball it can't read. His calculator leaves spin wear-off out, and so does this:
+   it moves a hit by less than a foot. Nobody's batting side is known, so a hit gets the middle of a righty's and a lefty's. Feet and seconds. */
 const airOf = f => { const c = (f - 32) / 1.8, k = c + 273.15, wet = .5 * 610.94 * Math.exp(17.625 * c / (c + 243.04)); return (101325 - wet) / (287.058 * k) + wet / (461.495 * k); };   /* kg per cubic metre, sea level, half humid */
 const airF = () => +db.cfg.air || 70;
 function flight(mph, up, side, f = airF()) {
-  const rpm = Math.max(-2000, Math.min(3500, .9 * up * mph)), k = 5.509e-3 * airOf(f) / 1.225, cd = .314 + .0292 * Math.abs(rpm) / 1000, rim = 9.125 / 12 / (2 * Math.PI) * Math.abs(rpm) * Math.PI / 30, turn = Math.sign(rpm);
+  const back = (120 * up - 763) * mph / 100, wide = Math.hypot(849, 94 * side) * mph / 100, rpm = Math.hypot(back, wide), k = 5.509e-3 * airOf(f) / 1.225, cd = .3008 + .0292 * rpm / 1000, rim = 9.125 / 12 / (2 * Math.PI) * rpm * Math.PI / 30, turn = rpm ? back / rpm : 0;
   const pull = ([, , vx, vy]) => { const v = Math.hypot(vx, vy) || 1e-6, S = rim / v, cl = turn * 1.12 * S / (.583 + 2.333 * S); return [vx, vy, -k * v * (cd * vx + cl * vy), -k * v * (cd * vy - cl * vx) - 32.174]; };
   const go = (s, d, h) => s.map((x, i) => x + d[i] * h), a = up * Math.PI / 180, dt = .01, sx = Math.sin(side * Math.PI / 180), sy = Math.cos(side * Math.PI / 180);
   let s = [0, 2.5, mph * 22 / 15 * Math.cos(a), mph * 22 / 15 * Math.sin(a)], t = 0, top = s[1], ft = 0; const path = [[0, 0, s[1]]];
@@ -136,11 +137,29 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
    Posted: left 310, end of the tall wall 379, center 390, deepest corner 420, right center 380, right 302.
    Walls 37, 17, 5 and 3 feet; the tall one is 228 feet long in fair ground. The curve into the right corner is drawn by eye.
    Each point: angle from straight center, distance, wall height at that point and after it. */
-const MINI = 200 / 420, MINIWALL = [[-45, 310, 37, 37], [-8.04, 379, 37, 17], [11.2, 420, 17, 17], [16, 385, 17, 5], [29, 380, 5, 5], [34, 372, 5, 5], [38, 359, 5, 5], [41, 342, 5, 4], [43, 325, 4, 4], [44.3, 312, 4, 3], [45, 302, 3, 3]].map(([d, r, h0, h1]) => ({ d, r: r * MINI, h0: h0 * MINI, h1: h1 * MINI }));
+const MINI = 200 / 420, BOSTON = [[-45, 310, 37, 37], [-8.04, 379, 37, 17], [11.2, 420, 17, 17], [16, 385, 17, 5], [29, 380, 5, 5], [34, 372, 5, 5], [38, 359, 5, 5], [41, 342, 5, 4], [43, 325, 4, 4], [44.3, 312, 4, 3], [45, 302, 3, 3]].map(([d, r, h0, h1]) => ({ d, r: r * MINI, h0: h0 * MINI, h1: h1 * MINI }));
 /* Seats behind each stretch of wall: where they start and end behind it, and how high they are there. */
-const SEATS = [[1, 20, 38, 50], [2, 105, 17, 60], [2, 105, 17, 60], [23, 125, 10, 62]].map(a => a.map(v => v * MINI)), RIGHTSEATS = [4, 105, 6, 58].map(v => v * MINI);
-const PARKS = { mini: ["Mini green wall park, 200 ft at its deepest", 390 * MINI, 0, 90 * MINI], small: ["Plain field, 200 ft fence, 60 ft bases", 200, 200, 60], mid: ["Plain field, 225 to 275 ft fence, 70 ft bases", 225, 275, 70], full: ["Plain field, 330 to 400 ft fence, 90 ft bases", 330, 400, 90] };
-const parkKey = () => PARKS[db.cfg.field] ? db.cfg.field : "mini", park = () => PARKS[parkKey()], isMini = () => parkKey() === "mini";
+const BOSTONSEATS = [[1, 20, 38, 50], [2, 105, 17, 60], [2, 105, 17, 60], [23, 125, 10, 62]].map(a => a.map(v => v * MINI)), RIGHTSEATS = [4, 105, 6, 58].map(v => v * MINI);
+/* The other big league parks, by city. Each wall point is four numbers: angle, real feet, wall height up to there and after it.
+   Built by build_parks.py from public outline tracings and posted distances. No team names, park names, logos or signs. */
+/*CITIES>*/
+const CITIES = {};
+/*<CITIES*/
+const cityOf = k => k.startsWith("c_") ? CITIES[k.slice(2)] : null;
+let MINIWALL = BOSTON, onNow = "mini";
+/* What stands behind each stretch of wall. Null where it's open. */
+const seatsAt = i => { const C = cityOf(onNow); if (!C) return BOSTONSEATS[i] || RIGHTSEATS; const A = MINIWALL[i], B = MINIWALL[i + 1], m = (A.d + B.d) / 2, low = Math.max(A.h1, B.h0) + 1; return (C.open || []).some(([a, b]) => m > a && m < b) ? null : [2, 46, low, Math.max(low + 6, C.hi || 29)]; };
+function toPark(k) {
+  onNow = k; const C = cityOf(k); if (!C) { MINIWALL = BOSTON; return; }
+  const far = Math.max(...C.q.filter((_, i) => i % 4 === 1)), s = 200 / far, cuts = new Set([...(C.open || []), ...(C.berm || [])].flat().filter(d => Math.abs(d) < 45)), w = [];
+  for (let i = 0; i < C.q.length; i += 4) w.push({ d: C.q[i], r: C.q[i + 1] * s, h0: C.q[i + 2] * s, h1: C.q[i + 3] * s });
+  for (const d of cuts) { const i = w.findIndex(p => p.d >= d); if (Math.abs(w[i].d - d) < .3 || Math.abs(w[i - 1].d - d) < .3) continue; const A = w[i - 1], B = w[i], [ax, ay] = pol(A.r, A.d), [bx, by] = pol(B.r, B.d), [ux, uy] = pol(1, d), r = (ax * (by - ay) - ay * (bx - ax)) / (ux * (by - ay) - uy * (bx - ax)); w.splice(i, 0, { d, r, h0: A.h1, h1: A.h1 }); }
+  MINIWALL = w;
+}
+const PARKS = { mini: ["Boston", 390 * MINI, 0, 90 * MINI], small: ["Plain field, 200 ft fence, 60 ft bases", 200, 200, 60], mid: ["Plain field, 225 to 275 ft fence, 70 ft bases", 225, 275, 70], full: ["Plain field, 330 to 400 ft fence, 90 ft bases", 330, 400, 90] };
+for (const [k, C] of Object.entries(CITIES)) { const far = Math.max(...C.q.filter((_, i) => i % 4 === 1)); PARKS["c_" + k] = [C.n, 200, 0, 90 * 200 / far]; }
+const parkLine = () => { const C = cityOf(parkKey()); if (!C) return "In real life: 310 ft to left, 390 to center, 302 to right. Here everything is 48% of that, walls too."; const n = C.q.length, real = d => { const w = wallAt(d); return r0(w.r / 200 * Math.max(...C.q.filter((_, i) => i % 4 === 1))); }; return `In real life: ${C.q[1]} ft to left, ${real(0)} to center, ${C.q[n - 3]} to right. Here everything is ${r0(20000 / Math.max(...C.q.filter((_, i) => i % 4 === 1)))}% of that, walls too.${C.x ? " " + C.x : ""}${C.e ? " The curve between the posted distances is an estimate." : ""}`; };
+const parkKey = () => { const k = PARKS[db.cfg.field] ? db.cfg.field : "mini"; if (k !== onNow) toPark(k); return k; }, park = () => PARKS[parkKey()], isMini = () => { const k = parkKey(); return k === "mini" || k.startsWith("c_"); };   /* a real park, shrunk */
 const pol = (r, deg) => [Math.sin(deg * Math.PI / 180) * r, Math.cos(deg * Math.PI / 180) * r];
 /* Fence distance and wall height in one direction. */
 function wallAt(deg) {
@@ -162,7 +181,7 @@ function trip(h) {
       const A = f.path[i - 1], B = f.path[i], ra = Math.hypot(A[0], A[1]), rb = Math.hypot(B[0], B[1]), t = (w.r - ra) / (rb - ra || 1), z = A[2] + (B[2] - A[2]) * t, on = r => pol(r, d);
       if (z > w.h) {
         const by = z - w.h; out.call = "over"; out.text = by < 1 ? "Just over the wall!" : `Over the wall by ${r0(by)} ft!`; out.cut = i;
-        const S = isMini() && (SEATS[w.seg] || RIGHTSEATS);
+        const S = isMini() && seatsAt(w.seg);
         if (S) { const j = f.path.findIndex((p, n) => { const b = Math.hypot(p[0], p[1]) - w.r; return n >= i && b >= S[0] && (b > S[1] ? p[2] < S[3] : p[2] <= S[2] + (S[3] - S[2]) * (b - S[0]) / (S[1] - S[0])); }); if (j > 0) out.pts = f.path.slice(0, j + 1); }
       } else {
         out.call = "wall"; out.text = `Off the wall, ${r0(Math.max(z, 1))} ft up`; out.pts = f.path.slice(0, i); out.pts.push([...on(w.r - .4), z]); out.hit = out.pts.length - 1;
@@ -242,9 +261,9 @@ function chart(cv, hits, hot) {
   line([[0, b * .12], pol(b * .92, 41), [0, b * 1.3], pol(b * .92, -41)], true); c.fillStyle = "#2f7d4f"; c.fill(); c.restore();
   c.strokeStyle = "#f1f5f9"; c.lineWidth = 2; line([pol(fence(-45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
   c.strokeStyle = "#fbbf24"; c.lineWidth = 4; line(arc); c.stroke();
-  if (mini) { c.strokeStyle = "#0f4a30"; c.lineWidth = 9; line([pol(fence(-45), -45), pol(fence(-8.04), -8.04)]); c.stroke(); c.strokeStyle = "#fbbf24"; c.lineWidth = 2; c.stroke(); }
+  if (onNow === "mini") { c.strokeStyle = "#0f4a30"; c.lineWidth = 9; line([pol(fence(-45), -45), pol(fence(-8.04), -8.04)]); c.stroke(); c.strokeStyle = "#fbbf24"; c.lineWidth = 2; c.stroke(); }
   c.fillStyle = "#fff"; for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y] = P(p); c.save(); c.translate(x, y); c.rotate(Math.PI / 4); c.fillRect(-3.5, -3.5, 7, 7); c.restore(); }
-  c.font = "600 13px 'DM Sans',sans-serif"; c.textAlign = "center"; c.fillStyle = "#f1f5f9"; for (const [d, x, y] of mini ? [[-45, -8, -14], [11.2, 0, -9], [45, 27, -4]] : [[0, 0, -7]]) { const p = P(pol(fence(d), d)); c.fillText(Math.round(fence(d)) + " ft", p[0] + x, p[1] + y); }
+  c.font = "600 13px 'DM Sans',sans-serif"; c.textAlign = "center"; c.fillStyle = "#f1f5f9"; for (const [d, x, y] of mini ? [[-45, -8, -14], [MINIWALL.reduce((a, b) => b.r > a.r ? b : a).d, 0, -9], [45, 27, -4]] : [[0, 0, -7]]) { const p = P(pol(fence(d), d)); c.fillText(Math.round(fence(d)) + " ft", p[0] + x, p[1] + y); }
   const lim = far * 1.15;
   for (const x of hits.filter(drawn)) {
     const f = fly(x), r = Math.min(trip(x).call === "wall" ? fence(dir(x)) : f.ft, lim), me = hot && x.id === hot.id, d = Math.max(-80, Math.min(80, dir(x)));
@@ -292,7 +311,7 @@ function room(cv, w, h) {
   const size = Math.max(w * .55, Math.min(w * .84, tall / .72)); return { mid: top + tall / 2 - size * .02, size };
 }
 function mini3d(cv, hits, hot, frac) {
-  const [c, w, h] = pen(cv); if (!w || !h) return;
+  const [c, w, h] = pen(cv), boston = parkKey() === "mini", city = cityOf(onNow); if (!w || !h) return;
   const E = [0, -66, 34], look = [0, 100, 9], f = look.map((v, i) => v - E[i]), n = Math.hypot(...f), fw = f.map(v => v / n), up = [0, -fw[2], fw[1]], { mid, size: zoom } = room(cv, w, h);
   const P = ([x, y, z = 0]) => { const a = y - E[1], b = z - E[2], s = zoom / Math.max(2, a * fw[1] + b * fw[2]); return [w / 2 + (x - E[0]) * s, mid - (a * up[1] + b * up[2]) * s, s]; };
   const trace = (g, pts, close) => { g.beginPath(); pts.forEach((p, i) => { const q = P(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); if (close) g.closePath(); };
@@ -317,7 +336,7 @@ function mini3d(cv, hits, hot, frac) {
       for (let k = 0; k < many; k++) { const q = P(m(rnd(), (Math.floor(rnd() * rows) + .45) / rows)); g.fillStyle = crowd[k % 6]; g.globalAlpha = .75; g.fillRect(q[0], q[1], Math.max(1, .75 * q[2]), Math.max(1, .9 * q[2])); } g.globalAlpha = 1;
       for (let k = 0; k <= steps; k++) stroke(g, [m(k / steps, 0), m(k / steps, 1)], "#cfd6cf66", 1.2);
     };
-    MINIWALL.slice(0, -1).forEach((a, i) => { const s = SEATS[i] || RIGHTSEATS; out(a, MINIWALL[i + 1], ...s, i === 0 ? "#1c5a3c" : i < 4 ? "#1f5f40" : "#7a2c2a", i === 0 ? 3 : 14); });
+    MINIWALL.slice(0, -1).forEach((a, i) => { const s = seatsAt(i); if (!s) return; if (city) return out(a, MINIWALL[i + 1], ...s, city.s, 12); out(a, MINIWALL[i + 1], ...s, i === 0 ? "#1c5a3c" : i < 4 ? "#1f5f40" : "#7a2c2a", i === 0 ? 3 : 14); });
     /* low fence down both lines */
     for (const side of [-1, 1]) { const R = (side < 0 ? MINIWALL[0] : MINIWALL.at(-1)).r, on = (t, d, z) => { const [x, y] = pol(R * t, 45 * side), k = Math.SQRT1_2; return [x + side * k * d, y - k * d, z]; }; paint(g, [on(1, 9, 0), on(-.12, 17, 0), on(-.12, 17, 2), on(1, 9, 2)], "#143d29"); stroke(g, [on(1, 9, 2), on(-.12, 17, 2)], "#fbbf24", 1.5); }
   }
@@ -333,16 +352,18 @@ function mini3d(cv, hits, hot, frac) {
     for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y, s] = P(p); g.fillStyle = "#fff"; g.beginPath(); g.ellipse(x, y, Math.max(2.5, 1.2 * s), Math.max(1.3, .5 * s), 0, 0, 7); g.fill(); }
     /* walls */
     const tint = ["#2d6e4c", "#1d5239", "#174630", "#235e41"], face = (a, b, lo, hi, u0, u1) => { const [ax, ay] = pol(a.r, a.d), [bx, by] = pol(b.r, b.d), at = (u, v) => [ax + (bx - ax) * u, ay + (by - ay) * u, (a.h1 + (b.h0 - a.h1) * u) * v]; return [at(u0, lo), at(u1, lo), at(u1, hi), at(u0, hi)]; };
-    MINIWALL.slice(0, -1).forEach((a, i) => { const e = MINIWALL[i + 1]; paint(g, face(a, e, 0, 1, 0, 1), tint[Math.min(i, 3)]); const [x, y] = pol(a.r, a.d), [u, v] = pol(e.r, e.d); if (i !== 0) stroke(g, [[x, y, a.h1], [u, v, e.h0]], "#fbbf24", 2); });
+    MINIWALL.slice(0, -1).forEach((a, i) => { const e = MINIWALL[i + 1]; paint(g, face(a, e, 0, 1, 0, 1), city ? city.w : tint[Math.min(i, 3)]); const [x, y] = pol(a.r, a.d), [u, v] = pol(e.r, e.d); if (i !== 0 || city) stroke(g, [[x, y, a.h1], [u, v, e.h0]], "#fbbf24", 2); });
     const [a, e] = MINIWALL, px = Math.max(1, w / 700);
+    if (boston) {
     for (let k = 1; k < 24; k++) { const q = face(a, e, 0, 1, k / 24, k / 24); stroke(g, [q[0], q[3]], "#0c2f1f66", px); } for (const v of [.33, .66]) { const q = face(a, e, v, v, 0, 1); stroke(g, [q[0], q[1]], "#0c2f1f66", px); }
     paint(g, face(a, e, .04, .4, .2, .74), "#133c29"); for (let r = 0; r < 2; r++) for (let k = 0; k < 13; k++) paint(g, face(a, e, .09 + r * .15, .19 + r * .15, .225 + k * .039, .25 + k * .039), k % 4 === 3 ? "#e9e4cf" : "#0a2418");
     for (const [k, col] of [[.12, "#ff5a47"], [.135, "#ff5a47"], [.15, "#93c5fd"]]) { const q = P(face(a, e, .25, .25, k, k)[0]); g.fillStyle = col; g.beginPath(); g.arc(q[0], q[1], Math.max(1.3, .5 * q[2]), 0, 7); g.fill(); }
     { const q = face(a, e, .4, 1.06, .56, .56), z = face(a, e, .4, 1.06, .572, .572); stroke(g, [q[0], q[3]], "#d9ded5aa", px); stroke(g, [z[0], z[3]], "#d9ded5aa", px); }
     { const q = face(a, e, 1, 1, 0, 1); stroke(g, [q[0], q[1]], "#c8453a", 2.5 * px); }
+    }
     for (const s of [MINIWALL[0], MINIWALL.at(-1)]) { const [x, y] = pol(s.r, s.d); stroke(g, [[x, y, 0], [x, y, s.d < 0 ? 34 : 22]], "#fbbf24", Math.max(2, 3 * px)); }
   }
-  const has = canLayer, key = [w, h, cv.width, r0(mid), r0(zoom)].join();
+  const has = canLayer, key = [parkKey(), w, h, cv.width, r0(mid), r0(zoom)].join();
   if (has && (!set || set.key !== key)) { const make = fn => { const o = newLayer(cv.width, cv.height), g = o.getContext("2d"); g.setTransform(cv.width / w, 0, 0, cv.height / h, 0, 0); g.lineJoin = "round"; fn(g); return o; }; set = { key, back: make(back), front: make(front) }; }
   const layer = k => has ? c.drawImage(set[k], 0, 0, w, h) : (k === "back" ? back : front)(c);
   const dot = (p, big) => { const q = P(p); if (q[0] < 0 || q[0] > w || q[1] > h) return; c.beginPath(); c.ellipse(q[0], q[1], big ? 10 : 5, big ? 6 : 3, 0, 0, 7); if (big) { c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.stroke(); } else { c.fillStyle = "#fbbf24dd"; c.fill(); } };
@@ -436,7 +457,7 @@ function S_setup() {
   <h2>Left and right</h2><p>${db.cfg.flip ? "Swapped. " : ""}Hit one you know went left. If it shows up on the right, tap below.</p><button data-act="flip">${db.cfg.flip ? "Put left and right back" : "Swap left and right"}</button>
   <h2>Tonight</h2><label><span>Ball</span><select data-cfg="ball">${["Baseball", "Softball", "Plastic ball"].map(b => `<option ${db.cfg.ball === b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
   <label><span>R10 to the hitter</span><select data-cfg="ft">${[6, 7, 8].map(n => `<option value="${n}" ${db.cfg.ft === n ? "selected" : ""}>${n} feet</option>`).join("")}</select></label>
-  <label><span>Field</span><select data-cfg="field">${Object.entries(PARKS).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
+  <label><span>Park</span><select data-cfg="field">${[["A big league park, shrunk to 200 ft at the deepest", ([k]) => k === "mini" || k.startsWith("c_")], ["Plain fields", ([k]) => k !== "mini" && !k.startsWith("c_")]].map(([t, f]) => `<optgroup label="${t}">${Object.entries(PARKS).filter(f).sort((a, b) => t[0] === "B" ? a[1][0].localeCompare(b[1][0]) : 0).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</optgroup>`).join("")}</select></label>${isMini() ? `<p class="dim small">${parkLine()}</p>` : ""}
   <label><span>Air</span><select data-cfg="air">${[[50, "Cold, 50 degrees"], [70, "Normal, 70 degrees"], [90, "Hot, 90 degrees"]].map(([v, n]) => `<option value="${v}" ${airF() === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
   <p class="dim small">Distances use physicist Alan Nathan's published baseball numbers. They are estimates: the R10 measures how the ball leaves the bat, not where it lands. Balls carry a little farther in hot air.</p>
   <h2>Target derby</h2><p class="dim">Boards on the field with points on them. The first board the ball meets takes it, and a ball that rolls up the ramp keeps going. Set a target to 0 to take it off the field.</p>
@@ -458,6 +479,7 @@ function S_tv() {
   const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = status(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, S = last && drawn(last) ? show(last) : null;
   $("#tv").classList.toggle("flat", !view3d);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
+  <div class="tag"><b>${demo ? "Sample hitter" : p ? esc(p.name) : ""}</b>${last ? `<span>${r1(last.mph)}<i>mph</i></span>` : ""}</div>
   <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i>${demo ? "Sample hit" : "Pretend mode"}</i>` : `<span class="dot ${dot}" title="${txt}"></span>`}</div>
   <div class="me"><div class="eye">${p || demo ? "Now hitting" : "Tap to pick"}</div><h2>${demo ? "Sample hitter" : p ? esc(p.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
   <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo ? "our distance" : "distance, est.")}${demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
@@ -481,33 +503,35 @@ const PARK = "on", park3 = () => db.cfg.real || PARK;   /* which park shows unti
 const want3d = () => view3d && isMini() && park3() !== "off" && !store.get(SLOW, false);
 /* The file is fetched quietly after the app opens. The park itself is built when the TV view opens, before any ball flies. */
 function load3d(ahead) {
+  if (P3.state === "ready" && P3.built !== parkKey()) { try { P3.park.stop(); } catch (e) {} P3.cv.remove(); Object.assign(P3, { state: "none", park: null, cv: null }); }   /* another park was picked */
   if (P3.state !== "none" || !want3d()) return;
   if (typeof Park3D !== "undefined") return ahead ? 0 : make3d();
   P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = () => { P3.state = "none"; if (tvOn) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
 }
+const spec3d = () => { const base = park()[3], C = cityOf(onNow), seats = MINIWALL.slice(0, -1).map((_, i) => seatsAt(i)); return C ? { wall: MINIWALL, seats, base, tall: -1, colors: { seat: C.s, seat2: C.s, wall: C.w }, board: C.b, tex: C.t, props: C.p, berm: C.berm, city: C.c } : { wall: MINIWALL, seats, base, tall: 0 }; };
 function make3d() {
   if (!demo && hot && anim && performance.now() - anim < 9000 && tvOn) { P3.state = "loading"; setTimeout(make3d, 1500); return; }   /* never in the middle of a hit */
   try {
     const cv = document.createElement("canvas"); cv.id = "tv3d"; cv.addEventListener("webglcontextlost", e => { e.preventDefault(); drop3d("the phone took its graphics back"); });
-    P3.park = Park3D.stadium(cv, { wall: MINIWALL, seats: MINIWALL.slice(0, -1).map((_, i) => SEATS[i] || RIGHTSEATS), base: park()[3], tall: 0 });
+    P3.built = parkKey(); P3.park = Park3D.stadium(cv, spec3d());
     Object.assign(P3, { cv, state: "ready", level: 0, key: "", size: "", n: 0, sum: 0 }); log("3D park ready"); if (demo) shown(demo); if (tvOn) field();
   } catch (e) { drop3d(e.message); }
 }
 function drop3d(why, slow) { log("3D park off: " + why); try { P3.park && P3.park.stop(); } catch (e) {} P3.cv && P3.cv.remove(); Object.assign(P3, { state: slow ? "none" : "broken", park: null, cv: null }); if (slow) store.set(SLOW, true); if (tvOn) field(); }
 function size3d() {
   const tv = $("#tv"), w = tv.clientWidth, h = tv.clientHeight, box = tv.getBoundingClientRect(), bar = $("#tv .bar").getBoundingClientRect(), me = $("#tv .me").getBoundingClientRect(), foot = $("#tv .foot").getBoundingClientRect(), tall = h >= w;
-  const lb = $("#tv .lb")?.getBoundingClientRect(), left = tall ? 0 : me.width * .8 / w, right = tall || !lb || !lb.width ? 1 : 1 - lb.width * .92 / w;
-  const y = (tall ? me.bottom : bar.bottom) - box.top, end = tall ? Math.min(h, foot.top - box.top + 1) : h, dpr = Math.min(devicePixelRatio || 1, DETAIL[P3.level][0]), key = [w, h, Math.round(y), Math.round(end), dpr, P3.level, left.toFixed(2), right.toFixed(2)].join();
+  const fly = tv.classList.contains("fly"), lb = $("#tv .lb")?.getBoundingClientRect(), left = fly || tall ? 0 : me.width * .8 / w, right = fly || tall || !lb || !lb.width ? 1 : 1 - lb.width * .92 / w;
+  const y = fly ? 0 : (tall ? me.bottom : bar.bottom) - box.top, end = fly ? h : tall ? Math.min(h, foot.top - box.top + 1) : h, dpr = Math.min(devicePixelRatio || 1, DETAIL[P3.level][0]), key = [w, h, Math.round(y), Math.round(end), dpr, P3.level, left.toFixed(2), right.toFixed(2)].join();
   if (key === P3.size) return; P3.size = key; P3.park.size(w, h, dpr, { y, h: Math.max(120, end - y), left, right }); P3.park.crowd(DETAIL[P3.level][1]);
 }
 function field3d(last, flying, still, tell) {
   const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + (derbyOn() && !demo ? JSON.stringify(derby()) : "");
   if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
   size3d(); if (P3.key !== key) { P3.key = key; P3.park.targets(derbyOn() && !demo ? targets() : []); P3.park.calm = still || !flying; P3.park.play(t, t && r1(last.mph) + " MPH"); }
-  let told = false;
+  let told = false, encore = false, wide = tv.classList.contains("fly");
   const go = () => {
-    raf = requestAnimationFrame(go); const now = performance.now(), gap = now - P3.last; if (flying && !anim) { anim = now; cheer(t); }
-    const s = flying && !still ? (now - anim) / 1000 : t ? t.secs + 9 : 0, busy = flying && !still && s < t.secs + 7;
+    raf = requestAnimationFrame(go); const now = performance.now(), gap = now - P3.last; if (flying && !anim) { anim = now; cheer(t); tv.classList.remove("show"); plan(); }
+    const s = flying && !still ? (now - anim) / 1000 : t ? t.secs + 90 : 0, busy = flying && !still && s < P3.park.length(t) + 2; if (tv.classList.contains("fly") !== wide) { wide = !wide; size3d(); } if (flying && !still && !encore && s >= P3.park.again(t)) { encore = true; cheer(t, .6); }
     if (!busy && gap < 62) return; P3.last = now;            /* between hits the crowd moves at an easy pace, to keep the phone cool */
     if (busy && s > .4 && gap < 250) {
       P3.sum += gap; if (++P3.n >= 45) { const avg = P3.sum / P3.n; P3.n = P3.sum = 0; if (avg > 42) { if (++P3.level >= DETAIL.length) { P3.level = 0; return drop3d(`${r0(1000 / avg)} pictures a second on the lowest detail`, true); } log(`3D park detail down to ${P3.level + 1}, was ${r0(1000 / avg)} pictures a second`); size3d(); } }
@@ -519,9 +543,15 @@ function field3d(last, flying, still, tell) {
 
 /* ---------- a home run ---------- */
 /* Shown from the moment the ball clears the wall. The next hit replaces it at once, so nobody waits. */
-const PARTY = 6.5, partyAt = t => t.call === "over" ? t.cut * .01 : t.score ? t.marks.at(-1).i * .01 : Infinity; let partyT = [];
-function party() { const el = $("#boom"); if (!el || !hot || !anim || !drawn(hot)) return; const t = show(hot), at = partyAt(t), s = (performance.now() - anim) / 1000; el.classList.toggle("on", s >= at && s < at + PARTY); }
-function plan() { partyT.forEach(clearTimeout); partyT = []; party(); if (!hot || !drawn(hot) || partyAt(show(hot)) === Infinity) return; const at = partyAt(show(hot)) * 1000 - (anim ? performance.now() - anim : 0); for (const d of [at + 20, at + PARTY * 1000 + 20]) if (d > 0) partyT.push(setTimeout(party, d)); }
+const PARTY = 4.15, partyAt = t => t.call === "over" ? t.secs + .25 : t.score ? t.marks.at(-1).i * .01 : Infinity; let partyT = [];
+const in3d = () => P3.state === "ready" && want3d(), lookAgain = t => t && t.call === "over" && in3d() ? P3.park.again(t) : Infinity, playFor = t => in3d() ? P3.park.length(t) : t.secs + (t.call === "over" ? PARTY : 0);
+/* While a ball is in the air the picture belongs to the ball: only a small name and speed stay up. The big words wait
+   until a home run is down, and the numbers and names come back once it's all been seen. */
+function party() {
+  const tv = $("#tv"), el = $("#boom"), on = hot && anim && drawn(hot), t = on ? show(hot) : null, s = on ? (performance.now() - anim) / 1000 : 0, at = on ? partyAt(t) : 0, big = on && t.call === "over", two = lookAgain(t);
+  tv.classList.toggle("fly", !!on && s < (big ? playFor(t) : t.secs + .5)); if (el) el.classList.toggle("on", !!on && (s >= at && s < at + PARTY || s >= two + t.secs + .25 && s < playFor(t)));
+}
+function plan() { partyT.forEach(clearTimeout); partyT = []; party(); if (!hot || !drawn(hot)) return; const t = show(hot), at = partyAt(t), two = lookAgain(t), gone = anim ? (performance.now() - anim) / 1000 : 0; for (const x of [at, at + PARTY, t.secs + .5, two, two + t.secs + .25, playFor(t)]) if (x < 1e4 && x > gone) partyT.push(setTimeout(party, (x - gone) * 1000 + 20)); }
 /* Fireworks for the drawn park. The 3D park sets off its own. */
 function sparks(cv, s) {
   const c = cv.getContext("2d"), w = cv.clientWidth, h = cv.clientHeight, rnd = n => { const v = Math.sin(n * 127.1) * 43758.5; return v - Math.floor(v); }; c.save(); c.globalCompositeOperation = "lighter";
@@ -531,7 +561,7 @@ function sparks(cv, s) {
 }
 
 /* ---------- crowd noise ---------- */
-/* Both sounds are made from scratch by our own script (hundreds of made-up voices and claps), not recordings. */
+/* Real crowd recordings, the same two the owner's football app plays in its two minute drill, trimmed by sound/real.py. */
 const SND = { ac: null, bed: null, roar: null, buf: {} };
 const soundOn = () => db.cfg.sound !== "off";
 async function openSound() {
@@ -541,16 +571,16 @@ async function openSound() {
     SND.ac.resume().catch(() => {});
     if (!SND.buf.crowd) { SND.buf.crowd = SND.buf.roar = 1; for (const n of ["crowd", "roar"]) { const f = await fetch(n + ".webm"); if (!f.ok) throw new Error("no " + n); SND.buf[n] = await SND.ac.decodeAudioData(await f.arrayBuffer()); } }
     if (SND.bed || !SND.buf.crowd.duration || !tvOn || !soundOn()) return;
-    const src = SND.ac.createBufferSource(), g = SND.ac.createGain(); src.buffer = SND.buf.crowd; src.loop = true; src.loopStart = 1; src.loopEnd = 9; g.gain.value = 0; g.gain.linearRampToValueAtTime(.22, SND.ac.currentTime + 1.5); src.connect(g).connect(SND.out); src.start(0, 1); SND.bed = { src, g };
+    const src = SND.ac.createBufferSource(), g = SND.ac.createGain(); src.buffer = SND.buf.crowd; src.loop = true; src.loopStart = 1; src.loopEnd = 19; g.gain.value = 0; g.gain.linearRampToValueAtTime(.22, SND.ac.currentTime + 1.5); src.connect(g).connect(SND.out); src.start(0, 1); SND.bed = { src, g };
   } catch (e) { SND.buf = {}; log("No crowd noise: " + e.message); }
 }
 function hush(secs = .3) { if (!SND.roar) return; const { src, g } = SND.roar, n = SND.ac.currentTime; g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, secs / 3); try { src.stop(n + secs * 2); } catch (e) {} SND.roar = null; }
 function closeSound() { if (!SND.ac) return; hush(.1); if (SND.bed) { try { SND.bed.src.stop(); } catch (e) {} SND.bed = null; } SND.ac.suspend().catch(() => {}); }
 /* It builds while the ball is in the air, roars if it clears the wall, and settles. A new hit cuts the old cheer short. */
-function cheer(t) {
+function cheer(t, k = 1) {
   if (!SND.bed || !t) return; hush(); const n = SND.ac.currentTime, g = SND.bed.g.gain, at = t.cut < Infinity ? t.cut * .01 : (t.score ? t.marks[0].i : t.hit ?? t.pts.length - 1) * .01, top = Math.max(...t.pts.map(p => p[2])), big = t.call === "over", peak = big ? .8 : t.call === "wall" || t.score ? .65 : t.call === "foul" ? .28 : Math.min(.5, .24 + top / 160);
   g.cancelScheduledValues(n); g.setValueAtTime(Math.max(.05, g.value), n); g.linearRampToValueAtTime(peak, n + Math.max(.3, at)); g.setTargetAtTime(.22, n + at + (big ? 4 : .4), big ? 1.4 : .8);
-  if ((big || t.call === "wall" || t.score) && SND.buf.roar.duration) { const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = SND.buf.roar; if (!big) src.playbackRate.value = .93; v.gain.value = big ? 1 : .32; src.connect(v).connect(SND.out); src.start(n + at); if (!big) v.gain.setTargetAtTime(0, n + at + 1, .5); SND.roar = { src, g: v }; }
+  if ((big || t.call === "wall" || t.score) && SND.buf.roar.duration) { const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = SND.buf.roar; if (!big) src.playbackRate.value = .93; v.gain.value = big ? 1 : .32; v.gain.value *= k; src.connect(v).connect(SND.out); src.start(n + at); if (!big) v.gain.setTargetAtTime(0, n + at + 1, .5); SND.roar = { src, g: v }; }
 }
 document.addEventListener("visibilitychange", () => { if (!SND.ac) return; document.visibilityState === "visible" ? tvOn && soundOn() && SND.ac.resume().catch(() => {}) : SND.ac.suspend().catch(() => {}); });
 
@@ -570,17 +600,17 @@ function field() {
   cancelAnimationFrame(raf); clearTimeout(again); const cv = $("#tvfield"), s = db.sessions.at(-1); if (!cv || !fit()) return;
   const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], last = hs.at(-1), flying = hot && last && hot.id === last.id;
   const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = show(last).text; el.className = "call " + show(last).call; } };
-  plan(); const in3d = P3.state === "ready" && want3d(); $("#tv").classList.toggle("real", in3d); if (P3.cv && !in3d) P3.cv.remove();
+  plan(); if (P3.state === "ready" && P3.built !== parkKey()) load3d(); const real3 = in3d(); $("#tv").classList.toggle("real", real3); if (P3.cv && !real3) P3.cv.remove();
   if (!view3d) { tell(); return chart(cv, hs, last); }
   const secs = last && drawn(last) ? show(last).secs : 1, still = matchMedia("(prefers-reduced-motion:reduce)").matches && !asked;
-  const done = () => { tell(); if (demo && !still) again = setTimeout(() => { if (demo && tvOn) act.replay(); }, last && show(last).call === "over" ? 7000 : 5000); };
-  if (in3d) return field3d(last, flying, still, done);
+  const done = () => { tell(); if (demo && !still) again = setTimeout(() => { if (demo && tvOn) act.replay(); }, last && show(last).call === "over" ? (playFor(show(last)) - show(last).secs + 3.5) * 1000 : 5000); };
+  if (real3) return field3d(last, flying, still, done);
   let told = false; const over = last && drawn(last) && show(last).call === "over" && !still ? show(last) : null;
   const go = () => {
-    if (flying && !anim) { anim = performance.now(); if (last && drawn(last)) cheer(show(last)); }   /* the clock starts with the first picture, not before the screen is there */
+    if (flying && !anim) { anim = performance.now(); if (last && drawn(last)) cheer(show(last)); $("#tv").classList.remove("show"); plan(); }   /* the clock starts with the first picture, not before the screen is there */
     const f = flying && !still ? Math.max(0, Math.min(1, (performance.now() - anim) / (secs * 1000))) : 1; park3d(cv, hs, last, f);
-    const s = flying && anim ? (performance.now() - anim) / 1000 : 99; if (over && s > over.cut * .01 && s < over.cut * .01 + PARTY) sparks(cv, s - over.cut * .01);
-    if (f < 1 || over && s < over.cut * .01 + PARTY) raf = requestAnimationFrame(go);
+    const s = flying && anim ? (performance.now() - anim) / 1000 : 99; if (over && s > partyAt(over) && s < partyAt(over) + PARTY) sparks(cv, s - partyAt(over));
+    if (f < 1 || over && s < partyAt(over) + PARTY) raf = requestAnimationFrame(go);
     if (f >= 1 && !told) { told = true; done(); }
   }; go();
 }
