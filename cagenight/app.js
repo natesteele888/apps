@@ -126,27 +126,65 @@ async function awake() { try { if (!lock && navigator.wakeLock) { lock = await n
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (live.on || tvOn)) awake(); });
 
 /* ---------- pictures ---------- */
-const PARKS = { small: ["200 ft fence, 60 ft bases", 200, 200, 60], mid: ["225 to 275 ft fence, 70 ft bases", 225, 275, 70], full: ["330 to 400 ft fence, 90 ft bases", 330, 400, 90] };
-const park = () => PARKS[db.cfg.park] || PARKS.small;
-const fence = deg => { const [, c, m] = park(); return c + (m - c) * Math.max(0, Math.cos(2 * deg * Math.PI / 180)); };
-function pen(cv) { const w = cv.clientWidth, h = cv.clientHeight, q = Math.min(3, devicePixelRatio || 1); if (cv.width !== Math.round(w * q) || cv.height !== Math.round(h * q)) { cv.width = Math.round(w * q); cv.height = Math.round(h * q); } const c = cv.getContext("2d"); c.setTransform(q, 0, 0, q, 0, 0); c.clearRect(0, 0, w, h); return [c, w, h]; }
+/* The mini park: a real old ballpark's posted distances and wall heights in real feet, all shrunk by 200/420.
+   Posted: left 310, end of the tall wall 379, center 390, deepest corner 420, right center 380, right 302.
+   Walls 37, 17, 5 and 3 feet; the tall one is 228 feet long in fair ground. The curve into the right corner is drawn by eye.
+   Each point: angle from straight center, distance, wall height at that point and after it. */
+const MINI = 200 / 420, MINIWALL = [[-45, 310, 37, 37], [-8.04, 379, 37, 17], [11.2, 420, 17, 17], [16, 385, 17, 5], [29, 380, 5, 5], [34, 372, 5, 5], [38, 359, 5, 5], [41, 342, 5, 4], [43, 325, 4, 4], [44.3, 312, 4, 3], [45, 302, 3, 3]].map(([d, r, h0, h1]) => ({ d, r: r * MINI, h0: h0 * MINI, h1: h1 * MINI }));
+/* Seats behind each stretch of wall: where they start and end behind it, and how high they are there. */
+const SEATS = [[1, 20, 38, 50], [2, 105, 17, 60], [2, 105, 17, 60], [23, 125, 10, 62]].map(a => a.map(v => v * MINI)), RIGHTSEATS = [4, 105, 6, 58].map(v => v * MINI);
+const PARKS = { mini: ["Mini green wall park, 200 ft at its deepest", 390 * MINI, 0, 90 * MINI], small: ["Plain field, 200 ft fence, 60 ft bases", 200, 200, 60], mid: ["Plain field, 225 to 275 ft fence, 70 ft bases", 225, 275, 70], full: ["Plain field, 330 to 400 ft fence, 90 ft bases", 330, 400, 90] };
+const parkKey = () => PARKS[db.cfg.field] ? db.cfg.field : "mini", park = () => PARKS[parkKey()], isMini = () => parkKey() === "mini";
 const pol = (r, deg) => [Math.sin(deg * Math.PI / 180) * r, Math.cos(deg * Math.PI / 180) * r];
+/* Fence distance and wall height in one direction. */
+function wallAt(deg) {
+  if (!isMini()) { const [, c, m] = park(); return { r: c + (m - c) * Math.max(0, Math.cos(2 * deg * Math.PI / 180)), h: m * .03, seg: -1 }; }
+  const d = Math.max(-45, Math.min(45, deg)); let i = 0; while (i < MINIWALL.length - 2 && d > MINIWALL[i + 1].d) i++;
+  const A = MINIWALL[i], B = MINIWALL[i + 1], [ax, ay] = pol(A.r, A.d), [bx, by] = pol(B.r, B.d), [ux, uy] = pol(1, d), k = (ax * (by - ay) - ay * (bx - ax)) / (ux * (by - ay) - uy * (bx - ax));
+  const t = Math.hypot(ux * k - ax, uy * k - ay) / Math.hypot(bx - ax, by - ay); return { r: k, h: A.h1 + (B.h0 - A.h1) * t, seg: i };
+}
+const fence = deg => wallAt(deg).r;
+/* One hit in the park that's picked: does it clear the wall, hit it or stay in, and the path to draw. */
+const trips = new Map();
+function trip(h) {
+  const key = [h.id, aimOf(h), parkKey()].join("/"); if (trips.has(key)) return trips.get(key);
+  const f = fly(h), d = dir(h), out = { pts: f.path, cut: Infinity, call: "in", text: "In the park" };
+  if (Math.abs(d) > 45) { out.call = "foul"; out.text = "Foul ball"; }
+  else {
+    const w = wallAt(d), i = f.path.findIndex(p => Math.hypot(p[0], p[1]) >= w.r);
+    if (i > 0) {
+      const A = f.path[i - 1], B = f.path[i], ra = Math.hypot(A[0], A[1]), rb = Math.hypot(B[0], B[1]), t = (w.r - ra) / (rb - ra || 1), z = A[2] + (B[2] - A[2]) * t, on = r => pol(r, d);
+      if (z > w.h) {
+        const by = z - w.h; out.call = "over"; out.text = by < 1 ? "Just over the wall!" : `Over the wall by ${r0(by)} ft!`; out.cut = i;
+        const S = isMini() && (SEATS[w.seg] || RIGHTSEATS);
+        if (S) { const j = f.path.findIndex((p, n) => { const b = Math.hypot(p[0], p[1]) - w.r; return n >= i && b >= S[0] && (b > S[1] ? p[2] < S[3] : p[2] <= S[2] + (S[3] - S[2]) * (b - S[0]) / (S[1] - S[0])); }); if (j > 0) out.pts = f.path.slice(0, j + 1); }
+      } else {
+        out.call = "wall"; out.text = `Off the wall, ${r0(Math.max(z, 1))} ft up`; out.pts = f.path.slice(0, i); out.pts.push([...on(w.r - .4), z]); out.hit = out.pts.length - 1;
+        for (let s = .01, y = z; y > 0; s += .01) { y = z - 16.1 * s * s; out.pts.push([...on(w.r - .4 - 11 * s), Math.max(0, y)]); }
+      }
+    }
+  }
+  out.secs = out.pts.length * .01; if (trips.size > 4000) trips.clear(); trips.set(key, out); return out;
+}
+const drawn = x => x.side != null && x.up != null && real(x);
+function pen(cv) { const w = cv.clientWidth, h = cv.clientHeight, q = Math.min(3, devicePixelRatio || 1); if (cv.width !== Math.round(w * q) || cv.height !== Math.round(h * q)) { cv.width = Math.round(w * q); cv.height = Math.round(h * q); } const c = cv.getContext("2d"); c.setTransform(q, 0, 0, q, 0, 0); c.clearRect(0, 0, w, h); return [c, w, h]; }
 function chart(cv, hits, hot) {
   const [c, w, h] = pen(cv); if (!w || !h) return;
-  const F = Math.max(fence(0), fence(45)), far = Math.max(F * 1.1, Math.min(F * 1.4, 1.08 * Math.max(0, ...hits.filter(x => x.side != null && x.up != null && real(x)).map(x => fly(x).ft)))), k = Math.min((h - 26) / far, (w - 16) / (2 * pol(fence(45), 45)[0] * 1.06)), P = ([x, y]) => [w / 2 + x * k, h - 14 - y * k];
+  const mini = isMini(), F = mini ? 200 : Math.max(fence(0), fence(45)), far = Math.max(F * 1.1, Math.min(F * 1.4, 1.08 * Math.max(0, ...hits.filter(drawn).map(x => fly(x).ft)))), k = Math.min((h - 26) / far, (w - 16) / (2 * pol(fence(-45), 45)[0] * 1.06)), P = ([x, y]) => [w / 2 + x * k, h - 14 - y * k];
   const line = (pts, close) => { c.beginPath(); pts.forEach((p, i) => { const q = P(p); i ? c.lineTo(...q) : c.moveTo(...q); }); if (close) c.closePath(); };
-  const arc = []; for (let d = -45; d <= 45; d += 3) arc.push(pol(fence(d), d));
+  const arc = []; for (let d = -45; d <= 45; d += mini ? .6 : 3) arc.push(pol(fence(d), d));
   line([[0, 0], ...arc], true); c.fillStyle = "#2f7d4f"; c.fill();
   c.save(); c.clip(); for (let r = 0; r < far; r += 50) if (r / 50 % 2) { c.beginPath(); c.arc(...P([0, 0]), (r + 50) * k, 0, 7); c.arc(...P([0, 0]), r * k, 0, 7, true); c.fillStyle = "#ffffff0f"; c.fill(); }
   const b = park()[3]; c.beginPath(); c.arc(...P([0, b * .7]), b * 1.02 * k, 0, 7); c.fillStyle = "#b9814f"; c.fill();
   line([[0, b * .12], pol(b * .92, 41), [0, b * 1.3], pol(b * .92, -41)], true); c.fillStyle = "#2f7d4f"; c.fill(); c.restore();
-  c.strokeStyle = "#f6f3e7"; c.lineWidth = 2; line([pol(fence(45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
+  c.strokeStyle = "#f6f3e7"; c.lineWidth = 2; line([pol(fence(-45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
   c.strokeStyle = "#ffd23f"; c.lineWidth = 4; line(arc); c.stroke();
+  if (mini) { c.strokeStyle = "#0f4a30"; c.lineWidth = 9; line([pol(fence(-45), -45), pol(fence(-8.04), -8.04)]); c.stroke(); c.strokeStyle = "#ffd23f"; c.lineWidth = 2; c.stroke(); }
   c.fillStyle = "#fff"; for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y] = P(p); c.save(); c.translate(x, y); c.rotate(Math.PI / 4); c.fillRect(-3.5, -3.5, 7, 7); c.restore(); }
-  c.font = "600 13px Barlow,sans-serif"; c.textAlign = "center"; c.fillStyle = "#f6f3e7"; c.fillText(Math.round(fence(0)) + " ft", P([0, 0])[0], P([0, fence(0)])[1] - 7);
+  c.font = "600 13px Barlow,sans-serif"; c.textAlign = "center"; c.fillStyle = "#f6f3e7"; for (const [d, x, y] of mini ? [[-45, -8, -14], [11.2, 0, -9], [45, 27, -4]] : [[0, 0, -7]]) { const p = P(pol(fence(d), d)); c.fillText(Math.round(fence(d)) + " ft", p[0] + x, p[1] + y); }
   const lim = far * 1.15;
-  for (const x of hits.filter(x => x.side != null && x.up != null && real(x))) {
-    const f = fly(x), r = Math.min(f.ft, lim), me = hot && x.id === hot.id, d = Math.max(-80, Math.min(80, dir(x)));
+  for (const x of hits.filter(drawn)) {
+    const f = fly(x), r = Math.min(trip(x).call === "wall" ? fence(dir(x)) : f.ft, lim), me = hot && x.id === hot.id, d = Math.max(-80, Math.min(80, dir(x)));
     const [X, Y] = P(pol(r, d)); const cx = Math.max(8, Math.min(w - 8, X)), cy = Math.max(8, Math.min(h - 8, Y));
     if (me) { c.strokeStyle = "#ff5a47"; c.lineWidth = 3; c.beginPath(); c.moveTo(...P([0, 0])); c.lineTo(cx, cy); c.stroke(); }
     c.beginPath(); c.arc(cx, cy, me ? 9 : 5.5, 0, 7); c.fillStyle = me ? "#ff5a47" : "#ffd23f"; c.fill(); c.lineWidth = 1.5; c.strokeStyle = "#0a241b"; c.stroke();
@@ -154,6 +192,7 @@ function chart(cv, hits, hot) {
 }
 let anim = 0;
 function park3d(cv, hits, hot, frac) {
+  if (isMini()) return mini3d(cv, hits, hot, frac);
   const [c, w, h] = pen(cv); if (!w || !h) return;
   const far = fence(0), E = [0, -far * .34, far * .2], look = [0, far * .5, far * .03];
   const f = [look[0] - E[0], look[1] - E[1], look[2] - E[2]], n = Math.hypot(...f), fw = f.map(v => v / n), upv = [0, -fw[2], fw[1]], zoom = Math.min(h * 1.12, w * .82);
@@ -169,13 +208,81 @@ function park3d(cv, hits, hot, frac) {
   c.strokeStyle = "#f6f3e7"; c.lineWidth = 2; line([pol(fence(45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
   line([...arc, ...wall.slice().reverse()], true); c.fillStyle = "#0f3a5c"; c.fill(); c.strokeStyle = "#ffd23f"; c.lineWidth = 3; line(wall); c.stroke();
   c.fillStyle = "#fff"; for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y, s] = P(p); c.beginPath(); c.ellipse(x, y, Math.max(3, 1.6 * s), Math.max(1.5, .7 * s), 0, 0, 7); c.fill(); }
-  for (const x of hits.filter(x => x.side != null && x.up != null && real(x) && !(hot && hot.id === x.id))) { const q = P(fly(x).path.at(-1)); if (q[0] > 0 && q[0] < w && q[1] < h) { c.beginPath(); c.ellipse(q[0], q[1], 5, 3, 0, 0, 7); c.fillStyle = "#ffd23fcc"; c.fill(); } }
-  if (hot && hot.side != null && hot.up != null && real(hot)) {
-    const all = fly(hot).path, pts = all.slice(0, Math.max(2, Math.ceil(all.length * frac)));
+  for (const x of hits.filter(x => drawn(x) && !(hot && hot.id === x.id))) { const q = P(trip(x).pts.at(-1)); if (q[0] > 0 && q[0] < w && q[1] < h) { c.beginPath(); c.ellipse(q[0], q[1], 5, 3, 0, 0, 7); c.fillStyle = "#ffd23fcc"; c.fill(); } }
+  if (hot && drawn(hot)) {
+    const all = trip(hot).pts, pts = all.slice(0, Math.max(2, Math.ceil(all.length * frac)));
     c.strokeStyle = "#0008"; c.lineWidth = 3; line(pts.map(p => [p[0], p[1], 0])); c.stroke();
     c.strokeStyle = "#ff5a47"; c.lineWidth = 5; c.lineJoin = c.lineCap = "round"; line(pts); c.stroke();
     const q = P(pts.at(-1)); c.beginPath(); c.arc(q[0], q[1], 7, 0, 7); c.fillStyle = "#fff"; c.fill();
   }
+}
+/* The mini park in 3D. The park itself is drawn once and kept as two pictures, so a flying ball only costs two copies and a line.
+   Ball past the wall goes between them, so it drops out of sight behind the wall like it should. No signs, names or logos. */
+let set = null;
+function mini3d(cv, hits, hot, frac) {
+  const [c, w, h] = pen(cv); if (!w || !h) return;
+  const E = [0, -66, 34], look = [0, 100, 9], f = look.map((v, i) => v - E[i]), n = Math.hypot(...f), fw = f.map(v => v / n), up = [0, -fw[2], fw[1]], zoom = Math.min(h * 1.2, w * .84);
+  const P = ([x, y, z = 0]) => { const a = y - E[1], b = z - E[2], s = zoom / Math.max(2, a * fw[1] + b * fw[2]); return [w / 2 + (x - E[0]) * s, h * .5 - (a * up[1] + b * up[2]) * s, s]; };
+  const trace = (g, pts, close) => { g.beginPath(); pts.forEach((p, i) => { const q = P(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); if (close) g.closePath(); };
+  const paint = (g, pts, color) => { trace(g, pts, true); g.fillStyle = color; g.fill(); };
+  const stroke = (g, pts, color, wide) => { trace(g, pts); g.strokeStyle = color; g.lineWidth = wide; g.stroke(); };
+
+  function back(g) {
+    let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const hz = P([0, 4000, 0])[1], sky = g.createLinearGradient(0, 0, 0, hz); sky.addColorStop(0, "#0a1a33"); sky.addColorStop(.65, "#2b4f74"); sky.addColorStop(1, "#c98a5e"); g.fillStyle = sky; g.fillRect(0, 0, w, hz + 1);
+    g.fillStyle = "#121b2b"; g.fillRect(0, hz, w, h - hz); const gy = P([0, 96, 0])[1]; g.fillStyle = "#1c5236"; g.fillRect(0, gy, w, h - gy);
+    for (let x = -420; x < 420;) { const wide = 24 + rnd() * 34, tall = 26 + rnd() * 30, a = P([x, 380, 0]), b = P([x + wide, 380, tall]); g.fillStyle = "#1a2436"; g.fillRect(a[0], b[1], b[0] - a[0], a[1] - b[1]); g.fillStyle = "#ffd98a66"; for (let i = 0; i < 9; i++) g.fillRect(a[0] + rnd() * (b[0] - a[0] - 2), b[1] + 3 + rnd() * (a[1] - b[1]) * .6, 1.6, 1.6); x += wide + 3; }
+    for (const [x, y] of [[-150, 215], [-58, 262], [70, 268], [158, 205]]) { const a = P([x, y, 0]), b = P([x, y, 74]), s = b[2]; g.strokeStyle = "#27394a"; g.lineWidth = Math.max(1.5, 1.2 * s); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      const glow = g.createRadialGradient(b[0], b[1], 0, b[0], b[1], 22 * s); glow.addColorStop(0, "#fff6d8aa"); glow.addColorStop(1, "#fff6d800"); g.fillStyle = glow; g.fillRect(b[0] - 22 * s, b[1] - 22 * s, 44 * s, 44 * s); g.fillStyle = "#fffbe8"; for (let r = 0; r < 3; r++) for (let k = -3; k <= 3; k++) { g.beginPath(); g.arc(b[0] + k * 1.9 * s, b[1] + (r - 1) * 1.9 * s, .72 * s, 0, 7); g.fill(); } }
+    /* seats behind the outfield wall */
+    const out = (a, b, d0, d1, z0, z1, seat, rows) => {
+      const at = (deg, r, d, z) => [...pol(r + d, deg), z], steps = Math.max(1, Math.round((b.d - a.d) / 4));
+      paint(g, [at(a.d, a.r, d0, 0), at(b.d, b.r, d0, 0), at(b.d, b.r, d0, z0), at(a.d, a.r, d0, z0)], "#143d29");
+      paint(g, [at(a.d, a.r, d0, z0), at(b.d, b.r, d0, z0), at(b.d, b.r, d1, z1), at(a.d, a.r, d1, z1)], seat);
+      const m = (t, u) => { const A = at(a.d, a.r, d0 + (d1 - d0) * u, z0 + (z1 - z0) * u), B = at(b.d, b.r, d0 + (d1 - d0) * u, z0 + (z1 - z0) * u); return A.map((v, i) => v + (B[i] - v) * t); };
+      for (let r = 1; r < rows; r++) stroke(g, [m(0, r / rows), m(1, r / rows)], "#00000030", 1);
+      const crowd = ["#e8dcc8", "#c8453a", "#f3f3f3", "#35557f", "#d9a679", "#8c2f2a"], many = Math.round((b.d - a.d) * rows * 1.5);
+      for (let k = 0; k < many; k++) { const q = P(m(rnd(), (Math.floor(rnd() * rows) + .45) / rows)); g.fillStyle = crowd[k % 6]; g.globalAlpha = .75; g.fillRect(q[0], q[1], Math.max(1, .75 * q[2]), Math.max(1, .9 * q[2])); } g.globalAlpha = 1;
+      for (let k = 0; k <= steps; k++) stroke(g, [m(k / steps, 0), m(k / steps, 1)], "#cfd6cf66", 1.2);
+    };
+    MINIWALL.slice(0, -1).forEach((a, i) => { const s = SEATS[i] || RIGHTSEATS; out(a, MINIWALL[i + 1], ...s, i === 0 ? "#1c5a3c" : i < 4 ? "#1f5f40" : "#7a2c2a", i === 0 ? 3 : 14); });
+    /* low fence down both lines */
+    for (const side of [-1, 1]) { const R = (side < 0 ? MINIWALL[0] : MINIWALL.at(-1)).r, on = (t, d, z) => { const [x, y] = pol(R * t, 45 * side), k = Math.SQRT1_2; return [x + side * k * d, y - k * d, z]; }; paint(g, [on(1, 9, 0), on(-.12, 17, 0), on(-.12, 17, 2), on(1, 9, 2)], "#143d29"); stroke(g, [on(1, 9, 2), on(-.12, 17, 2)], "#ffd23f", 1.5); }
+  }
+  function front(g) {
+    const arc = [], inner = []; for (let d = -45; d <= 45; d += .6) { const r = fence(d); arc.push(pol(r, d)); inner.push(pol(r - 7, d)); }
+    paint(g, [[0, -9], pol(fence(-45), -45).map((v, i) => v + (i ? -5 : -5)), pol(fence(-45), -45), ...arc, pol(fence(45), 45).map((v, i) => v + (i ? -5 : 5))], "#a8744a");
+    paint(g, [[0, 0], ...inner], "#2f8049");
+    g.save(); trace(g, [[0, 0], ...inner], true); g.clip(); for (let d = -45; d < 45; d += 15) paint(g, [[0, 0], pol(230, d), pol(230, d + 7.5)], "#ffffff0d"); for (let r = 60; r < 220; r += 30) { const o = [], q = []; for (let d = -45; d <= 45; d += 3) { o.push(pol(r, d)); q.unshift(pol(r + 15, d)); } paint(g, [...o, ...q], "#0000000f"); } g.restore();
+    const b = park()[3], ring = (cy, r) => { const o = []; for (let a = 0; a < 6.3; a += .15) o.push([Math.cos(a) * r, cy + Math.sin(a) * r]); return o; };
+    g.save(); trace(g, [[0, -9], pol(b * 2.6, -48), pol(b * 2.6, 48)], true); g.clip(); paint(g, ring(b * .67, b * 1.055), "#b27a4c"); g.restore();
+    paint(g, [[0, b * .16], pol(b * .92, 41), [0, b * 1.3], pol(b * .92, -41)], "#2f8049"); paint(g, ring(0, b * .14), "#b27a4c"); paint(g, ring(b * .67, b * .1), "#b27a4c");
+    stroke(g, [pol(fence(-45), -45), [0, 0], pol(fence(45), 45)], "#f6f3e7", 2);
+    for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y, s] = P(p); g.fillStyle = "#fff"; g.beginPath(); g.ellipse(x, y, Math.max(2.5, 1.2 * s), Math.max(1.3, .5 * s), 0, 0, 7); g.fill(); }
+    /* walls */
+    const tint = ["#2d6e4c", "#1d5239", "#174630", "#235e41"], face = (a, b, lo, hi, u0, u1) => { const [ax, ay] = pol(a.r, a.d), [bx, by] = pol(b.r, b.d), at = (u, v) => [ax + (bx - ax) * u, ay + (by - ay) * u, (a.h1 + (b.h0 - a.h1) * u) * v]; return [at(u0, lo), at(u1, lo), at(u1, hi), at(u0, hi)]; };
+    MINIWALL.slice(0, -1).forEach((a, i) => { const e = MINIWALL[i + 1]; paint(g, face(a, e, 0, 1, 0, 1), tint[Math.min(i, 3)]); const [x, y] = pol(a.r, a.d), [u, v] = pol(e.r, e.d); if (i !== 0) stroke(g, [[x, y, a.h1], [u, v, e.h0]], "#ffd23f", 2); });
+    const [a, e] = MINIWALL, px = Math.max(1, w / 700);
+    for (let k = 1; k < 24; k++) { const q = face(a, e, 0, 1, k / 24, k / 24); stroke(g, [q[0], q[3]], "#0c2f1f66", px); } for (const v of [.33, .66]) { const q = face(a, e, v, v, 0, 1); stroke(g, [q[0], q[1]], "#0c2f1f66", px); }
+    paint(g, face(a, e, .04, .4, .2, .74), "#133c29"); for (let r = 0; r < 2; r++) for (let k = 0; k < 13; k++) paint(g, face(a, e, .09 + r * .15, .19 + r * .15, .225 + k * .039, .25 + k * .039), k % 4 === 3 ? "#e9e4cf" : "#0a2418");
+    for (const [k, col] of [[.12, "#ff5a47"], [.135, "#ff5a47"], [.15, "#8fe3a4"]]) { const q = P(face(a, e, .25, .25, k, k)[0]); g.fillStyle = col; g.beginPath(); g.arc(q[0], q[1], Math.max(1.3, .5 * q[2]), 0, 7); g.fill(); }
+    { const q = face(a, e, .4, 1.06, .56, .56), z = face(a, e, .4, 1.06, .572, .572); stroke(g, [q[0], q[3]], "#d9ded5aa", px); stroke(g, [z[0], z[3]], "#d9ded5aa", px); }
+    { const q = face(a, e, 1, 1, 0, 1); stroke(g, [q[0], q[1]], "#c8453a", 2.5 * px); }
+    for (const s of [MINIWALL[0], MINIWALL.at(-1)]) { const [x, y] = pol(s.r, s.d); stroke(g, [[x, y, 0], [x, y, s.d < 0 ? 34 : 22]], "#ffd23f", Math.max(2, 3 * px)); }
+  }
+  const has = typeof OffscreenCanvas === "function", key = [w, h, cv.width].join();
+  if (has && (!set || set.key !== key)) { const make = fn => { const o = new OffscreenCanvas(cv.width, cv.height), g = o.getContext("2d"); g.setTransform(cv.width / w, 0, 0, cv.height / h, 0, 0); g.lineJoin = "round"; fn(g); return o; }; set = { key, back: make(back), front: make(front) }; }
+  const layer = k => has ? c.drawImage(set[k], 0, 0, w, h) : (k === "back" ? back : front)(c);
+  const dot = (p, big) => { const q = P(p); if (q[0] < 0 || q[0] > w || q[1] > h) return; c.beginPath(); c.ellipse(q[0], q[1], big ? 10 : 5, big ? 6 : 3, 0, 0, 7); if (big) { c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.stroke(); } else { c.fillStyle = "#ffd23fdd"; c.fill(); } };
+  const red = pts => { if (pts.length < 2) return; trace(c, pts); c.lineJoin = c.lineCap = "round"; c.strokeStyle = "#5a0d0688"; c.lineWidth = 9; c.stroke(); c.strokeStyle = "#ff3b26"; c.lineWidth = 5; c.stroke(); };
+  const others = hits.filter(x => drawn(x) && !(hot && hot.id === x.id)).map(trip), T = hot && drawn(hot) ? trip(hot) : null, n1 = T ? Math.max(2, Math.ceil(T.pts.length * frac)) : 0, pts = T ? T.pts.slice(0, n1) : [], cut = T ? Math.min(T.cut, pts.length) : 0, past = T && pts.length > T.cut, done = frac >= 1;
+  const ball = () => { const q = P(pts.at(-1)); c.beginPath(); c.arc(q[0], q[1], Math.max(4.5, 1.5 * q[2]), 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = "#b8332a"; c.lineWidth = 1.2; c.stroke(); };
+  layer("back");
+  for (const t of others) if (t.cut < Infinity) dot(t.pts.at(-1));
+  if (past) { red(pts.slice(T.cut - 1)); if (done) dot(pts.at(-1), true); ball(); }
+  layer("front");
+  for (const t of others) if (t.cut === Infinity) dot(t.pts[t.hit || t.pts.length - 1]);
+  if (T) { stroke(c, pts.slice(0, cut).map(p => [p[0], p[1], 0]), "#0007", 3); red(pts.slice(0, cut)); if (!past) { if (done) dot(pts.at(-1), true); ball(); } if (T.hit && pts.length > T.hit) { const q = P(T.pts[T.hit]); c.strokeStyle = "#ffd23f"; c.lineWidth = 3; c.beginPath(); c.arc(q[0], q[1], 8, 0, 7); c.stroke(); } }
 }
 function trend(p) {
   const t = turns(p), ball = t.at(-1)?.ball, pts = t.filter(s => s.ball === ball).slice(-8).map(s => ({ s, ...sum(of(p, s.id)) }));
@@ -196,6 +303,7 @@ const status = () => live.on ? [live.phase === 5 || live.fault ? "bad" : live.ph
 const FAULT = { level: ["R10 isn't level", "Set it back to its usual tilt, then tap Reset level while it sits still."], hot: ["R10 is too hot", "Turn it off and let it cool."], radar: ["Radar is getting noise", "Move fans, metal and phones away from in front of it."], unknown: ["R10 reported a problem", "Turn it off and on."] };
 const names = () => db.players.map(p => `<button data-up="${p.id}" class="${db.up === p.id ? "up" : ""}" aria-pressed="${db.up === p.id}">${esc(p.name)}</button>`).join("");
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
+const callLine = h => `<p class="call ${trip(h).call}">${trip(h).text}</p>`;
 const manual = `<button data-act="manual">Type a hit in</button>`;
 function S_hit() {
   const [dot, txt] = status(), p = player(db.up), last = p && of(p.id).at(-1), s = db.sessions.at(-1), tonight = p && s ? of(p.id, s.id) : [], t = sum(tonight), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, freshLast = last && s && last.s === s.id ? last : null;
@@ -206,10 +314,11 @@ function S_hit() {
   ${p ? `<section class="last"><div class="who">${esc(p.name)}${freshLast?.pb ? ` <span style="color:var(--sun)">New best!</span>` : ""}</div>
   <div class="big">${freshLast ? r1(freshLast.mph) : "--"}<small>mph</small></div>
   ${freshLast ? `<div class="trio"><div><b>${freshLast.up == null ? "--" : r0(freshLast.up) + "°"}</b><span>${kind(freshLast.up) || "launch angle"}</span></div><div><b>${freshLast.up != null && real(freshLast) ? r0(fly(freshLast).ft) + " ft" : "--"}</b><span>est. carry</span></div><div><b style="font-size:22px;line-height:30px">${where(freshLast)}</b><span>direction</span></div></div>
+  ${drawn(freshLast) ? callLine(freshLast) : ""}
   <div class="row"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button></div>` : `<p class="dim">Waiting for the first hit.</p>`}</section>
   ${t ? `<div class="trio"><div><b>${r1(t.top)}</b><span>top tonight</span></div><div><b>${r1(t.half)}</b><span>best half average</span></div><div><b>${t.n}</b><span>hits</span></div></div>
   ${before && t.n >= 5 && before.n >= 5 ? `<p>Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:300px"></canvas>` : ""}` : ""}
-  <div class="row" style="margin-top:12px">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}</div>`;
+  <div class="row" style="margin-top:12px">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}<button data-act="sample">Watch a sample hit</button></div>`;
 }
 function S_progress() {
   look = player(look) ? look : db.up || db.players[0]?.id; const p = player(look); if (!p) return `<h1>Progress</h1><p class="dim">Add a player on the Team screen.</p>`;
@@ -246,19 +355,22 @@ function S_setup() {
   <p><b>Aim:</b> hit one straight up the middle, then tap below. ${aim ? `Corrected by ${r1(aim)}°.` : ""}</p><button data-act="aim" ${s && db.hits.at(-1)?.s === s.id ? "" : "disabled"}>That last hit was up the middle</button>` : ""}
   <h2>Tonight</h2><label><span>Ball</span><select data-cfg="ball">${["Baseball", "Softball", "Plastic ball"].map(b => `<option ${db.cfg.ball === b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
   <label><span>R10 to the hitter</span><select data-cfg="ft">${[6, 7, 8].map(n => `<option value="${n}" ${db.cfg.ft === n ? "selected" : ""}>${n} feet</option>`).join("")}</select></label>
-  <label><span>Field on the TV</span><select data-cfg="park">${Object.entries(PARKS).map(([k, v]) => `<option value="${k}" ${db.cfg.park === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
+  <label><span>Field</span><select data-cfg="field">${Object.entries(PARKS).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
   <button data-act="newsession">Start a new session</button>
   <h2>If it won't connect</h2><p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>
   <h2>Practice mode</h2><p class="dim">Made-up players and a pretend R10, kept apart from your real hits.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn practice off" : "Turn practice on"}</button>
   ${window.cageGate ? `<h2>Sign-in</h2><p class="dim">Signing out locks Cage Night. It signs this phone out of your other private apps too. Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>` : ""}`;
 }
+/* A real reading from another app, to show what a hit looks like. It is never saved, so it can't count for anyone. */
+const SAMPLE = { id: "sample", s: null, mph: 64.2, up: 40, side: 12.1 };
+let demo = null;
 function S_tv() {
-  const p = player(db.up), s = db.sessions.at(-1), hs = p && s ? of(p.id, s.id) : [], last = hs.at(-1), t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
-  return `<div class="me"><h2>${p ? esc(p.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
-  <div class="duo"><div><b>${last && last.up != null ? r0(last.up) + "°" : "--"}</b><span>${last ? kind(last.up) || "angle" : "angle"}</span></div><div><b>${last && last.up != null && real(last) ? r0(fly(last).ft) : "--"}</b><span>ft carry, est.</span></div><div><b>${t ? r1(t.top) : "--"}</b><span>top tonight</span></div><div><b>${ever ? r1(ever.top) : "--"}</b><span>best ever</span></div></div></div>
-  <div class="mid"><canvas id="tvfield"></canvas><div class="cap">${practice ? "Sample data. " : ""}${last && !real(last) ? "No flight for plastic balls." : "Flight is worked out from speed and angle."}</div></div>
+  const p = player(db.up), s = db.sessions.at(-1), hs = p && s ? of(p.id, s.id) : [], last = demo || hs.at(-1), t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
+  return `<div class="me"><h2>${demo ? "Sample hit" : p ? esc(p.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
+  <div class="duo"><div><b>${last && last.up != null ? r0(last.up) + "°" : "--"}</b><span>${last ? kind(last.up) || "angle" : "angle"}</span></div><div><b>${last && last.up != null && real(last) ? r0(fly(last).ft) : "--"}</b><span>${demo ? "ft, our math" : "ft carry, est."}</span></div>${demo ? `<div><b>213</b><span>ft, other app</span></div><div><b>12°</b><span>right of center</span></div>` : `<div><b>${t ? r1(t.top) : "--"}</b><span>top tonight</span></div><div><b>${ever ? r1(ever.top) : "--"}</b><span>best ever</span></div>`}</div></div>
+  <div class="mid"><canvas id="tvfield"></canvas><div class="call" id="call" role="status"></div><div class="cap">${demo ? "A sample. It doesn't count for anyone." : last && !real(last) ? "No flight for plastic balls." : (practice ? "Sample data. " : "") + "Flight is worked out from speed and angle."}</div></div>
   <div class="lb"><h2>Top exit velo</h2><p>${db.cfg.board === "night" ? "tonight, mph" : "all nights, mph"}</p>${b.slice(0, 7).map((x, i) => `<div class="${p && x.p.id === p.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${r1(x.top)}</b></div>`).join("")}</div>
-  <div class="strip"><button class="t" data-act="tvoff">Exit</button><button class="t" data-act="view">${view3d ? "From above" : "3D"}</button><span class="dot ${status()[0]}" title="${status()[1]}"></span>${names()}${practice ? `<button class="t" data-act="fakehit">Pretend swing</button>` : ""}</div>`;
+  <div class="strip"><button class="t" data-act="tvoff">Exit</button><button class="t" data-act="view">${view3d ? "From above" : "3D"}</button>${last && drawn(last) ? `<button class="t" data-act="replay">Replay</button>` : ""}${demo ? "" : `<button class="t" data-act="sample">Sample hit</button>`}<span class="dot ${status()[0]}" title="${status()[1]}"></span>${names()}${practice ? `<button class="t" data-act="fakehit">Pretend swing</button>` : ""}</div>`;
 }
 let raf = 0;
 function draw() {
@@ -271,12 +383,13 @@ function draw() {
 function charts() { for (const cv of document.querySelectorAll("canvas[data-chart]")) { const s = pair(cv.dataset.chart).now; if (s) chart(cv, of(cv.dataset.chart, s.id), tab === "hit" ? of(cv.dataset.chart, s.id).at(-1) : null); } }
 function field() {
   cancelAnimationFrame(raf); const cv = $("#tvfield"), s = db.sessions.at(-1); if (!cv) return;
-  const hs = db.up && s ? of(db.up, s.id) : [], last = hs.at(-1), flying = hot && last && hot.id === last.id;
-  if (!view3d) return chart(cv, hs, last);
-  const secs = last && last.up != null ? fly(last).secs : 1, still = matchMedia("(prefers-reduced-motion:reduce)").matches;
-  const go = () => { const f = flying && !still ? Math.min(1, (performance.now() - anim) / (secs * 1000)) : 1; park3d(cv, hs, last, f); if (f < 1) raf = requestAnimationFrame(go); }; go();
+  const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], last = hs.at(-1), flying = hot && last && hot.id === last.id;
+  const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = trip(last).text; el.className = "call " + trip(last).call; } };
+  if (!view3d) { tell(); return chart(cv, hs, last); }
+  const secs = last && drawn(last) ? trip(last).secs : 1, still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const go = () => { const f = flying && !still ? Math.min(1, (performance.now() - anim) / (secs * 1000)) : 1; park3d(cv, hs, last, f); if (f < 1) raf = requestAnimationFrame(go); else tell(); }; go();
 }
-function shown(h) { hot = h; anim = performance.now(); }
+function shown(h) { if (h !== demo) demo = null; hot = h; anim = performance.now(); }
 addEventListener("resize", () => tvOn ? field() : charts());
 
 /* ---------- small forms ---------- */
@@ -316,9 +429,11 @@ const act = {
   aim() { const s = db.sessions.at(-1), h = db.hits.at(-1); if (!s || !h || h.s !== s.id || h.side == null) return; if (Math.abs(h.side) > 15) return say(`That hit read ${r0(Math.abs(h.side))} degrees off, too much to correct here. Turn the R10 toward the pitcher and hit another.`); s.aim = +(-h.side).toFixed(1); log("Aim set by " + s.aim); save(); draw(); },
   undo() { const h = of(db.up).at(-1); if (h) { db.hits = db.hits.filter(x => x !== h); save(); draw(); } },
   move() { const h = of(db.up).at(-1); if (h) sheet(`<h2 style="margin-top:0">Whose hit was it?</h2><div class="names">${db.players.filter(p => p.id !== h.p).map(p => `<button type="button" data-mv="${h.id}|${p.id}">${esc(p.name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`, shut); },
-  async tv() { tvOn = true; $("#tv").hidden = false; awake(); try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); await screen.orientation.lock("landscape"); } catch (e) {} draw(); },
-  tvoff() { tvOn = false; $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
+  async tv() { tvOn = true; $("#tv").hidden = false; awake(); try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); await screen.orientation.lock("landscape"); } catch (e) {} if (demo) anim = performance.now(); draw(); },
+  tvoff() { tvOn = false; demo = null; $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
   view() { view3d = !view3d; draw(); },
+  sample() { demo = SAMPLE; view3d = true; shown(SAMPLE); tvOn ? draw() : act.tv(); },
+  replay() { const s = db.sessions.at(-1), h = demo || (db.up && s ? of(db.up, s.id).at(-1) : null); if (h) { view3d = true; shown(h); draw(); } },
   async fakehit() { if (!live.on) { await connect(); } if (!db.up) return; const g = () => (Math.random() + Math.random() + Math.random()) / 3 - .5, p = player(db.up); fake.hit(Math.max(35, (p.base || 60) + g() * 26), 14 + g() * 70, g() * 85); },
   newsession() { const s = db.sessions.at(-1); if (s) s.closed = true; save(); say("The next hit starts a new session."); draw(); },
   practice() { if (r10) r10.disconnect(); practice = !practice; store.set(KEY.mode, practice ? "practice" : "real"); fake = null; r10 = null; Object.assign(live, { on: false, state: "off", step: null, phase: null, tilt: null, err: null, fault: null, read: 0, gotHit: false, miss: null }); db = load(); memo.clear(); draw(); },
@@ -329,7 +444,7 @@ const act = {
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; sure = null; draw(); scrollTo(0, 0); }
-  else if (d.up) { db.up = d.up; live.miss = null; save(); draw(); }
+  else if (d.up) { demo = null; db.up = d.up; live.miss = null; save(); draw(); }
   else if (d.act) act[d.act] && act[d.act]();
   else if (d.board) { db.cfg.board = d.board; save(); draw(); }
   else if (d.edit) editPlayer(d.edit);
@@ -359,8 +474,9 @@ act.signout = () => window.cageGate && window.cageGate.out();
 
 /* ---------- start ---------- */
 draw();
+if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.assign(globalThis.__test, { get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank });
+if (typeof globalThis.__test === "object") Object.assign(globalThis.__test, { trip, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank });
 }
