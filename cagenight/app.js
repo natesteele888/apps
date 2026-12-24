@@ -406,17 +406,18 @@ const DETAIL = [[1.5, 1], [1, .7], [.75, .4]], SLOW = "cagenight.slow3d";
 const P3 = { state: "none", park: null, cv: null, level: 0, key: "", n: 0, sum: 0, last: 0, size: "" };
 const PARK = "off", park3 = () => db.cfg.real || PARK;   /* which park shows until someone picks in Setup */
 const want3d = () => view3d && isMini() && park3() !== "off" && !store.get(SLOW, false);
-function load3d() {
+/* The file is fetched quietly after the app opens. The park itself is built when the TV view opens, before any ball flies. */
+function load3d(ahead) {
   if (P3.state !== "none" || !want3d()) return;
-  if (typeof Park3D !== "undefined") return make3d();
-  P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = make3d; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
+  if (typeof Park3D !== "undefined") return ahead ? 0 : make3d();
+  P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = () => { P3.state = "none"; if (tvOn) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
 }
 function make3d() {
-  if (hot && anim && performance.now() - anim < 9000 && tvOn) { P3.state = "loading"; setTimeout(make3d, 1500); return; }   /* never in the middle of a hit */
+  if (!demo && hot && anim && performance.now() - anim < 9000 && tvOn) { P3.state = "loading"; setTimeout(make3d, 1500); return; }   /* never in the middle of a hit */
   try {
     const cv = document.createElement("canvas"); cv.id = "tv3d"; cv.addEventListener("webglcontextlost", e => { e.preventDefault(); drop3d("the phone took its graphics back"); });
     P3.park = Park3D.stadium(cv, { wall: MINIWALL, seats: MINIWALL.slice(0, -1).map((_, i) => SEATS[i] || RIGHTSEATS), base: park()[3], tall: 0 });
-    Object.assign(P3, { cv, state: "ready", level: 0, key: "", size: "", n: 0, sum: 0 }); log("3D park ready"); if (tvOn) field();
+    Object.assign(P3, { cv, state: "ready", level: 0, key: "", size: "", n: 0, sum: 0 }); log("3D park ready"); if (demo) shown(demo); if (tvOn) field();
   } catch (e) { drop3d(e.message); }
 }
 function drop3d(why, slow) { log("3D park off: " + why); try { P3.park && P3.park.stop(); } catch (e) {} P3.cv && P3.cv.remove(); Object.assign(P3, { state: slow ? "none" : "broken", park: null, cv: null }); if (slow) store.set(SLOW, true); if (tvOn) field(); }
@@ -478,6 +479,8 @@ function cheer(t) {
   if ((big || t.call === "wall") && SND.buf.roar.duration) { const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = SND.buf.roar; if (!big) src.playbackRate.value = .93; v.gain.value = big ? 1 : .32; src.connect(v).connect(SND.out); src.start(n + at); if (!big) v.gain.setTargetAtTime(0, n + at + 1, .5); SND.roar = { src, g: v }; }
 }
 document.addEventListener("visibilitychange", () => { if (!SND.ac) return; document.visibilityState === "visible" ? tvOn && soundOn() && SND.ac.resume().catch(() => {}) : SND.ac.suspend().catch(() => {}); });
+
+setTimeout(() => load3d(true), 2500);
 
 let raf = 0;
 function draw() {
@@ -559,7 +562,7 @@ const act = {
   move() { const h = of(db.up).at(-1); if (h) sheet(`<h2 style="margin-top:0">Whose hit was it?</h2><div class="names">${db.players.filter(p => p.id !== h.p).map(p => `<button type="button" data-mv="${h.id}|${p.id}">${esc(p.name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`, shut); },
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
   tv() {
-    tvOn = true; $("#tv").hidden = false; awake(); draw(); peek(); openSound(); setTimeout(load3d, 60);
+    tvOn = true; $("#tv").hidden = false; awake(); if (typeof Park3D !== "undefined") load3d(); draw(); peek(); openSound(); setTimeout(load3d, 60);
     if (!framed) try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation.lock("landscape")).catch(() => {}); } catch (e) {}
   },
   tvhelp() {
