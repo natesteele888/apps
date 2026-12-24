@@ -34,13 +34,15 @@ function flight(mph, up, side) {
   return { ft: x * ft, top: top * ft, secs: t, path: path.map(([d, h]) => [Math.sin(s2) * d * ft, Math.cos(s2) * d * ft, h * ft]) };
 }
 const memo = new Map();
-const fly = h => { const k = h.id + "/" + aimOf(h); if (!memo.has(k)) memo.set(k, flight(h.mph, h.up ?? 15, dir(h) ?? 0)); return memo.get(k); };
+const fly = h => { const k = h.id + "/" + dir(h); if (!memo.has(k)) memo.set(k, flight(h.mph, h.up ?? 15, dir(h) ?? 0)); return memo.get(k); };
 
 /* ---------- reading the numbers fairly ---------- */
 const BANDS = [["Grounders", -91, 10], ["Line drives", 10, 25], ["Fly balls", 25, 50], ["Pop-ups", 50, 91]];
 const kind = up => up == null ? "" : BANDS.find(b => up >= b[1] && up < b[2])[0].replace(/s$/, "");
 const sess = id => db.sessions.find(s => s.id === id), aimOf = h => (sess(h.s) || {}).aim || 0;
-const dir = h => h.side == null ? null : h.side + aimOf(h);
+/* The published notes say the R10 counts right as plus. If a real one turns out the other way, Setup has a swap for the R10's own hits. */
+const sideOf = h => h.side == null ? null : h.src === "r10" && db.cfg.flip ? -h.side : h.side;
+const dir = h => h.side == null ? null : sideOf(h) + aimOf(h);
 const where = h => { const d = dir(h); if (d == null) return "no direction"; if (Math.abs(d) > 45) return d < 0 ? "foul, left" : "foul, right"; return d < -27 ? "left" : d < -9 ? "left center" : d <= 9 ? "middle" : d <= 27 ? "right center" : "right"; };
 const real = h => (sess(h.s) || {}).ball !== "Plastic ball";
 const of = (p, s) => db.hits.filter(h => h.p === p && (!s || h.s === s));
@@ -148,7 +150,7 @@ const fence = deg => wallAt(deg).r;
 /* One hit in the park that's picked: does it clear the wall, hit it or stay in, and the path to draw. */
 const trips = new Map();
 function trip(h) {
-  const key = [h.id, aimOf(h), parkKey()].join("/"); if (trips.has(key)) return trips.get(key);
+  const key = [h.id, dir(h), parkKey()].join("/"); if (trips.has(key)) return trips.get(key);
   const f = fly(h), d = dir(h), out = { pts: f.path, cut: Infinity, call: "in", text: "In the park" };
   if (Math.abs(d) > 45) { out.call = "foul"; out.text = "Foul ball"; }
   else {
@@ -364,6 +366,7 @@ function S_setup() {
   ${live.on ? `<h2>Same setup as last time?</h2><p>${nowT ? `Tilted back ${r1(nowT.pitch)}°, leaning sideways ${r1(nowT.roll)}°.` : "Reading the tilt."} ${off == null ? "" : off <= 2 ? `<b class="up2">Matches last time.</b>` : `<b class="dn">Last time it was ${r1(prev.tilt.pitch)}° and ${r1(prev.tilt.roll)}°.</b> Move it until they match.`}</p>
   <div class="row"><button data-act="level">Read tilt again</button><button data-act="cal">Reset level</button></div>
   <p><b>Aim:</b> hit one straight up the middle, then tap below. ${aim ? `Corrected by ${r1(aim)}°.` : ""}</p><button data-act="aim" ${s && db.hits.at(-1)?.s === s.id ? "" : "disabled"}>That last hit was up the middle</button>` : ""}
+  <h2>Left and right</h2><p>${db.cfg.flip ? "Swapped. " : ""}Hit one you know went left. If it shows up on the right, tap below.</p><button data-act="flip">${db.cfg.flip ? "Put left and right back" : "Swap left and right"}</button>
   <h2>Tonight</h2><label><span>Ball</span><select data-cfg="ball">${["Baseball", "Softball", "Plastic ball"].map(b => `<option ${db.cfg.ball === b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
   <label><span>R10 to the hitter</span><select data-cfg="ft">${[6, 7, 8].map(n => `<option value="${n}" ${db.cfg.ft === n ? "selected" : ""}>${n} feet</option>`).join("")}</select></label>
   <label><span>Field</span><select data-cfg="field">${Object.entries(PARKS).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
@@ -375,7 +378,7 @@ function S_setup() {
   ${window.cageGate ? `<h2>Sign-in</h2><p class="dim">Signing out locks Cage Night. It signs this phone out of your other private apps too. Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>` : ""}`;
 }
 /* A real reading from another app, to show what a hit looks like. It is never saved, so it can't count for anyone. */
-const SAMPLE = { id: "sample", s: null, mph: 64.2, up: 40, side: 12.1 };
+const SAMPLE = { id: "sample", s: null, mph: 64.2, up: 40, side: -12.1 };
 let demo = null;
 function S_tv() {
   const p = player(db.up), s = db.sessions.at(-1), hs = p && s ? of(p.id, s.id) : [], last = demo || hs.at(-1), t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
@@ -547,7 +550,11 @@ const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0");
 const act = {
   connect: () => connect(false), all: () => connect(true), off: () => r10 && r10.disconnect(), add: () => editPlayer(null), manual: typeHit, shut,
   level: () => r10?.ask("level"), cal: () => r10?.ask("calibrate"),
-  aim() { const s = db.sessions.at(-1), h = db.hits.at(-1); if (!s || !h || h.s !== s.id || h.side == null) return; if (Math.abs(h.side) > 15) return say(`That hit read ${r0(Math.abs(h.side))} degrees off, too much to correct here. Turn the R10 toward the pitcher and hit another.`); s.aim = +(-h.side).toFixed(1); log("Aim set by " + s.aim); save(); draw(); },
+  aim() { const s = db.sessions.at(-1), h = db.hits.at(-1); if (!s || !h || h.s !== s.id || h.side == null) return; const side = sideOf(h); if (Math.abs(side) > 15) return say(`That hit read ${r0(Math.abs(side))} degrees off, too much to correct here. Turn the R10 toward the pitcher and hit another.`); s.aim = +(-side).toFixed(1); log("Aim set by " + s.aim); save(); draw(); },
+  flip() {   /* turns over every hit the R10 read, and the aim that came from them, so old and new hits agree */
+    for (const s of db.sessions) if (s.aim) { for (const h of db.hits) if (h.s === s.id && h.src !== "r10" && h.side != null) h.side = +(h.side + 2 * s.aim).toFixed(1); s.aim = -s.aim; }
+    db.cfg.flip = !db.cfg.flip; log("Left and right swapped: " + (db.cfg.flip ? "yes" : "no")); save(); draw();
+  },
   undo() { const h = of(db.up).at(-1); if (h) { db.hits = db.hits.filter(x => x !== h); save(); draw(); } },
   move() { const h = of(db.up).at(-1); if (h) sheet(`<h2 style="margin-top:0">Whose hit was it?</h2><div class="names">${db.players.filter(p => p.id !== h.p).map(p => `<button type="button" data-mv="${h.id}|${p.id}">${esc(p.name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`, shut); },
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
