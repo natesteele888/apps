@@ -1,0 +1,31 @@
+{
+  "name": "Cage Night",
+  "short_name": "Cage Night",
+  "description": "Private app. Sign in to open it.",
+  "id": "/apps/cagenight/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f3226",
+  "theme_color": "#0f3226",
+  "icons": [
+    {
+      "src": "/apps/icons/cagenight-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apps/icons/cagenight-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apps/icons/cagenight-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
