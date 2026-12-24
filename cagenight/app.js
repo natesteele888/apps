@@ -18,23 +18,26 @@ function load() { const d = store.get(practice ? KEY.practice : KEY.real); if (d
 function save() { saveBad = !store.set(practice ? KEY.practice : KEY.real, db); }
 
 /* ---------- baseball flight ----------
-   The R10 sends no distance. This works one out for a real baseball: 5.1 oz, 2.9 in wide, thick sea-level air.
-   Spin is not taken from the R10, since it only guesses spin for a ball with no marker dots; a usual amount for the launch angle is used. */
-function flight(mph, up, side) {
-  const A = Math.PI * .0366 ** 2, k = .5 * 1.2 * A / .145, cd = .37, rpm = Math.min(3000, Math.max(500, 600 + 60 * up));
-  let v = mph * .44704, a = up * Math.PI / 180, x = 0, y = .76, vx = v * Math.cos(a), vy = v * Math.sin(a), t = 0, top = y;
-  const path = [[0, y]], dt = .01, s2 = side * Math.PI / 180;
-  while (y > 0 && t < 12) {
-    const s = Math.hypot(vx, vy) || 1, S = .0366 * rpm * Math.PI / 30 / s, cl = 1 / (2.32 + .4 / S);
-    const ax = -k * cd * s * vx - k * cl * s * vy, ay = -9.81 - k * cd * s * vy + k * cl * s * vx;
-    vx += ax * dt; vy += ay * dt; x += vx * dt; y += vy * dt; t += dt; top = Math.max(top, y);
-    path.push([x, Math.max(0, y)]);
+   The R10 sends no distance, so this works it out for a real baseball: 5.125 oz, 9.125 in around.
+   Physicist Alan Nathan's published numbers for drag and lift ("Analysis of Baseball Trajectories" and "Carry", v2,
+   baseball.physics.illinois.edu), in our own code. Drag grows with spin, lift with spin over speed. His spin wear-off is left out.
+   Spin isn't taken from the R10, since it only guesses spin for a ball with no marker dots. A usual amount is used instead:
+   more for higher and harder hits, topspin on one hit down. Everything here is in feet and seconds. */
+const airOf = f => { const c = (f - 32) / 1.8, k = c + 273.15, wet = .5 * 610.94 * Math.exp(17.625 * c / (c + 243.04)); return (101325 - wet) / (287.058 * k) + wet / (461.495 * k); };   /* kg per cubic metre, sea level, half humid */
+const airF = () => +db.cfg.air || 70;
+function flight(mph, up, side, f = airF()) {
+  const rpm = Math.max(-2000, Math.min(3500, .9 * up * mph)), k = 5.509e-3 * airOf(f) / 1.225, cd = .314 + .0292 * Math.abs(rpm) / 1000, rim = 9.125 / 12 / (2 * Math.PI) * Math.abs(rpm) * Math.PI / 30, turn = Math.sign(rpm);
+  const pull = ([, , vx, vy]) => { const v = Math.hypot(vx, vy) || 1e-6, S = rim / v, cl = turn * 1.12 * S / (.583 + 2.333 * S); return [vx, vy, -k * v * (cd * vx + cl * vy), -k * v * (cd * vy - cl * vx) - 32.174]; };
+  const go = (s, d, h) => s.map((x, i) => x + d[i] * h), a = up * Math.PI / 180, dt = .01, sx = Math.sin(side * Math.PI / 180), sy = Math.cos(side * Math.PI / 180);
+  let s = [0, 2.5, mph * 22 / 15 * Math.cos(a), mph * 22 / 15 * Math.sin(a)], t = 0, top = s[1], ft = 0; const path = [[0, 0, s[1]]];
+  while (s[1] > 0 && t < 12) {
+    const p = s, A = pull(s), B = pull(go(s, A, dt / 2)), C = pull(go(s, B, dt / 2)), D = pull(go(s, C, dt)); s = s.map((x, i) => x + dt / 6 * (A[i] + 2 * B[i] + 2 * C[i] + D[i])); t += dt; top = Math.max(top, s[1]);
+    ft = s[1] > 0 ? s[0] : p[0] + (s[0] - p[0]) * p[1] / (p[1] - s[1]); path.push([sx * ft, sy * ft, Math.max(0, s[1])]);
   }
-  const ft = 3.28084;
-  return { ft: x * ft, top: top * ft, secs: t, path: path.map(([d, h]) => [Math.sin(s2) * d * ft, Math.cos(s2) * d * ft, h * ft]) };
+  return { ft, top, secs: t, path };
 }
 const memo = new Map();
-const fly = h => { const k = h.id + "/" + dir(h); if (!memo.has(k)) memo.set(k, flight(h.mph, h.up ?? 15, dir(h) ?? 0)); return memo.get(k); };
+const fly = h => { const k = h.id + "/" + dir(h) + "/" + airF(); if (!memo.has(k)) memo.set(k, flight(h.mph, h.up ?? 15, dir(h) ?? 0)); return memo.get(k); };
 
 /* ---------- reading the numbers fairly ---------- */
 const BANDS = [["Grounders", -91, 10], ["Line drives", 10, 25], ["Fly balls", 25, 50], ["Pop-ups", 50, 91]];
@@ -150,7 +153,7 @@ const fence = deg => wallAt(deg).r;
 /* One hit in the park that's picked: does it clear the wall, hit it or stay in, and the path to draw. */
 const trips = new Map();
 function trip(h) {
-  const key = [h.id, dir(h), parkKey()].join("/"); if (trips.has(key)) return trips.get(key);
+  const key = [h.id, dir(h), parkKey(), airF()].join("/"); if (trips.has(key)) return trips.get(key);
   const f = fly(h), d = dir(h), out = { pts: f.path, cut: Infinity, call: "in", text: "In the park" };
   if (Math.abs(d) > 45) { out.call = "foul"; out.text = "Foul ball"; }
   else {
@@ -370,6 +373,8 @@ function S_setup() {
   <h2>Tonight</h2><label><span>Ball</span><select data-cfg="ball">${["Baseball", "Softball", "Plastic ball"].map(b => `<option ${db.cfg.ball === b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
   <label><span>R10 to the hitter</span><select data-cfg="ft">${[6, 7, 8].map(n => `<option value="${n}" ${db.cfg.ft === n ? "selected" : ""}>${n} feet</option>`).join("")}</select></label>
   <label><span>Field</span><select data-cfg="field">${Object.entries(PARKS).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
+  <label><span>Air</span><select data-cfg="air">${[[50, "Cold, 50 degrees"], [70, "Normal, 70 degrees"], [90, "Hot, 90 degrees"]].map(([v, n]) => `<option value="${v}" ${airF() === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+  <p class="dim small">Distances use physicist Alan Nathan's published baseball numbers. They are estimates: the R10 measures how the ball leaves the bat, not where it lands. Balls carry a little farther in hot air.</p>
   <label><span>Park on the TV</span><select data-cfg="real"><option value="on">3D stadium</option><option value="off" ${park3() === "off" || store.get(SLOW, false) ? "selected" : ""}>Drawn park, easier on the phone</option></select></label>
   <label><span>Crowd noise</span><select data-cfg="sound"><option value="on">On</option><option value="off" ${soundOn() ? "" : "selected"}>Off</option></select></label>
   <button data-act="newsession">Start a new session</button>
@@ -423,8 +428,9 @@ function make3d() {
 function drop3d(why, slow) { log("3D park off: " + why); try { P3.park && P3.park.stop(); } catch (e) {} P3.cv && P3.cv.remove(); Object.assign(P3, { state: slow ? "none" : "broken", park: null, cv: null }); if (slow) store.set(SLOW, true); if (tvOn) field(); }
 function size3d() {
   const tv = $("#tv"), w = tv.clientWidth, h = tv.clientHeight, box = tv.getBoundingClientRect(), bar = $("#tv .bar").getBoundingClientRect(), me = $("#tv .me").getBoundingClientRect(), foot = $("#tv .foot").getBoundingClientRect(), tall = h >= w;
-  const y = (tall ? me.bottom : bar.bottom) - box.top, end = tall ? Math.min(h, foot.top - box.top + 1) : h, dpr = Math.min(devicePixelRatio || 1, DETAIL[P3.level][0]), key = [w, h, Math.round(y), Math.round(end), dpr, P3.level].join();
-  if (key === P3.size) return; P3.size = key; P3.park.size(w, h, dpr, { y, h: Math.max(120, end - y) }); P3.park.crowd(DETAIL[P3.level][1]);
+  const lb = $("#tv .lb")?.getBoundingClientRect(), left = tall ? 0 : me.width * .8 / w, right = tall || !lb || !lb.width ? 1 : 1 - lb.width * .92 / w;
+  const y = (tall ? me.bottom : bar.bottom) - box.top, end = tall ? Math.min(h, foot.top - box.top + 1) : h, dpr = Math.min(devicePixelRatio || 1, DETAIL[P3.level][0]), key = [w, h, Math.round(y), Math.round(end), dpr, P3.level, left.toFixed(2), right.toFixed(2)].join();
+  if (key === P3.size) return; P3.size = key; P3.park.size(w, h, dpr, { y, h: Math.max(120, end - y), left, right }); P3.park.crowd(DETAIL[P3.level][1]);
 }
 function field3d(last, flying, still, tell) {
   const tv = $("#tv"), t = last && drawn(last) ? trip(last) : null, key = t ? last.id + "/" + takes : "empty";
