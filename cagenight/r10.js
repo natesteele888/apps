@@ -142,8 +142,8 @@ function readHit(s) {
 const wait = ms => new Promise(r => setTimeout(r, ms));
 class R10 {
   /* on(event) gets: {step}, {phase}, {hit}, {fault}, {tilt}, {lost}, {level}; log(line) gets plain text */
-  constructor({ bluetooth, on, log, handshakeMs = 12000, retryMs = 1200 }) {
-    Object.assign(this, { bt: bluetooth, on, log: log || (() => {}), handshakeMs, retryMs });
+  constructor({ bluetooth, on, log, handshakeMs = 12000, retryMs = 1200, helloMs = 4000, pairMs = 30000 }) {
+    Object.assign(this, { bt: bluetooth, on, log: log || (() => {}), handshakeMs, retryMs, helloMs, pairMs });
     this.device = null; this.live = false; this.stop = false; this.seen = new Map(); this.run = 0;
     this.lostCb = () => this.lost();
   }
@@ -166,6 +166,11 @@ class R10 {
       try { this.log(`Try ${n} of ${tries}`); await this.once(n); return true; }
       catch (e) {
         last = e; this.log(`Try ${n} failed at "${this.at}": ${e.name || "Error"} ${e.message}`);
+        // Hanging up closes the phone's pair question, so leave time to tap it when the refusal came from the phone.
+        if (n < tries && !this.stop && (this.at === "hello" || this.at === "service") && this.device.gatt.connected && !/already in use|rejected|refused|quiet|no answer/.test(e.message)) {
+          this.log("Leaving the link open in case the phone is asking to pair"); this.on({ pairing: true }); await wait(this.helloMs * 2);
+          if (this.stop || run !== this.run) return false;
+        }
         this.close();
         if (n < tries) await wait(this.retryMs * n);
       }
@@ -192,22 +197,53 @@ class R10 {
     this.cn.addEventListener("characteristicvaluechanged", this.cb);
     await limit(this.cn.startNotifications(), 30000, "pairing was not finished");
     this.step("hello", n);
-    await this.cn.writeValueWithResponse(new Uint8Array([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]));
+    await this.register(limit, done);
     await limit(done, this.handshakeMs, "it went quiet during hello");
     this.live = true; this.busy = false;
     this.log("Connected and listening");
     this.on({ step: "live" });
     this.ask("level"); this.ask("status");
   }
-  receive(b) {
-    if (this.stage === "register") {
-      if (b.length >= 14 && b[0] === 0 && b[1] === 1) {
-        this.log("in  register " + hex(b));
-        if (b[12] !== 0) return this.no(new Error(["", "service refused", "waiting on pairing", "already in use", "rejected"][b[12]] || "refused"));
-        this.handle = b[13]; this.stage = "info";
+  /* Says hello. 10over, which is known to work with an R10, says it on 2810. Garmin watches take it on 2820,
+     so that is the backup, tried once if 2810 refuses or stays quiet. */
+  async register(limit, done) {
+    const hello = new Uint8Array([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+    const say = ch => ch.writeValueWithResponse && (!ch.properties || ch.properties.write !== false) ? ch.writeValueWithResponse(hello) : ch.writeValueWithoutResponse(hello);
+    const answer = ms => Promise.race([new Promise(r => { this.onHello = r; }), done, wait(ms).then(() => "quiet")]);
+    let bad = null;
+    for (const [name, ch] of [["2810", this.cn], ["2820", this.cw]]) {
+      if (this.stage !== "register") return;
+      try {
+        this.log("out hello on " + name);
+        let a = answer(this.pairMs + this.helloMs); a.catch(() => {});
+        await limit(say(ch), this.pairMs, "pairing was not finished");
+        a = await Promise.race([a, wait(this.helloMs).then(() => this.stage === "register" ? "quiet" : 0)]);
+        // 2 means it is waiting for the pairing to be accepted, so keep asking while the person taps Pair.
+        for (const end = Date.now() + this.pairMs; a === 2; a = await answer(this.helloMs)) {
+          if (Date.now() > end) throw new Error("pairing was not finished");
+          this.log("It is waiting on pairing"); this.on({ pairing: true });
+          await Promise.race([wait(this.helloMs / 2), done]);
+          if (this.stage === "register") say(ch).catch(() => {}); else { a = 0; break; }
+        }
+        if (a === 0) { this.log("Hello worked on " + name); return; }
+        throw new Error(a === "quiet" ? "it went quiet during hello" : ["", "service refused", "", "already in use", "rejected"][a] || "refused");
+      } catch (e) {
+        if (this.stage !== "register") return;
+        this.log(`Hello on ${name} failed: ${e.message}`);
+        if (!this.device.gatt.connected) throw e;
+        if (!bad || /already in use|rejected|pairing/.test(e.message)) bad = e;
       }
+    }
+    throw bad;
+  }
+  receive(b) {
+    if (b.length >= 14 && b[0] === 0 && b[1] === 1) {
+      this.log("in  register " + hex(b));
+      if (b[12] === 0 && (this.stage === "register" || this.stage === "info")) { this.handle = b[13]; this.stage = "info"; }
+      if (this.onHello) this.onHello(b[12]);
       return;
     }
+    if (this.stage === "register") return;
     if (b[0] !== this.handle) return;
     for (let i = 1; i < b.length; i++) {
       if (b[i] !== 0) { this.buf.push(b[i]); if (this.buf.length > 8192) this.buf = []; continue; }

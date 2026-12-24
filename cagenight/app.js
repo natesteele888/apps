@@ -85,6 +85,7 @@ function heard(e) {
   if (e.phase != null) { live.phase = e.phase; if (e.phase === 3) live.swinger = db.up; if (e.phase === 2) live.fault = null; }
   if (e.tilt) { live.tilt = e.tilt; const s = db.sessions.at(-1); if (s && !s.tilt && Date.now() - s.start < 3 * 36e5) { s.tilt = e.tilt; save(); } }
   if (e.fault) live.fault = e.fault;
+  if (e.pairing) live.pairing = true; if (e.step) live.pairing = false;
   if (e.level) { live.level = e.level; if (e.level === "good") { live.fault = null; r10.ask("level"); } }
   if (e.lost) { live.on = false; live.state = "busy"; live.step = "link"; }
   if (e.off) { live.on = false; live.state = "off"; live.step = null; }
@@ -101,11 +102,11 @@ function heard(e) {
 const HOLD = "Only one phone or tablet can hold the R10. Close Drop N Launch and Garmin Golf on every phone nearby, and turn Bluetooth off on the phone that used it last.";
 function why(e) {
   const at = e.at || live.step;
-  if (e.name === "NotFoundError") return { t: "Nothing was picked", d: "If the R10 wasn't in the list, hold its power button until the light is blue, then try again. " + HOLD, all: true };
+  if (e.name === "NotFoundError") return { t: "Nothing was picked", d: "If the R10 wasn't in the list, turn it off, hold its button until the light is solid blue, then try again. " + HOLD, all: true };
   if (e.name === "NotAllowedError" || e.name === "SecurityError") return { t: "Chrome isn't allowed to use Bluetooth", d: "In your phone's Settings, open Apps, Chrome, Permissions, and allow Nearby devices. Then try again." };
   if (/already in use|rejected/.test(e.message)) return { t: "Something else is using the R10", d: HOLD + " Then turn the R10 off and on." };
   if (at === "link") return { t: "Your phone couldn't reach the R10", d: HOLD + " Turn the R10 off and on, stand within 10 feet, and try again." };
-  if (at === "service" || /pairing/.test(e.message)) return { t: "Pairing didn't finish", d: "If your phone asks to pair, tap Pair. If the R10 is already in your phone's Bluetooth list, forget it there. Then hold the R10's power button until the light is blue and try again." };
+  if (at === "service" || /pairing/.test(e.message)) return { t: "Pairing didn't finish", d: "Turn the R10 off. Then hold its button until the light is solid blue, tap Connect, and tap Pair when your phone asks. If it still won't, forget the R10 in your phone's Bluetooth list and pair it once more." };
   return { t: "It connected, then went quiet", d: "Turn the R10 off and on and try once more. If it does this twice, send the log and type hits in by hand for now." };
 }
 async function connect(all) {
@@ -114,7 +115,7 @@ async function connect(all) {
   if (practice) { fake = fake || new FakeR10({ delay: 60 }); bt = fake.bluetooth; }
   else if (!canBT) { live.err = noBT(); return draw(); }
   if (r10) { r10.disconnect(); }
-  r10 = new R10Lib.R10({ bluetooth: bt, on: heard, log, handshakeMs: practice ? 3000 : 12000 });
+  r10 = new R10Lib.R10({ bluetooth: bt, on: heard, log, handshakeMs: practice ? 3000 : 12000, helloMs: practice ? 800 : 4000 });
   live.step = null; live.state = "busy"; live.phase = null; draw();
   try { await r10.choose(all); await r10.connect(); }
   catch (e) { log("Gave up: " + (e.name || "") + " " + e.message); live.state = "off"; live.on = false; live.err = why(e); }
@@ -353,8 +354,9 @@ function S_team() {
 function S_setup() {
   const at = STEPS.findIndex(s => s[0] === live.step), done = i => live.gotHit && live.on ? true : live.on ? i < 4 : i < at, s = db.sessions.at(-1), prev = db.sessions.filter(x => x.tilt && x !== s).at(-1), nowT = live.tilt, off = nowT && prev ? Math.max(Math.abs(nowT.pitch - prev.tilt.pitch), Math.abs(nowT.roll - prev.tilt.roll)) : null, aim = s?.aim || 0;
   return `<h1>Setup</h1>
-  ${!live.on ? `<ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>Hold its power button until the light is blue.</li><li>Tap Connect, pick Approach R10, and tap Pair if your phone asks.</li></ol>` : ""}
+  ${!live.on ? `<h2>First time on this phone</h2><ol class="how"><li>With the R10 off, hold its button until the light is solid blue. If that doesn't work, turn it on first, then hold the button until it's solid blue.</li><li>Open Garmin Golf on this phone, add the R10 there, and check that it connects.</li><li>Force close Garmin Golf: hold its icon, tap the i, then Force stop. It can't be running while Cage Night connects.</li></ol><h2>Every time</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>Turn the R10 on with a press of its button.</li><li>Tap Connect, pick Approach R10, and tap Pair if your phone asks.</li></ol>` : ""}
   <div class="row">${live.on ? `<button data-act="off">Disconnect</button>` : `<button class="go" data-act="connect" ${live.state === "busy" ? "disabled" : ""}>${live.state === "busy" ? "Connecting, try " + live.attempt : "Connect to the R10"}</button>`}${live.state === "busy" ? `<button data-act="off">Stop</button>` : ""}</div>
+  ${live.state === "busy" && !live.err && !practice ? `<p class="dim" role="status">${live.pairing ? "The R10 is waiting on your phone. " : ""}If your phone asks to pair, tap Pair. It may show at the top of the screen.</p>` : ""}
   ${live.err ? `<div class="msg" role="alert"><b>${live.err.t}</b>${live.err.d}${live.err.all ? `<p><button data-act="all">Show everything nearby</button></p>` : ""}</div>` : ""}
   ${live.on && live.gotHit ? `<div class="msg ok"><b>It works. ${live.read} ${live.read === 1 ? "hit" : "hits"} read.</b>Hit 5 to 10 more, then send the log below so the numbers can be checked.</div>` : ""}
   <ol class="steps" aria-live="polite">${STEPS.map(([k, n], i) => `<li><span class="dot ${done(i) ? "on" : live.state === "busy" && i === Math.max(0, at) || live.on && i === 4 ? "mid" : ""}"></span>${n}${live.on && i === 4 && !live.gotHit ? `<span class="dim">: pick a hitter and hit one</span>` : ""}</li>`).join("")}</ol>

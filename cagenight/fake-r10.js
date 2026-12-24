@@ -7,7 +7,7 @@ const { T, frame, ack, wrap, parseFrame, pbFrame, fields, fMsg, fInt, fFloat, u1
 class Em { constructor() { this.l = {}; } addEventListener(t, f) { (this.l[t] ||= new Set()).add(f); } removeEventListener(t, f) { this.l[t]?.delete(f); } fire(t, e) { for (const f of [...(this.l[t] || [])]) f(e); } }
 class FakeR10 {
   constructor(o = {}) {
-    this.o = Object.assign({ handle: 3, chunk: 20, failLinks: 0, quietTimes: 0, registerStatus: 0, wake: 0, notLevel: false, dupes: true, delay: 1 }, o);
+    this.o = Object.assign({ handle: 3, chunk: 20, failLinks: 0, quietTimes: 0, registerStatus: 0, helloOn: "2810", wrongHello: "quiet", pairWaits: 0, wake: 0, notLevel: false, dupes: true, delay: 1 }, o);
     this.buf = []; this.sent = []; this.shot = 0; this.notify = new Em();
     const self = this, dev = this.device = new Em();
     dev.name = "Approach R10";
@@ -17,15 +17,22 @@ class FakeR10 {
       disconnect() { if (!this.connected) return; this.connected = false; dev.fire("gattserverdisconnected", {}); },
       async getPrimaryService() { return { getCharacteristic: async id => id === L.CH_NOTIFY ? self.cn : self.cw }; }
     };
-    this.cn = Object.assign(this.notify, { async startNotifications() {}, async writeValueWithResponse(b) { self.register([...b]); } });
-    this.cw = { properties: { writeWithoutResponse: true }, async writeValueWithoutResponse(b) { self.take([...b]); } };
+    this.cn = Object.assign(this.notify, { async startNotifications() {}, async writeValueWithResponse(b) { await self.hello("2810", b); } });
+    this.cw = { properties: { writeWithoutResponse: true, write: true }, async writeValueWithResponse(b) { await self.hello("2820", b); }, async writeValueWithoutResponse(b) { self.take([...b]); } };
     this.bluetooth = { requestDevice: async o => { self.asked = o; return dev; } };
   }
   raw(bytes) { const u = new Uint8Array(bytes); this.notify.fire("characteristicvaluechanged", { target: { value: new DataView(u.buffer) } }); }
   push(f) { if (!this.device.gatt.connected) return; const w = wrap(f); for (let i = 0; i < w.length; i += this.o.chunk - 1) this.raw([this.o.handle, ...w.slice(i, i + this.o.chunk - 1)]); }
+  /* helloOn says which channel this pretend R10 listens on; on the other it stays quiet or refuses the write */
+  async hello(name, b) {
+    (this.hellos ||= []).push(name);
+    if (name !== this.o.helloOn) { if (this.o.wrongHello === "refuse") { const e = new Error("GATT operation not permitted."); e.name = "NotSupportedError"; throw e; } return; }
+    this.register([...b]);
+  }
   async register(b) {
     await tick(this.o.delay);
     if (this.o.quietTimes-- > 0) return;
+    if (this.o.pairWaits-- > 0) return this.raw([0, 1, ...b.slice(2, 10), 1, 0, 2, 0, 0, 0]);
     this.raw([0, 1, ...b.slice(2, 10), 1, 0, this.o.registerStatus, this.o.handle, 0, 0]);
     if (this.o.registerStatus) return;
     const s = t => [t.length, ...Array.from(t, c => c.charCodeAt(0))];
