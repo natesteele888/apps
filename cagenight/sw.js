@@ -1,9 +1,9 @@
 // Cage Night: network first, so updates show up right away; falls back to the last saved copy when offline.
 // Only the app's own files, its fonts and Google's sign-in scripts are cached, so it opens at a cage with no signal
 // (players and hits live in localStorage, never here).
-const CACHE = "cagenight-v3";
+const CACHE = "cagenight-v4";
 const FB = "https://www.gstatic.com/firebasejs/11.6.0/firebase-";
-const SHELL = ["./", "gate.js", "r10.js", "fake-r10.js", "app.js", "manifest.json", "/apps/icons/cagenight-192.png", "/apps/icons/cagenight-512.png"];
+const SHELL = ["./", "gate.js", "r10.js", "fake-r10.js", "app.js", "bebas-neue.woff2", "dm-sans.woff2", "manifest.json", "/apps/icons/cagenight-192.png", "/apps/icons/cagenight-512.png"];
 self.addEventListener("install", e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(new Request(u, {cache: "reload"})).catch(() => {}))

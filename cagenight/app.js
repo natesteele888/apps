@@ -121,7 +121,7 @@ async function connect(all) {
   draw();
 }
 const noBT = () => isApple ? { t: "Safari and Chrome can't use Bluetooth on an iPhone", d: "Open this page in Bluefy, a free browser from the App Store that can. That has not been tried with an R10 yet." }
-  : framed ? { t: "This preview can't use Bluetooth", d: "Turn practice mode on to see it work with a pretend R10." } : { t: "This browser can't use Bluetooth", d: "Open the page in Chrome on an Android phone." };
+  : framed ? { t: "This preview can't use Bluetooth", d: "Turn pretend mode on to see it work with a pretend R10." } : { t: "This browser can't use Bluetooth", d: "Open the page in Chrome on an Android phone." };
 async function awake() { try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => lock = null); } } catch (e) {} }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (live.on || tvOn)) awake(); });
 
@@ -177,17 +177,17 @@ function chart(cv, hits, hot) {
   c.save(); c.clip(); for (let r = 0; r < far; r += 50) if (r / 50 % 2) { c.beginPath(); c.arc(...P([0, 0]), (r + 50) * k, 0, 7); c.arc(...P([0, 0]), r * k, 0, 7, true); c.fillStyle = "#ffffff0f"; c.fill(); }
   const b = park()[3]; c.beginPath(); c.arc(...P([0, b * .7]), b * 1.02 * k, 0, 7); c.fillStyle = "#b9814f"; c.fill();
   line([[0, b * .12], pol(b * .92, 41), [0, b * 1.3], pol(b * .92, -41)], true); c.fillStyle = "#2f7d4f"; c.fill(); c.restore();
-  c.strokeStyle = "#f6f3e7"; c.lineWidth = 2; line([pol(fence(-45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
-  c.strokeStyle = "#ffd23f"; c.lineWidth = 4; line(arc); c.stroke();
-  if (mini) { c.strokeStyle = "#0f4a30"; c.lineWidth = 9; line([pol(fence(-45), -45), pol(fence(-8.04), -8.04)]); c.stroke(); c.strokeStyle = "#ffd23f"; c.lineWidth = 2; c.stroke(); }
+  c.strokeStyle = "#f1f5f9"; c.lineWidth = 2; line([pol(fence(-45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
+  c.strokeStyle = "#fbbf24"; c.lineWidth = 4; line(arc); c.stroke();
+  if (mini) { c.strokeStyle = "#0f4a30"; c.lineWidth = 9; line([pol(fence(-45), -45), pol(fence(-8.04), -8.04)]); c.stroke(); c.strokeStyle = "#fbbf24"; c.lineWidth = 2; c.stroke(); }
   c.fillStyle = "#fff"; for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y] = P(p); c.save(); c.translate(x, y); c.rotate(Math.PI / 4); c.fillRect(-3.5, -3.5, 7, 7); c.restore(); }
-  c.font = "600 13px Barlow,sans-serif"; c.textAlign = "center"; c.fillStyle = "#f6f3e7"; for (const [d, x, y] of mini ? [[-45, -8, -14], [11.2, 0, -9], [45, 27, -4]] : [[0, 0, -7]]) { const p = P(pol(fence(d), d)); c.fillText(Math.round(fence(d)) + " ft", p[0] + x, p[1] + y); }
+  c.font = "600 13px 'DM Sans',sans-serif"; c.textAlign = "center"; c.fillStyle = "#f1f5f9"; for (const [d, x, y] of mini ? [[-45, -8, -14], [11.2, 0, -9], [45, 27, -4]] : [[0, 0, -7]]) { const p = P(pol(fence(d), d)); c.fillText(Math.round(fence(d)) + " ft", p[0] + x, p[1] + y); }
   const lim = far * 1.15;
   for (const x of hits.filter(drawn)) {
     const f = fly(x), r = Math.min(trip(x).call === "wall" ? fence(dir(x)) : f.ft, lim), me = hot && x.id === hot.id, d = Math.max(-80, Math.min(80, dir(x)));
     const [X, Y] = P(pol(r, d)); const cx = Math.max(8, Math.min(w - 8, X)), cy = Math.max(8, Math.min(h - 8, Y));
     if (me) { c.strokeStyle = "#ff5a47"; c.lineWidth = 3; c.beginPath(); c.moveTo(...P([0, 0])); c.lineTo(cx, cy); c.stroke(); }
-    c.beginPath(); c.arc(cx, cy, me ? 9 : 5.5, 0, 7); c.fillStyle = me ? "#ff5a47" : "#ffd23f"; c.fill(); c.lineWidth = 1.5; c.strokeStyle = "#0a241b"; c.stroke();
+    c.beginPath(); c.arc(cx, cy, me ? 9 : 5.5, 0, 7); c.fillStyle = me ? "#ff5a47" : "#fbbf24"; c.fill(); c.lineWidth = 1.5; c.strokeStyle = "#0a1628"; c.stroke();
   }
 }
 let anim = 0;
@@ -205,10 +205,10 @@ function park3d(cv, hits, hot, frac) {
   const b = park()[3], ring = (cx, cy, r) => { const o = []; for (let a = 0; a < 6.3; a += .2) o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); return o; };
   c.save(); line([[0, -b * .3], pol(b * 2.4, -52), pol(b * 2.4, 52)], true); c.clip(); line(ring(0, b * .7, b * 1.02), true); c.fillStyle = "#b9814f"; c.fill(); c.restore();
   line([[0, b * .14], pol(b * .92, 41), [0, b * 1.3], pol(b * .92, -41)], true); c.fillStyle = "#2f7d4f"; c.fill(); line(ring(0, b * .72, b * .09), true); c.fillStyle = "#b9814f"; c.fill();
-  c.strokeStyle = "#f6f3e7"; c.lineWidth = 2; line([pol(fence(45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
-  line([...arc, ...wall.slice().reverse()], true); c.fillStyle = "#0f3a5c"; c.fill(); c.strokeStyle = "#ffd23f"; c.lineWidth = 3; line(wall); c.stroke();
+  c.strokeStyle = "#f1f5f9"; c.lineWidth = 2; line([pol(fence(45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
+  line([...arc, ...wall.slice().reverse()], true); c.fillStyle = "#0f3a5c"; c.fill(); c.strokeStyle = "#fbbf24"; c.lineWidth = 3; line(wall); c.stroke();
   c.fillStyle = "#fff"; for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y, s] = P(p); c.beginPath(); c.ellipse(x, y, Math.max(3, 1.6 * s), Math.max(1.5, .7 * s), 0, 0, 7); c.fill(); }
-  for (const x of hits.filter(x => drawn(x) && !(hot && hot.id === x.id))) { const q = P(trip(x).pts.at(-1)); if (q[0] > 0 && q[0] < w && q[1] < h) { c.beginPath(); c.ellipse(q[0], q[1], 5, 3, 0, 0, 7); c.fillStyle = "#ffd23fcc"; c.fill(); } }
+  for (const x of hits.filter(x => drawn(x) && !(hot && hot.id === x.id))) { const q = P(trip(x).pts.at(-1)); if (q[0] > 0 && q[0] < w && q[1] < h) { c.beginPath(); c.ellipse(q[0], q[1], 5, 3, 0, 0, 7); c.fillStyle = "#fbbf24cc"; c.fill(); } }
   if (hot && drawn(hot)) {
     const all = trip(hot).pts, pts = all.slice(0, Math.max(2, Math.ceil(all.length * frac)));
     c.strokeStyle = "#0008"; c.lineWidth = 3; line(pts.map(p => [p[0], p[1], 0])); c.stroke();
@@ -224,7 +224,7 @@ const canLayer = (() => { try { const o = newLayer(2, 2), c = newLayer(2, 2).get
 /* On the big screen the park fills everything behind the numbers. This says how much room they leave it. */
 function room(cv, w, h) {
   if (cv.id !== "tvfield") return { mid: h * .5, size: Math.min(h * 1.2, w * .84) };
-  if (w > h) return { mid: h * .5, size: Math.min(h * 1.2, w * .54) };
+  if (w > h) return { mid: h * .53, size: Math.min(h * 1.16, w * .52) };
   const box = cv.getBoundingClientRect(), a = $("#tv .me")?.getBoundingClientRect(), b = $("#tv .foot")?.getBoundingClientRect(), top = a && a.height ? a.bottom - box.top : h * .28, end = b && b.height ? b.top - box.top : h * .74, tall = Math.max(120, end - top);
   const size = Math.max(w * .55, Math.min(w * .84, tall / .72)); return { mid: top + tall / 2 - size * .02, size };
 }
@@ -256,7 +256,7 @@ function mini3d(cv, hits, hot, frac) {
     };
     MINIWALL.slice(0, -1).forEach((a, i) => { const s = SEATS[i] || RIGHTSEATS; out(a, MINIWALL[i + 1], ...s, i === 0 ? "#1c5a3c" : i < 4 ? "#1f5f40" : "#7a2c2a", i === 0 ? 3 : 14); });
     /* low fence down both lines */
-    for (const side of [-1, 1]) { const R = (side < 0 ? MINIWALL[0] : MINIWALL.at(-1)).r, on = (t, d, z) => { const [x, y] = pol(R * t, 45 * side), k = Math.SQRT1_2; return [x + side * k * d, y - k * d, z]; }; paint(g, [on(1, 9, 0), on(-.12, 17, 0), on(-.12, 17, 2), on(1, 9, 2)], "#143d29"); stroke(g, [on(1, 9, 2), on(-.12, 17, 2)], "#ffd23f", 1.5); }
+    for (const side of [-1, 1]) { const R = (side < 0 ? MINIWALL[0] : MINIWALL.at(-1)).r, on = (t, d, z) => { const [x, y] = pol(R * t, 45 * side), k = Math.SQRT1_2; return [x + side * k * d, y - k * d, z]; }; paint(g, [on(1, 9, 0), on(-.12, 17, 0), on(-.12, 17, 2), on(1, 9, 2)], "#143d29"); stroke(g, [on(1, 9, 2), on(-.12, 17, 2)], "#fbbf24", 1.5); }
   }
   function front(g) {
     const arc = [], inner = []; for (let d = -45; d <= 45; d += .6) { const r = fence(d); arc.push(pol(r, d)); inner.push(pol(r - 7, d)); }
@@ -266,23 +266,23 @@ function mini3d(cv, hits, hot, frac) {
     const b = park()[3], ring = (cy, r) => { const o = []; for (let a = 0; a < 6.3; a += .15) o.push([Math.cos(a) * r, cy + Math.sin(a) * r]); return o; };
     g.save(); trace(g, [[0, -9], pol(b * 2.6, -48), pol(b * 2.6, 48)], true); g.clip(); paint(g, ring(b * .67, b * 1.055), "#b27a4c"); g.restore();
     paint(g, [[0, b * .16], pol(b * .92, 41), [0, b * 1.3], pol(b * .92, -41)], "#2f8049"); paint(g, ring(0, b * .14), "#b27a4c"); paint(g, ring(b * .67, b * .1), "#b27a4c");
-    stroke(g, [pol(fence(-45), -45), [0, 0], pol(fence(45), 45)], "#f6f3e7", 2);
+    stroke(g, [pol(fence(-45), -45), [0, 0], pol(fence(45), 45)], "#f1f5f9", 2);
     for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y, s] = P(p); g.fillStyle = "#fff"; g.beginPath(); g.ellipse(x, y, Math.max(2.5, 1.2 * s), Math.max(1.3, .5 * s), 0, 0, 7); g.fill(); }
     /* walls */
     const tint = ["#2d6e4c", "#1d5239", "#174630", "#235e41"], face = (a, b, lo, hi, u0, u1) => { const [ax, ay] = pol(a.r, a.d), [bx, by] = pol(b.r, b.d), at = (u, v) => [ax + (bx - ax) * u, ay + (by - ay) * u, (a.h1 + (b.h0 - a.h1) * u) * v]; return [at(u0, lo), at(u1, lo), at(u1, hi), at(u0, hi)]; };
-    MINIWALL.slice(0, -1).forEach((a, i) => { const e = MINIWALL[i + 1]; paint(g, face(a, e, 0, 1, 0, 1), tint[Math.min(i, 3)]); const [x, y] = pol(a.r, a.d), [u, v] = pol(e.r, e.d); if (i !== 0) stroke(g, [[x, y, a.h1], [u, v, e.h0]], "#ffd23f", 2); });
+    MINIWALL.slice(0, -1).forEach((a, i) => { const e = MINIWALL[i + 1]; paint(g, face(a, e, 0, 1, 0, 1), tint[Math.min(i, 3)]); const [x, y] = pol(a.r, a.d), [u, v] = pol(e.r, e.d); if (i !== 0) stroke(g, [[x, y, a.h1], [u, v, e.h0]], "#fbbf24", 2); });
     const [a, e] = MINIWALL, px = Math.max(1, w / 700);
     for (let k = 1; k < 24; k++) { const q = face(a, e, 0, 1, k / 24, k / 24); stroke(g, [q[0], q[3]], "#0c2f1f66", px); } for (const v of [.33, .66]) { const q = face(a, e, v, v, 0, 1); stroke(g, [q[0], q[1]], "#0c2f1f66", px); }
     paint(g, face(a, e, .04, .4, .2, .74), "#133c29"); for (let r = 0; r < 2; r++) for (let k = 0; k < 13; k++) paint(g, face(a, e, .09 + r * .15, .19 + r * .15, .225 + k * .039, .25 + k * .039), k % 4 === 3 ? "#e9e4cf" : "#0a2418");
-    for (const [k, col] of [[.12, "#ff5a47"], [.135, "#ff5a47"], [.15, "#8fe3a4"]]) { const q = P(face(a, e, .25, .25, k, k)[0]); g.fillStyle = col; g.beginPath(); g.arc(q[0], q[1], Math.max(1.3, .5 * q[2]), 0, 7); g.fill(); }
+    for (const [k, col] of [[.12, "#ff5a47"], [.135, "#ff5a47"], [.15, "#93c5fd"]]) { const q = P(face(a, e, .25, .25, k, k)[0]); g.fillStyle = col; g.beginPath(); g.arc(q[0], q[1], Math.max(1.3, .5 * q[2]), 0, 7); g.fill(); }
     { const q = face(a, e, .4, 1.06, .56, .56), z = face(a, e, .4, 1.06, .572, .572); stroke(g, [q[0], q[3]], "#d9ded5aa", px); stroke(g, [z[0], z[3]], "#d9ded5aa", px); }
     { const q = face(a, e, 1, 1, 0, 1); stroke(g, [q[0], q[1]], "#c8453a", 2.5 * px); }
-    for (const s of [MINIWALL[0], MINIWALL.at(-1)]) { const [x, y] = pol(s.r, s.d); stroke(g, [[x, y, 0], [x, y, s.d < 0 ? 34 : 22]], "#ffd23f", Math.max(2, 3 * px)); }
+    for (const s of [MINIWALL[0], MINIWALL.at(-1)]) { const [x, y] = pol(s.r, s.d); stroke(g, [[x, y, 0], [x, y, s.d < 0 ? 34 : 22]], "#fbbf24", Math.max(2, 3 * px)); }
   }
   const has = canLayer, key = [w, h, cv.width, r0(mid), r0(zoom)].join();
   if (has && (!set || set.key !== key)) { const make = fn => { const o = newLayer(cv.width, cv.height), g = o.getContext("2d"); g.setTransform(cv.width / w, 0, 0, cv.height / h, 0, 0); g.lineJoin = "round"; fn(g); return o; }; set = { key, back: make(back), front: make(front) }; }
   const layer = k => has ? c.drawImage(set[k], 0, 0, w, h) : (k === "back" ? back : front)(c);
-  const dot = (p, big) => { const q = P(p); if (q[0] < 0 || q[0] > w || q[1] > h) return; c.beginPath(); c.ellipse(q[0], q[1], big ? 10 : 5, big ? 6 : 3, 0, 0, 7); if (big) { c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.stroke(); } else { c.fillStyle = "#ffd23fdd"; c.fill(); } };
+  const dot = (p, big) => { const q = P(p); if (q[0] < 0 || q[0] > w || q[1] > h) return; c.beginPath(); c.ellipse(q[0], q[1], big ? 10 : 5, big ? 6 : 3, 0, 0, 7); if (big) { c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.stroke(); } else { c.fillStyle = "#fbbf24dd"; c.fill(); } };
   const red = pts => { if (pts.length < 2) return; trace(c, pts); c.lineJoin = c.lineCap = "round"; c.strokeStyle = "#5a0d0688"; c.lineWidth = 9; c.stroke(); c.strokeStyle = "#ff3b26"; c.lineWidth = 5; c.stroke(); };
   const others = hits.filter(x => drawn(x) && !(hot && hot.id === x.id)).map(trip), T = hot && drawn(hot) ? trip(hot) : null, n1 = T ? Math.max(2, Math.ceil(T.pts.length * frac)) : 0, pts = T ? T.pts.slice(0, n1) : [], cut = T ? Math.min(T.cut, pts.length) : 0, past = T && pts.length > T.cut, done = frac >= 1;
   const ball = () => { const q = P(pts.at(-1)); c.beginPath(); c.arc(q[0], q[1], Math.max(4.5, 1.5 * q[2]), 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = "#b8332a"; c.lineWidth = 1.2; c.stroke(); };
@@ -291,18 +291,18 @@ function mini3d(cv, hits, hot, frac) {
   if (past) { red(pts.slice(T.cut - 1)); if (done) dot(pts.at(-1), true); ball(); }
   layer("front");
   for (const t of others) if (t.cut === Infinity) dot(t.pts[t.hit || t.pts.length - 1]);
-  if (T) { stroke(c, pts.slice(0, cut).map(p => [p[0], p[1], 0]), "#0007", 3); red(pts.slice(0, cut)); if (!past) { if (done) dot(pts.at(-1), true); ball(); } if (T.hit && pts.length > T.hit) { const q = P(T.pts[T.hit]); c.strokeStyle = "#ffd23f"; c.lineWidth = 3; c.beginPath(); c.arc(q[0], q[1], 8, 0, 7); c.stroke(); } }
+  if (T) { stroke(c, pts.slice(0, cut).map(p => [p[0], p[1], 0]), "#0007", 3); red(pts.slice(0, cut)); if (!past) { if (done) dot(pts.at(-1), true); ball(); } if (T.hit && pts.length > T.hit) { const q = P(T.pts[T.hit]); c.strokeStyle = "#fbbf24"; c.lineWidth = 3; c.beginPath(); c.arc(q[0], q[1], 8, 0, 7); c.stroke(); } }
 }
 function trend(p) {
   const t = turns(p), ball = t.at(-1)?.ball, pts = t.filter(s => s.ball === ball).slice(-8).map(s => ({ s, ...sum(of(p, s.id)) }));
   if (pts.length < 2) return `<p class="dim">The trend starts after a second session with the same ball.</p>`;
   const W = 560, H = 230, vals = pts.flatMap(q => [q.top, q.half]), lo = Math.floor(Math.min(...vals) / 5) * 5 - 2, hi = Math.ceil(Math.max(...vals) / 5) * 5 + 3;
   const X = i => 34 + i * (W - 74) / (pts.length - 1), Y = v => H - 34 - (v - lo) / (hi - lo) * (H - 60), L = k => pts.map((q, i) => `${X(i)},${Y(q[k])}`).join(" ");
-  const grid = []; for (let v = Math.ceil(lo / 5) * 5; v <= hi; v += 5) grid.push(`<path d="M30 ${Y(v)}H${W - 6}" stroke="#2c5e4b"/><text x="0" y="${Y(v) + 5}">${v}</text>`);
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Exit velocity by session" style="font:500 15px Barlow,sans-serif;fill:#b5cabd">${grid.join("")}
-  <polyline points="${L("half")}" fill="none" stroke="#8fe3a4" stroke-width="3"/><polyline points="${L("top")}" fill="none" stroke="#ffd23f" stroke-width="3"/>
-  ${pts.map((q, i) => `<circle cx="${X(i)}" cy="${Y(q.half)}" r="5" fill="#8fe3a4"/><circle cx="${X(i)}" cy="${Y(q.top)}" r="5" fill="#ffd23f"/>${pts.length < 6 || i % 2 === (pts.length - 1) % 2 ? `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${day(q.s.start)}</text>` : ""}`).join("")}
-  <text x="${X(0)}" y="${Y(pts[0].top) - 11}" style="fill:#ffd23f">Top</text><text x="${X(0)}" y="${Y(pts[0].half) + 22}" style="fill:#8fe3a4">Best half</text></svg>`;
+  const grid = []; for (let v = Math.ceil(lo / 5) * 5; v <= hi; v += 5) grid.push(`<path d="M30 ${Y(v)}H${W - 6}" stroke="#ffffff1f"/><text x="0" y="${Y(v) + 5}">${v}</text>`);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Exit velocity by session" style="font:500 15px 'DM Sans',sans-serif;fill:#a3b1c6">${grid.join("")}
+  <polyline points="${L("half")}" fill="none" stroke="#93c5fd" stroke-width="3"/><polyline points="${L("top")}" fill="none" stroke="#fbbf24" stroke-width="3"/>
+  ${pts.map((q, i) => `<circle cx="${X(i)}" cy="${Y(q.half)}" r="5" fill="#93c5fd"/><circle cx="${X(i)}" cy="${Y(q.top)}" r="5" fill="#fbbf24"/>${pts.length < 6 || i % 2 === (pts.length - 1) % 2 ? `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${day(q.s.start)}</text>` : ""}`).join("")}
+  <text x="${X(0)}" y="${Y(pts[0].top) - 11}" style="fill:#fbbf24">Top</text><text x="${X(0)}" y="${Y(pts[0].half) + 22}" style="fill:#93c5fd">Best half</text></svg>`;
 }
 
 /* ---------- screens ---------- */
@@ -316,16 +316,16 @@ const callLine = h => `<p class="call ${trip(h).call}">${trip(h).text}</p>`;
 const manual = `<button data-act="manual">Type a hit in</button>`;
 function S_hit() {
   const [dot, txt] = status(), p = player(db.up), last = p && of(p.id).at(-1), s = db.sessions.at(-1), tonight = p && s ? of(p.id, s.id) : [], t = sum(tonight), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, freshLast = last && s && last.s === s.id ? last : null;
-  return `<header><h1>Cage Night</h1><button class="go" data-act="tv">TV view</button></header>
+  return `<header><h1>Cage <span>Night</span></h1><button class="go" data-act="tv">TV view</button></header>
   <button class="stat" data-tab="setup"><span class="dot ${dot}"></span><b>${txt}</b><i>${live.on ? "" : "Connect"}</i></button>
   ${live.on && live.fault ? `<div class="msg"><b>${FAULT[live.fault][0]}</b>${FAULT[live.fault][1]}${live.fault === "level" ? `<p><button data-act="cal">Reset level</button></p>` : ""}</div>` : ""}${live.miss ? `<div class="msg">${esc(live.miss)}</div>` : ""}
   ${db.players.length ? `<h2>${p ? "Who's up" : "Tap who's up"}</h2><div class="names">${names()}</div>` : `<h2>Add your hitters first</h2><p class="dim">Names stay on this phone.</p><button class="go" data-act="add">Add a player</button>`}
-  ${p ? `<section class="last"><div class="who">${esc(p.name)}${freshLast?.pb ? ` <span style="color:var(--sun)">New best!</span>` : ""}</div>
+  ${p ? `<!--card--><section class="last"><div class="who">${esc(p.name)}${freshLast?.pb ? ` <span style="color:var(--gold)">New best!</span>` : ""}</div>
   <div class="big">${freshLast ? r1(freshLast.mph) : "--"}<small>mph</small></div>
   ${freshLast ? `<div class="trio"><div><b>${freshLast.up == null ? "--" : r0(freshLast.up) + "°"}</b><span>${kind(freshLast.up) || "launch angle"}</span></div><div><b>${freshLast.up != null && real(freshLast) ? r0(fly(freshLast).ft) + " ft" : "--"}</b><span>est. carry</span></div><div><b style="font-size:22px;line-height:30px">${where(freshLast)}</b><span>direction</span></div></div>
   ${drawn(freshLast) ? callLine(freshLast) : ""}
   <div class="row"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button></div>` : `<p class="dim">Waiting for the first hit.</p>`}</section>
-  ${t ? `<div class="trio"><div><b>${r1(t.top)}</b><span>top tonight</span></div><div><b>${r1(t.half)}</b><span>best half average</span></div><div><b>${t.n}</b><span>hits</span></div></div>
+  ${t ? `<h2>Tonight</h2><div class="trio"><div><b>${r1(t.top)}</b><span>top tonight</span></div><div><b>${r1(t.half)}</b><span>best half average</span></div><div><b>${t.n}</b><span>hits</span></div></div>
   ${before && t.n >= 5 && before.n >= 5 ? `<p>Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:300px"></canvas>` : ""}` : ""}
   <div class="row" style="margin-top:12px">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}<button data-act="sample">Watch a sample hit</button></div>`;
 }
@@ -340,15 +340,15 @@ function S_progress() {
   <tr><td>At a good angle</td><td class="n">${B && B.good != null ? r0(B.good) + "%" : "--"}</td><td class="n">${A.good != null ? r0(A.good) + "%" : "--"}</td><td></td></tr></table>
   <p class="dim small">Grounders are only compared with grounders, and so on, so one low rocket doesn't hide a better night. A good angle is 8 to 32 degrees.</p>
   ${then && now.tilt && then.tilt && Math.abs(now.tilt.pitch - then.tilt.pitch) > 2 ? `<div class="msg"><b>The R10 sat differently</b>It was tilted ${r0(Math.abs(now.tilt.pitch - then.tilt.pitch))} degrees off last time, so don't read much into launch angle changes.</div>` : ""}
-  <h2>Hit chart, ${day(now.start)}</h2><canvas data-chart="${p.id}" style="height:320px"></canvas>`}`;
+  <h2>Hit chart, ${day(now.start)}</h2><canvas data-chart="${p.id}" style="height:320px"></canvas><h2>Take it with you</h2><p class="dim">Every hit ${esc(p.name)} has, as a file that opens in Sheets or Excel.</p><button data-act="sheetone">Save ${esc(p.name)}'s hits</button>`}`;
 }
 function S_team() {
   const b = board();
   return `<h1>Team</h1><h2>Top exit velocity</h2><div class="row"><button data-board="ever" class="${db.cfg.board !== "night" ? "go" : ""}">All nights</button><button data-board="night" class="${db.cfg.board === "night" ? "go" : ""}">Tonight</button></div>
   <table>${b.map((x, i) => `<tr><td>${i + 1}. ${esc(x.p.name)}</td><td class="n">${r1(x.top)}</td></tr>`).join("") || `<tr><td class="dim">No hits yet</td></tr>`}</table>
-  <p><button data-act="tops">Copy tonight's top speed and distance</button></p>
+  <div class="row" style="margin-top:12px"><button data-act="tops">Copy tonight's bests</button><button data-act="lb">${db.cfg.lb === false ? "Show this on the TV" : "Hide this on the TV"}</button></div>
   <h2>Players</h2>${db.players.map(p => `<div class="row" style="margin:8px 0"><b style="flex:1 1 40%">${esc(p.name)} <span class="dim small">${of(p.id).length} hits</span></b><button data-edit="${p.id}" style="flex:0 0 auto">Edit</button></div>`).join("")}<p><button class="go" data-act="add">Add a player</button></p>
-  <h2>Backup</h2><p class="dim">Players and hits are only on this phone. Clearing Chrome's data erases them.</p><div class="row"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
+  <h2>Backup</h2><p class="dim">Players and hits are only on this phone. Clearing Chrome's data erases them.</p><div class="row"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button><button data-act="sheetall">Save a spreadsheet</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 }
 function S_setup() {
   const at = STEPS.findIndex(s => s[0] === live.step), done = i => live.gotHit && live.on ? true : live.on ? i < 4 : i < at, s = db.sessions.at(-1), prev = db.sessions.filter(x => x.tilt && x !== s).at(-1), nowT = live.tilt, off = nowT && prev ? Math.max(Math.abs(nowT.pitch - prev.tilt.pitch), Math.abs(nowT.roll - prev.tilt.roll)) : null, aim = s?.aim || 0;
@@ -367,7 +367,7 @@ function S_setup() {
   <label><span>Field</span><select data-cfg="field">${Object.entries(PARKS).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
   <button data-act="newsession">Start a new session</button>
   <h2>If it won't connect</h2><p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>
-  <h2>Practice mode</h2><p class="dim">Made-up players and a pretend R10, kept apart from your real hits.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn practice off" : "Turn practice on"}</button>
+  <h2>Pretend mode</h2><p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>
   ${window.cageGate ? `<h2>Sign-in</h2><p class="dim">Signing out locks Cage Night. It signs this phone out of your other private apps too. Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>` : ""}`;
 }
 /* A real reading from another app, to show what a hit looks like. It is never saved, so it can't count for anyone. */
@@ -375,24 +375,28 @@ const SAMPLE = { id: "sample", s: null, mph: 64.2, up: 40, side: 12.1 };
 let demo = null;
 function S_tv() {
   const p = player(db.up), s = db.sessions.at(-1), hs = p && s ? of(p.id, s.id) : [], last = demo || hs.at(-1), t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
-  const row = (n, t) => `<div><b>${n}</b> <span>${t}</span></div>`, up = last && last.up != null;
+  const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = status();
+  $("#tv").classList.toggle("flat", !view3d);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
-  <div class="me"><h2>${demo ? "Sample hit" : p ? esc(p.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
-  <div class="nums">${row(up ? r0(last.up) + "°" : "--", up ? kind(last.up).toLowerCase() : "launch angle")}${row(up && real(last) ? r0(fly(last).ft) : "--", demo ? "ft, our math" : "ft, est.")}${demo ? row("213", "ft, other app") : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
-  ${demo ? "" : `<div class="lb"><h2>Top exit velo</h2><p>${db.cfg.board === "night" ? "tonight" : "all nights"}${practice ? ", sample data" : ""}</p>${b.slice(0, 5).map((x, i) => `<div class="${p && x.p.id === p.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${r1(x.top)}</b></div>`).join("")}</div>`}
+  <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i>${demo ? "Sample hit" : "Pretend mode"}</i>` : `<span class="dot ${dot}" title="${txt}"></span>`}</div>
+  <div class="me"><div class="eye">${p || demo ? "Now hitting" : "Tap to pick"}</div><h2>${demo ? "Sample hitter" : p ? esc(p.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
+  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo ? "our distance" : "distance, est.")}${demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
+  ${db.cfg.lb === false ? "" : `<div class="lb"><h2>Top exit velo</h2><p>${db.cfg.board === "night" ? "Tonight" : "All nights"}, mph${practice ? ", made-up names" : ""}</p>${b.slice(0, 6).map((x, i) => `<div class="${!demo && p && x.p.id === p.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${r1(x.top)}</b></div>`).join("") || `<p>No hits saved yet</p>`}</div>`}
   <div class="foot"><div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div>` : ""}</div>
-  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip"><span class="dot ${status()[0]}" title="${status()[1]}"></span>${names()}</div></div>`}`;
+  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
 }
 /* The buttons get out of the way after a few seconds. A tap anywhere brings them back. */
 let ctlT = 0;
 function peek() { clearTimeout(ctlT); $("#tv").classList.add("show"); ctlT = setTimeout(() => $("#tv").classList.remove("show"), 7000); }
 /* Sizes come from the space there really is, since a phone's address bar and the Claude app both take some of the screen. */
-function fit() { const el = $("#tv"), w = el.clientWidth, h = el.clientHeight; if (!w || !h) return false; el.classList.toggle("tall", h >= w); el.style.setProperty("--u", Math.min(...(h >= w ? [w / 100, h / 165] : [h / 100, w / 190])).toFixed(3) + "px"); return true; }
+function fit() { const el = $("#tv"), w = el.clientWidth, h = el.clientHeight; if (!w || !h) return false; el.classList.toggle("tall", h >= w); el.style.setProperty("--u", Math.min(...(h >= w ? [w / 100, h / 165] : [h / 104, w / 196])).toFixed(3) + "px"); return true; }
+/* Every heading starts a card. */
+const cards = html => html.split(/<!--card-->|(?=<h2[ >])/).map((x, i) => i ? `<section class="card">${x}</section>` : x).join("");
 let raf = 0;
 function draw() {
   const y = $("#tv .strip")?.scrollLeft;
   if (tvOn) { $("#tv").innerHTML = S_tv(); if (y && $("#tv .strip")) $("#tv .strip").scrollLeft = y; field(); return; }
-  $("#app").innerHTML = (practice ? `<p class="demo">Practice mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + { hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]();
+  $("#app").innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + { hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]());
   $("#nav").innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${n}</button>`).join("");
   charts();
 }
@@ -436,13 +440,17 @@ function typeHit() {
   });
 }
 const say = t => sheet(`<p>${esc(t)}</p>${btns("OK")}`, shut);
-async function copy(t, ok) { try { await navigator.clipboard.writeText(t); say(ok); } catch (e) { sheet(`<label><span>Press and hold to copy</span><textarea id="cp" rows="10" style="width:100%;background:var(--deep);color:inherit">${esc(t)}</textarea></label>${btns("Done")}`, shut); } }
+async function copy(t, ok) { try { await navigator.clipboard.writeText(t); say(ok); } catch (e) { sheet(`<label><span>Press and hold to copy</span><textarea id="cp" rows="10" style="width:100%;background:var(--navy2);color:inherit">${esc(t)}</textarea></label>${btns("Done")}`, shut); } }
 async function share(name, text, type) {
   const f = new File([text], name, { type });
   try { if (navigator.canShare && navigator.canShare({ files: [f] })) return await navigator.share({ files: [f], title: name }); } catch (e) { if (e.name === "AbortError") return; }
   if (framed) return copy(text, "Copied.");
   const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+/* One line a hit, for Sheets or Excel. A name can't start a formula. */
+const cell = v => { let t = v == null ? "" : String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "Launch angle", "Direction", "Degrees right of center", "Estimated distance ft", "From"], ...hs.map(h => { const s = sess(h.s) || {}, d = new Date(h.t), a = dir(h); return [player(h.p)?.name, d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), s.ball, +h.mph.toFixed(1), h.up == null ? null : +h.up.toFixed(1), a == null ? null : where(h), a == null ? null : +a.toFixed(1), h.up != null && real(h) ? Math.round(fly(h).ft) : null, h.src === "typed" ? "Typed in" : "R10"]; })].map(l => l.map(cell).join(",")).join("\r\n");
+const saveTable = (hs, who) => hs.length ? share(`cage-night-${who}-${stamp()}.csv`, "\ufeff" + table(hs), "text/csv") : say("No hits to save yet.");
 const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
 
 /* ---------- taps ---------- */
@@ -467,6 +475,9 @@ const act = {
   async fakehit() { if (!live.on) { await connect(); } if (!db.up) return; const g = () => (Math.random() + Math.random() + Math.random()) / 3 - .5, p = player(db.up); fake.hit(Math.max(35, (p.base || 60) + g() * 26), 14 + g() * 70, g() * 85); },
   newsession() { const s = db.sessions.at(-1); if (s) s.closed = true; save(); say("The next hit starts a new session."); draw(); },
   practice() { if (r10) r10.disconnect(); practice = !practice; store.set(KEY.mode, practice ? "practice" : "real"); fake = null; r10 = null; Object.assign(live, { on: false, state: "off", step: null, phase: null, tilt: null, err: null, fault: null, read: 0, gotHit: false, miss: null }); db = load(); memo.clear(); draw(); },
+  lb() { db.cfg.lb = db.cfg.lb === false; save(); draw(); },
+  sheetall: () => saveTable([...db.hits].sort((a, b) => a.p < b.p ? -1 : a.p > b.p ? 1 : a.t - b.t), "all-hits"),
+  sheetone() { const p = player(look); if (p) saveTable(of(p.id), p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "player"); },
   sharelog: () => share(`cage-night-log-${stamp()}.txt`, logText(), "text/plain"), copylog: () => copy(logText(), "Log copied."),
   tops() { const s = db.sessions.at(-1); if (!s) return; const t = db.players.map(p => { const h = of(p.id, s.id); return h.length ? `${p.name}: ${r1(Math.max(...h.map(x => x.mph)))} mph${real(h[0]) && h.some(x => x.up != null) ? `, ${r0(Math.max(...h.filter(x => x.up != null).map(x => fly(x).ft)))} ft` : ""}` : null; }).filter(Boolean).join("\n"); copy(t, "Copied, ready to type into Hit Night."); },
   backup: () => share(`cage-night-backup-${stamp()}.json`, JSON.stringify(db), "application/json"), restore: () => $("#file").click()
