@@ -155,11 +155,16 @@
     if (!isLatLon(s.lat, s.lon)) e.push("Drop the pin where you stood.");
     if (s.heading != null && !(Number.isFinite(+s.heading))) e.push("Heading must be a number of degrees.");
     if (!posture(s.posture) || posture(s.posture).id !== s.posture) e.push("Pick how you shot it.");
-    if (s.ig && !/^https?:\/\/(www\.)?instagram\.com\//i.test(s.ig)) e.push("The Instagram link should start with instagram.com.");
+    if (s.ig && !INSTAGRAM.test(s.ig)) e.push("The Instagram link should start with instagram.com.");
     if (!s.thumb) e.push("Add the photo.");
     return e;
   }
-  // Keeps only known keys, trims text, coerces numbers. Used before save and after load.
+  // A picture is only ever an embedded image (what the app itself makes). Anything else in a link, a shared sheet or a backup is
+  // dropped, since the picture's address goes into the page.
+  const IMAGE = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+  const safeImage = v => typeof v === "string" && IMAGE.test(v) ? v : "";
+  const INSTAGRAM = /^https?:\/\/(www\.)?instagram\.com\//i;
+  // Keeps only known keys, trims text, coerces numbers, drops unsafe pictures and links. Used before save and after load.
   function clean(s) {
     const o = {};
     for (const k of KEYS) if (s[k] !== undefined) o[k] = s[k];
@@ -168,6 +173,8 @@
     if (o.heading != null) o.heading = Math.round(normDeg(o.heading));
     o.public = !!o.public; o.w = +o.w || 0; o.h = +o.h || 0;
     if (!o.posture) o.posture = "standing"; if (!o.sensor) o.sensor = "ff";
+    if (o.thumb !== undefined) o.thumb = safeImage(o.thumb);
+    if (!INSTAGRAM.test(o.ig)) o.ig = "";
     return o;
   }
 
@@ -245,8 +252,9 @@
   // Older links (v1) carried the name and the exact pin; they still open, shown the same way as a new one.
   function decodeShare(str) {
     try {
-      const o = JSON.parse(unb64url(String(str || ""))); if (!o || (o.v !== 1 && o.v !== 2)) return null; delete o.v;
-      const s = publicCopy(Object.assign(newSheet(), o)); s.author = ""; s.place = ""; return s;
+      const o = JSON.parse(unb64url(String(str || ""))); if (!o || (o.v !== 1 && o.v !== 2)) return null;
+      const p = newSheet(); for (const k of SHARE_KEYS) if (o[k] !== undefined) p[k] = o[k]; // nothing else in a link counts: no picture, no id
+      const s = publicCopy(p); s.author = ""; s.place = ""; return s;
     }
     catch (e) { return null; }
   }
@@ -267,5 +275,5 @@
 
   return { SENSORS, POSTURES, LIGHTS, SUPPORTS, KEYS, sensor, posture, fov, equivFocal, round, fmtShutter, parseShutter, fmtAperture, parseAperture, fmtFocal, fmtEV,
     apexToShutter, apexToAperture, headingName, normDeg, fmtCoord, isLatLon, destination, wedge, bearing, distance, fmtHeight, fmtDistance,
-    newId, newSheet, sheetNo, validate, clean, applyExif, gpsToLatLon, AREA_DECIMALS, AREA_RADIUS, PRIVATE_KEYS, coarse, fmtArea, publicCopy, encodeShare, decodeShare, fitImage, fmtDate, exposureLine };
+    newId, newSheet, sheetNo, validate, safeImage, clean, applyExif, gpsToLatLon, AREA_DECIMALS, AREA_RADIUS, PRIVATE_KEYS, coarse, fmtArea, publicCopy, encodeShare, decodeShare, fitImage, fmtDate, exposureLine };
 });

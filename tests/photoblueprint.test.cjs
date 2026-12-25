@@ -101,9 +101,9 @@ const GPS = [[0x0001, 2, 'N'], [0x0002, 5, [[41, 1], [6, 1], [36, 1]]], [0x0003,
     eq(C.decodeShare('nope!'), null); eq(C.decodeShare(''), null);
   });
   await test('core: what everyone sees of a shared sheet: no name, no place, the pin rounded to the town', () => {
-    const s = Object.assign(C.newSheet(), { title: 'Pier', uid: 'u1', author: 'Some Person', place: '12 Some Street', public: true, lat: 41.123456, lon: -81.567891, heading: 42, thumb: 'data:x' });
+    const s = Object.assign(C.newSheet(), { title: 'Pier', uid: 'u1', author: 'Some Person', place: '12 Some Street', public: true, lat: 41.123456, lon: -81.567891, heading: 42, thumb: 'data:image/jpeg;base64,AAAA' });
     const p = C.publicCopy(s);
-    eq(p.author, undefined); eq(p.place, undefined); eq(p.lat, 41.1); eq(p.lon, -81.6); eq(p.uid, 'u1'); eq(p.public, true); eq(p.heading, 42); eq(p.thumb, 'data:x'); eq(p.title, 'Pier');
+    eq(p.author, undefined); eq(p.place, undefined); eq(p.lat, 41.1); eq(p.lon, -81.6); eq(p.uid, 'u1'); eq(p.public, true); eq(p.heading, 42); eq(p.thumb, 'data:image/jpeg;base64,AAAA'); eq(p.title, 'Pier');
     eq(s.lat, 41.123456, 'the owner\'s own copy is untouched'); eq(s.author, 'Some Person');
     for (const k of Object.keys(p)) assert.ok(C.KEYS.includes(k) && !C.PRIVATE_KEYS.includes(k), k);
     eq(C.publicCopy(Object.assign({}, s, { lat: -33.86785, lon: 151.20732 })).lat, -33.9); eq(C.coarse(null), null); eq(C.coarse(41), 41);

@@ -1676,7 +1676,7 @@ const EMOJI=["⚾","🥎","🏈","🏆","🧢","📋","🗂️","📊","📈","�
 const SWATCH=["#1F4E8C","#2E6BE6","#0F8282","#1D7A4D","#677526","#C9561A","#C2362B","#A3334A","#7A4C9E","#151515","#5A6577","#E2B32C"];
 function liveIcon(p){const r=typeof regMatch==="function"?regMatch(p):null;return r?`/apps/icons/${r.id}-192.png`:""}
 function appOf(p){const a=p.app||{};return{live:liveIcon(p),icon:a.icon||"",img:safeAppImg(a.img),color:a.color||getComputedStyle(document.documentElement).getPropertyValue("--a-"+p.area).trim()||"#1F4E8C",launch:a.launch||"",dock:!!a.dock,order:typeof a.order==="number"?a.order:999}}
-function safeAppImg(s){return typeof s==="string"&&/^data:image\/(png|jpeg|webp);base64,/.test(s)?s:null}
+function safeAppImg(s){return typeof s==="string"&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(s)?s:null}
 function launchUrl(p){const a=appOf(p);if(a.launch)return a.launch;const ls=(p.links||[]).filter(l=>/^https?:/.test(l.url));const pick=ls.find(l=>/live|app|site|page|dashboard/i.test(l.label)&&!/claude\.ai\/chat/.test(l.url))||ls.find(l=>!/claude\.ai\/chat/.test(l.url))||ls[0];return pick?pick.url:""}
 function monogram(n){const w=String(n||"?").replace(/[^\w\s']/g," ").split(/\s+/).filter(Boolean);return (w.length>1?w[0][0]+w[1][0]:(w[0]||"?").slice(0,2)).toUpperCase()}
 function iconHTML(p,size=""){const a=appOf(p);return `<span class="ic ${size}" style="--icbg:${esc(a.color)}">${a.img?`<img src="${a.img}" alt="">`:a.live?`<img src="${esc(a.live)}" alt="">`:a.icon?`<span class="emo">${esc(a.icon)}</span>`:`<span class="mono">${esc(monogram(p.name))}</span>`}</span>`}

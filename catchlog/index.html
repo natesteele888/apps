@@ -225,7 +225,13 @@ async function initAuth(){
       try{ if(Cloud.db.enablePersistence) Cloud.db.enablePersistence({ synchronizeTabs:true }).catch(()=>{}); }catch(e){}
     }
     const fromLink = crewFromHash();
-    if(fromLink){ LS.set('cl_crew', fromLink); history.replaceState(null,'',location.pathname); }
+    if(fromLink){
+      history.replaceState(null,'',location.pathname);
+      const had = LS.get('cl_crew');   // a link can come from anyone, so it never switches the crew by itself
+      if(fromLink !== had && confirm(had
+        ? 'Join this crew? This phone is already in a crew and will switch to the one in this link. Your old crew isn’t deleted, but you need its link to go back.'
+        : 'Join this crew? Only say yes if someone you fish with sent you this link.')) LS.set('cl_crew', fromLink);
+    }
     const code = LS.get('cl_crew');
     if(code) startCloud(code); else { phase='crew'; render(); }
   });
@@ -299,9 +305,20 @@ function norm(d){
   d.spots = Array.isArray(d.spots)?d.spots:[]; d.gear = (d.gear && typeof d.gear==='object')?d.gear:{};
   return d;
 }
+/* Anyone with the crew link can write the crew's document, so what comes out of it is checked before it's shown: a picture is an
+   embedded image or one of our photo ids, a number is a number, an avatar is one of ours. */
+const IMAGE = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+const safeImage = (v) => typeof v==='string' && IMAGE.test(v) ? v : null;
+const safePhoto = (v) => typeof v==='string' && /^ph_[a-z0-9]+$/.test(v) ? v : safeImage(v);
+const safeNum = (v) => v==null || v==='' || !Number.isFinite(+v) ? null : +v;
+const rows = (a) => (Array.isArray(a)?a:[]).filter(x => x && typeof x==='object');
 function applyData(d){
   norm(d);
-  state.profiles = d.profiles; state.gearMap = d.gear; state.sessions = d.sessions; state.spots = d.spots;
+  state.profiles = rows(d.profiles).map(p => ({...p, age:safeNum(p.age), photo:safePhoto(p.photo), avatar:AVATARS.includes(p.avatar)?p.avatar:AVATARS[0]}));
+  state.gearMap = d.gear;
+  state.sessions = rows(d.sessions).map(s => ({...s, lat:safeNum(s.lat), lng:safeNum(s.lng),
+    catches: rows(s.catches).map(c => ({...c, weight:safeNum(c.weight), length:safeNum(c.length), photo:safePhoto(c.photo)}))}));
+  state.spots = rows(d.spots).map(sp => ({...sp, lat:safeNum(sp.lat), lng:safeNum(sp.lng)}));
 }
 /* What a failed save says, by why it failed. Nothing typed is lost: trips stay on the phone until they save. */
 function saveFailText(e){
@@ -334,12 +351,13 @@ async function mutate(fn){
 /* ---------- Photos: each one its own small document, loaded when shown ---------- */
 const photoCache = {}; const photoWanted = {};
 function photoSrc(pid){
+  pid = safePhoto(pid);
   if(!pid) return null;
   if(pid.startsWith('data:')) return pid;
   if(photoCache[pid]) return photoCache[pid];
   if(!photoWanted[pid] && Cloud.db){
     photoWanted[pid] = true;
-    photoRef(pid).get().then(s => { if(s.exists){ photoCache[pid] = s.data().img; safeRender(); } }).catch(()=>{});
+    photoRef(pid).get().then(s => { if(s.exists){ photoCache[pid] = safeImage(s.data().img); safeRender(); } }).catch(()=>{});
   }
   return null;
 }
@@ -353,7 +371,7 @@ async function uploadPhoto(dataUrl, opts={}){
     toast('Photo didn’t upload, so it was left off.'); return null;
   }
 }
-function deletePhoto(pid){ if(pid && !pid.startsWith('data:')) photoRef(pid).delete().catch(()=>{}); }
+function deletePhoto(pid){ pid = safePhoto(pid); if(pid && !pid.startsWith('data:')) photoRef(pid).delete().catch(()=>{}); }
 
 /* Don't redraw while someone is typing: a crew-mate's save would wipe what they typed. */
 let pendingRender = false;
@@ -383,7 +401,7 @@ const esc = (s) => (s==null?'':s).toString().replace(/[&<>"']/g, m => ({'&':'&am
 const jsq = (s) => esc(s).replace(/\\/g,'\\\\').replace(/&#39;/g,"\\'");
 const fmtShortDate = (iso) => { if(!iso) return ''; return new Date(iso).toLocaleDateString([], {month:'short', day:'numeric'}); };
 const fmtTime = (iso) => { if(!iso) return ''; return new Date(iso).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}); };
-const imgOr = (pid, fallback) => { const src = photoSrc(pid); return src ? `<img src="${src}" alt="">` : fallback; };
+const imgOr = (pid, fallback) => { const src = photoSrc(pid); return src ? `<img src="${esc(src)}" alt="">` : esc(fallback); };
 
 /* =========================================================
    GLOBAL STATE
@@ -801,7 +819,7 @@ function catchMiniHTML(c, removable){
     <div class="thumb">${imgOr(c.photo,'🐟')}</div>
     <div style="flex:1;min-width:0;"><div class="sp">${esc(c.species)}</div><div class="sub">${fmtTime(c.time)}${tackle?' · '+tackle:''}</div></div>
     <div style="font-weight:800;color:var(--accent);font-size:13px;">${stat}</div>
-    ${removable ? `<button class="x-btn" style="margin-left:6px;" aria-label="Remove catch" onclick="removeDraftCatch('${c.id}')">✕</button>` : ''}
+    ${removable ? `<button class="x-btn" style="margin-left:6px;" aria-label="Remove catch" onclick="removeDraftCatch('${jsq(c.id)}')">✕</button>` : ''}
   </div>`;
 }
 
@@ -879,7 +897,7 @@ function renderGear(){
       <div class="section-title">🧰 Rod &amp; Reel Combos</div>
       ${gearDraft.combos.length ? gearDraft.combos.map(c=>`
         <div class="combo-row"><div><div class="cn">${esc(c.name)}</div><div class="cs">${esc(c.rod)} rod · ${esc(c.reel)} reel</div></div>
-        <button class="x-btn" aria-label="Remove combo" onclick="removeCombo('${c.id}')">✕</button></div>`).join('')
+        <button class="x-btn" aria-label="Remove combo" onclick="removeCombo('${jsq(c.id)}')">✕</button></div>`).join('')
         : `<p class="map-hint">Save the rod and reel you picked above as a combo, so you can tag which setup caught each fish.</p>`}
       <div class="row"><input class="input" id="comboName" placeholder="${gearDraft.rodBrand&&gearDraft.reelBrand?esc(gearDraft.rodBrand+' + '+gearDraft.reelBrand):'Combo name (optional)'}" value="${esc(newComboName)}" oninput="newComboName=this.value" onkeydown="if(event.key==='Enter')addCombo()"><button class="btn btn-secondary" style="width:48px;flex-shrink:0;" onclick="addCombo()">+</button></div>
     </div>
@@ -941,7 +959,7 @@ function rankRowHTML(entry, rank){
   const mine = session.profileId === state.me;
   const tag = mine ? 'button' : 'div';
   return `
-    <${tag} class="rank-row" ${mine?`onclick="openEdit('${session.id}','${c.id}')"`:''}>
+    <${tag} class="rank-row" ${mine?`onclick="openEdit('${jsq(session.id)}','${jsq(c.id)}')"`:''}>
       <div class="rank-badge ${badgeClass}">${badgeContent}</div>
       <div class="rank-thumb">${imgOr(c.photo,'🐟')}</div>
       <div class="rank-mid">
@@ -1007,7 +1025,7 @@ function renderHistory(){
     mine.map(s => `
       <div style="margin-bottom:14px;">
         <div class="section-title">📍 ${esc(s.spotName)||'Unknown spot'} · ${fmtShortDate(s.startTime||s.loggedAt)}</div>
-        ${(s.catches||[]).map(c => `<button class="rank-row" onclick="openEdit('${s.id}','${c.id}')">
+        ${(s.catches||[]).map(c => `<button class="rank-row" onclick="openEdit('${jsq(s.id)}','${jsq(c.id)}')">
             <div class="rank-thumb">${imgOr(c.photo,'🐟')}</div>
             <div class="rank-mid"><p class="rank-species" style="margin:0;">${esc(c.species)}</p>
             <p class="rank-sub" style="margin:0;">${fmtTime(c.time)}${[c.combo,c.bait].filter(Boolean).length?' · '+[c.combo,c.bait].filter(Boolean).map(esc).join(' · '):''}</p></div>
@@ -1216,7 +1234,7 @@ function renderCreateProfileForm(){
 function renderFriendsList(){
   if(state.profiles.length === 0) return gmEmpty("No anglers yet", "Add the first one below to get started.");
   return `<p class="map-hint">Tap your name to fish as you on this phone.</p>` + state.profiles.map(p => `
-      <button class="angler-row ${state.me===p.id?'active':''}" onclick="selectAngler('${p.id}')">
+      <button class="angler-row ${state.me===p.id?'active':''}" onclick="selectAngler('${jsq(p.id)}')">
         <div class="angler-av">${imgOr(p.photo, p.avatar)}</div>
         <div style="flex:1;">
           <div class="angler-name">${esc(p.firstName)} ${esc(p.lastInitial)}.</div>

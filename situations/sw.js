@@ -2,7 +2,7 @@
 // The trainer itself lives in LYBS Ballclub (/lybs-ballclub/ on this same site), so its
 // engine, look and rule files are saved here too, under this app's own cache.
 // A league's settings file (orgs/<slug>.json), its logo and setup.js are saved the first time they load.
-const CACHE = "situations-v22";
+const CACHE = "situations-v23";
 const SHELL = ["./", "manifest.json", "org.js", "/apps/icons/situations-192.png", "/apps/icons/situations-512.png",
   "/lybs-ballclub/js/situations.js", "/lybs-ballclub/css/situations.css",
   "/lybs-ballclub/data/situations.csv", "/lybs-ballclub/data/responsibilities.csv"];
