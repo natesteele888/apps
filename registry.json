@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -1190,12 +1190,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 15, 2026",
-          "t": "New-sponsor sign-up: page, site pop-up, save and invite email",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/941137a902acb7ddba2350b1221158cbc1dcff35"
+          "d": "Dec 25, 2026",
+          "t": "Season sheet: pass sponsors' team asks to the jersey order",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/35a46305d0688812e138faf5976d6684114d1628"
         },
-        "version": "1.12.6",
+        "version": "1.12.7",
         "history": [
+          {
+            "v": "1.12.7",
+            "t": "Season sheet: pass sponsors' team asks to the jersey order"
+          },
           {
             "v": "1.12.6",
             "t": "New-sponsor sign-up: page, site pop-up, save and invite email"
@@ -1211,10 +1215,6 @@
           {
             "v": "1.12.3",
             "t": "Sponsor pop-up: never show the sign-up form twice"
-          },
-          {
-            "v": "1.12.2",
-            "t": "Sponsor pop-up on phones: hide the Help button while open, roomier card page"
           }
         ],
         "caps": [
