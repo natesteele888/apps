@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   const C = window.SPCore, X = window.SPExif, F = window.SPFigures, S = window.SPStore, L = window.L;
-  const VERSION = "1.3.0", APP_URL = "https://natesteele888.github.io/apps/photoblueprint/";
+  const VERSION = "1.3.1", APP_URL = "https://natesteele888.github.io/apps/photoblueprint/";
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const view = $("#view"), nav = $("#nav"), feedEl = $("#feed"), toastEl = $("#toast");
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -32,7 +32,7 @@
   const photoSize = z => z >= 13 ? 64 : z >= 9 ? 48 : 34;
   function photoIcon(s, size, cls) {
     const pt = Math.round(size * 0.18);
-    return L.divIcon({ className: "", html: `<div class="photopin ${cls || ""}" style="width:${size}px;height:${size}px"><img src="${s.thumb}" alt="">${cls === "me" ? '<i class="minedot" title="Yours"></i>' : ""}</div>`, iconSize: [size, size + pt], iconAnchor: [size / 2, size + pt] });
+    return L.divIcon({ className: "", html: `<div class="photopin ${cls || ""}" style="width:${size}px;height:${size}px"><img src="${esc(s.thumb)}" alt="">${cls === "me" ? '<i class="minedot" title="Yours"></i>' : ""}</div>`, iconSize: [size, size + pt], iconAnchor: [size / 2, size + pt] });
   }
   function makeMap(el, opts) {
     const m = L.map(el, Object.assign({ zoomControl: true, attributionControl: true, worldCopyJump: true }, opts || {}));
@@ -76,7 +76,7 @@
     if (!S.cloud.user) return;
     const recs = await S.local.all(); let n = 0;
     for (const r of recs) if (r.pending) {
-      try { await S.cloud.publish(r, r.image); r.pending = false; r.published = true; r.uid = S.cloud.user.uid; await S.local.put(r); n++; } catch (e) {}
+      try { await S.cloud.publish(r, C.safeImage(r.image)); r.pending = false; r.published = true; r.uid = S.cloud.user.uid; await S.local.put(r); n++; } catch (e) {}
     }
     if (n) { state.mine = null; state.pub = null; toast(n === 1 ? "1 sheet published" : n + " sheets published"); if (/^#(map|sheets)?$/.test(location.hash || "#")) route(); }
   }
@@ -208,7 +208,7 @@
   }
   function card(s) {
     const sub = s._local && !s._published && !s.public ? '<small class="draft">On this phone only</small>' : (s._pending ? '<small class="draft">Waiting for signal</small>' : (s.author && !isMine(s) ? `<small class="by">${esc(s.author)}</small>` : `<small>${esc(C.fmtDate(s.taken) || "")}</small>`));
-    return `<a class="card" href="#s/${esc(s.id)}"><div class="ph">${s.thumb ? `<img src="${s.thumb}" alt="" loading="lazy">` : ""}<span class="no">${esc(C.sheetNo(s.id))}</span><span class="pose" aria-hidden="true">${F.svg(s.posture, { size: 34 })}</span></div>
+    return `<a class="card" href="#s/${esc(s.id)}"><div class="ph">${s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy">` : ""}<span class="no">${esc(C.sheetNo(s.id))}</span><span class="pose" aria-hidden="true">${F.svg(s.posture, { size: 34 })}</span></div>
       <div class="cap"><b>${esc(s.title || "Untitled")}</b><small>${esc(C.exposureLine(s) || C.posture(s.posture).name)}</small>${sub}</div></a>`;
   }
 
@@ -218,7 +218,7 @@
     if (!s) {
       view.innerHTML = `<a class="back" href="#sheets">${ICONS.back} Sheets</a><p class="hint">Loading…</p>`;
       rec = await S.local.get(id);
-      if (rec) { s = Object.assign(C.clean(rec), { _local: true, _pending: !!rec.pending, _published: !!rec.published }); image = rec.image || ""; }
+      if (rec) { s = Object.assign(C.clean(rec), { _local: true, _pending: !!rec.pending, _published: !!rec.published }); image = C.safeImage(rec.image); }
       else {
         try { s = await S.cloud.getSheet(id); } catch (e) { view.innerHTML = `<a class="back" href="#sheets">${ICONS.back} Sheets</a>` + signalCard(); wireSignal(() => route()); return; }
         if (!s) { view.innerHTML = `<a class="back" href="#sheets">${ICONS.back} Sheets</a><div class="empty"><p class="lbl">Not here</p><p>This sheet was taken down or the link is wrong.</p></div>`; return; }
@@ -233,7 +233,7 @@
     const approx = !!(s._approx || shared);
     view.innerHTML = `<a class="back" href="${shared ? "#map" : "#sheets"}">${ICONS.back} ${shared ? "Map" : "Sheets"}</a>
     <article class="sheet" aria-label="Shot sheet ${esc(C.sheetNo(s.id))}">
-      <div class="photo" id="photo">${image || s.thumb ? `<img src="${image || s.thumb}" class="${image ? "" : "lo"}" alt="${esc(s.title)}">` : `<div class="noimg">${shared ? "The picture stays with its photographer.<br>This link carries the sheet." : "No picture"}</div>`}
+      <div class="photo" id="photo">${image || s.thumb ? `<img src="${esc(image || s.thumb)}" class="${image ? "" : "lo"}" alt="${esc(s.title)}">` : `<div class="noimg">${shared ? "The picture stays with its photographer.<br>This link carries the sheet." : "No picture"}</div>`}
         <i class="corner a"></i><i class="corner b"></i><i class="corner c"></i><i class="corner d"></i><div class="figbox" title="${esc(F.label(s.posture))}">${F.svg(s.posture, { size: 58 })}</div></div>
       <div class="tb">
         <div class="title"><span class="lbl">Title</span><b>${esc(s.title || "Untitled")}</b></div>
@@ -298,7 +298,7 @@
     setNav("new");
     if (id) {
       const rec = await S.local.get(id);
-      if (rec) { state.draft = C.clean(rec); state.image = rec.image || ""; state.draft._published = !!rec.published; }
+      if (rec) { state.draft = C.clean(rec); state.image = C.safeImage(rec.image); state.draft._published = !!rec.published; }
       else {
         let s = null; try { s = await S.cloud.getSheet(id); } catch (e) {}
         if (!s || !isMine(s)) { view.innerHTML = `<div class="empty"><p class="lbl">Not yours to edit</p><a class="btn" href="#sheets">Sheets</a></div>`; return; }
@@ -316,7 +316,7 @@
     view.innerHTML = `<a class="back" href="${editing ? "#s/" + esc(d.id) : "#sheets"}">${ICONS.back} ${editing ? "Sheet" : "Sheets"}</a>
     <form id="ed" novalidate>
       <section class="panel"><h2>1 · The photo</h2>
-        <label class="drop" id="drop">${state.draft.thumb ? `<img src="${state.image || d.thumb}" alt="">` : `<div>${ICONS.photo.replace("<svg", '<svg fill="none" stroke="currentColor"')}<div class="lbl">Tap to add the photo</div><small class="hint">Camera, lens and exposure fill in from the file when it has them.</small></div>`}<input type="file" id="file" accept="image/*"></label>
+        <label class="drop" id="drop">${state.draft.thumb ? `<img src="${esc(state.image || d.thumb)}" alt="">` : `<div>${ICONS.photo.replace("<svg", '<svg fill="none" stroke="currentColor"')}<div class="lbl">Tap to add the photo</div><small class="hint">Camera, lens and exposure fill in from the file when it has them.</small></div>`}<input type="file" id="file" accept="image/*"></label>
         <div class="chips" id="chips">${state.chips.map(c => `<span>${esc(c)}</span>`).join("")}</div>
         <label class="field" style="margin-top:12px"><span class="lbl">Title</span><input data-k="title" value="${esc(d.title)}" maxlength="120" placeholder="What the photo is" autocomplete="off"></label>
       </section>

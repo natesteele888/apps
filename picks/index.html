@@ -532,7 +532,7 @@ function gameCard(id,g,mine){
   const ex=S.extra[S.sel]&&S.extra[S.sel][id];
   const side=(t,cls)=>{const rec=ex&&ex[cls==="hm"?"home":"away"];const r=rec&&rec.records&&rec.records.total||"";const isMine=mine[id]===t.abbr;const res=g.done&&isMine?(g.winner===t.abbr?" right":" wrong"):"";
     const who=seen?Object.entries(all).filter(([u,p])=>p[id]===t.abbr).map(([u])=>S.players[u]?S.players[u].name:"?"):[];
-    return `<button class="side ${cls}${isMine?" mine":""}${res}" data-g="${id}" data-t="${esc(t.abbr)}" ${seen?"disabled":""} aria-pressed="${isMine}" aria-label="${esc(t.city+" "+t.name)}${r?", "+esc(r):""}${isMine?", your pick":""}">
+    return `<button class="side ${cls}${isMine?" mine":""}${res}" data-g="${esc(id)}" data-t="${esc(t.abbr)}" ${seen?"disabled":""} aria-pressed="${isMine}" aria-label="${esc(t.city+" "+t.name)}${r?", "+esc(r):""}${isMine?", your pick":""}">
       <span class="badge" style="background:${esc(t.color)};color:${contrast(t.color)}">${esc(t.abbr)}</span>
       <span class="tname">${esc(t.name)}<small>${esc(t.city)}</small></span>
       ${r?`<span class="trec">${esc(r)}</span>`:""}

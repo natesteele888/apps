@@ -120,7 +120,7 @@
   };
   /* The full picture for a sheet (a data URL), or "" when it can't be read. */
   cloud.getImage = async function (id) {
-    try { const d = await db().collection("sp_images").doc(id).get(); return d.exists ? (d.data().data || "") : ""; }
+    try { const d = await db().collection("sp_images").doc(id).get(); return d.exists ? C.safeImage(d.data().data) : ""; }
     catch (e) { return ""; }
   };
   /* Writes a sheet to the cloud: always to my sheets, to everyone's when it is public (and removes it there when it isn't). */

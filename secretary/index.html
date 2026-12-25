@@ -608,6 +608,8 @@ const DB = (() => {
     get: (store, key) => tx(store, 'readonly', s => req(s.get(key))),
     all: store => tx(store, 'readonly', s => req(s.getAll())),
     del: (store, key) => tx(store, 'readwrite', s => { s.delete(key); }),
+    keys: store => tx(store, 'readonly', s => req(s.getAllKeys())),
+    clear: store => tx(store, 'readwrite', s => { s.clear(); }),
     audioFor: meetingId => tx('audio', 'readonly', s => req(s.getAll(IDBKeyRange.bound([meetingId, 0], [meetingId, Infinity])))),
     delAudio: meetingId => tx('audio', 'readwrite', s => { s.delete(IDBKeyRange.bound([meetingId, 0], [meetingId, Infinity])); }),
   };
@@ -916,8 +918,39 @@ $('#btnSettings').onclick = async () => {
   if (M) await saveNow(); go('settings');
 };
 
+/* ---------- recently deleted ----------
+   A deleted meeting (with its audio) stays on this device for 30 days, in the kv store. Deleting still reaches the other
+   devices the same way as before; bringing one back saves it under a new id, so that delete can't take it away again. */
+const TRASH_DAYS = 30;
+async function trashList(){
+  const all = (await DB.get('kv', 'trash')) || [], keep = all.filter(t => Date.now() - Date.parse(t.at) < TRASH_DAYS * 864e5);
+  if (keep.length !== all.length) { for (const t of all) if (!keep.includes(t)) await DB.delAudio(t.m.id); await DB.put('kv', keep, 'trash'); }
+  return keep;
+}
+async function trashPut(m){
+  const rest = (await trashList()).filter(t => t.m.id !== m.id);
+  await DB.put('kv', [{ m, at: new Date().toISOString() }, ...rest], 'trash'); await DB.del('meetings', m.id);
+}
+async function trashForget(id){
+  await DB.delAudio(id); await DB.put('kv', (await trashList()).filter(t => t.m.id !== id), 'trash');
+}
+async function trashRestore(id){
+  const t = (await trashList()).find(x => x.m.id === id); if (!t) return;
+  const m = { ...t.m, id: uid(), updated: new Date().toISOString() }; delete m.liveDevice; delete m.liveDeviceName;
+  await DB.put('meetings', m);
+  for (const rec of await DB.audioFor(id)) await DB.put('audio', { ...rec, meetingId: m.id });
+  await trashForget(id); cloudSchedulePush(m.id);
+}
+function trashHTML(bin){
+  return !bin.length ? '' : `<details class="howto" style="margin-top:18px"><summary>Recently deleted (${bin.length})</summary>
+    <p class="sub" style="font-size:13px">Kept on this ${DEVICE.name} for ${TRASH_DAYS} days after you delete them.</p>
+    <div class="mlist">${bin.map(t => `<div class="mrow"><div class="t"><b>${esc(t.m.type)} — ${esc(fmtDateShort(t.m.date))}</b><span>Deleted ${esc(new Date(t.at).toLocaleDateString())}</span></div>
+      <button class="btn sm" data-restore="${esc(t.m.id)}" type="button">Bring back</button><button class="btn sm ghost" data-forget="${esc(t.m.id)}" type="button">Delete for good</button></div>`).join('')}</div></details>`;
+}
+
 /* ---------- HOME ---------- */
 async function renderHome(){
+  const bin = await trashList();
   const list = (await DB.all('meetings')).sort((a,b) => (b.date||'').localeCompare(a.date||'') || b.created.localeCompare(a.created));
   const support = [];
   if (!SR && SETTINGS.liveTranscript) support.push('<b>Live transcript needs Chrome or Microsoft Edge.</b> This browser can still record audio and take notes, but words won’t appear on screen.');
@@ -955,10 +988,11 @@ async function renderHome(){
           <div class="t"><b>${esc(m.type)} — ${esc(fmtDateShort(m.date))}</b>
             <span>${m.agenda.length} agenda items · ${m.items.length} captures · ${m.segments.length} transcript lines${m.activeSec ? ' · ' + fmtClock(m.activeSec) + ' recorded' : ''}</span></div>
           <span class="status ${m.status === 'ended' ? 'ended' : m.status === 'live' ? 'live' : 'setup'}">${m.status === 'ended' ? 'Ended' : liveElsewhere(m) ? 'Live on ' + esc(m.liveDeviceName || 'other device') : m.status === 'live' ? 'Interrupted' : 'Not started'}</span>
-          <button class="btn sm" data-open="${m.id}">${m.status === 'ended' ? 'Review' : liveElsewhere(m) ? 'Follow' : m.status === 'live' ? 'Resume' : 'Open'}</button>
-          <button class="icon-btn" data-del="${m.id}" title="Delete meeting">✕</button>
+          <button class="btn sm" data-open="${esc(m.id)}">${m.status === 'ended' ? 'Review' : liveElsewhere(m) ? 'Follow' : m.status === 'live' ? 'Resume' : 'Open'}</button>
+          <button class="icon-btn" data-del="${esc(m.id)}" title="Delete meeting">✕</button>
         </div>`).join('') : `<div class="empty">${Cloud.on ? 'Your Google account has no meetings yet. To bring the laptop’s meetings here, open this app on the laptop, sign in and use <b>Import backup</b>. Or start' : 'No meetings yet. Start'} one with <b>New meeting</b> — set the agenda and attendance before people arrive.</div>`}
     </div>
+    ${trashHTML(bin)}
     <p class="sub" style="margin-top:26px;font-size:13px">${Cloud.on ? 'Meetings and settings sync privately through your ' + (Cloud.backend === 'firebase' ? 'Google' : 'Claude') + ' account. Audio stays on the device that recorded it.' : 'Everything stays in this browser on this ' + DEVICE.name + ', including the audio.'} Nothing is uploaded except the words Chrome sends to Google’s speech service while the live transcript is running (see Roster &amp; Settings to try on-device mode).</p>
     <div id="lockRow" class="lockrow"></div>
     <p style="margin-top:14px"><button class="btn sm ghost" id="btnHealth" type="button">Something wrong?</button></p>`;
@@ -972,10 +1006,12 @@ async function renderHome(){
   });
   app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     const m = list.find(x => x.id === b.dataset.del);
-    confirmModal('Delete this meeting?', `${esc(m.type)} — ${esc(fmtDateShort(m.date))}. ${Cloud.on ? 'It’s removed from all your devices' : 'The transcript, captures and audio on this ' + DEVICE.name + ' are removed'} for good. Download a backup first if you might need it.`, 'Delete', async () => {
-      await DB.del('meetings', m.id); await DB.delAudio(m.id); await cloudDelete(m.id); renderHome();
+    confirmModal('Delete this meeting?', `${esc(m.type)} — ${esc(fmtDateShort(m.date))}. ${Cloud.on ? 'It’s removed from all your devices' : 'The transcript, captures and audio on this ' + DEVICE.name + ' are removed'}. You can bring it back from <b>Recently deleted</b> on this ${DEVICE.name} for ${TRASH_DAYS} days.`, 'Delete', async () => {
+      await trashPut(m); await cloudDelete(m.id); renderHome();
     });
   });
+  app.querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => { await trashRestore(b.dataset.restore); toast('That meeting is back.'); renderHome(); });
+  app.querySelectorAll('[data-forget]').forEach(b => b.onclick = () => confirmModal('Delete it for good?', `This can’t be undone. The audio on this ${DEVICE.name} goes too.`, 'Delete for good', async () => { await trashForget(b.dataset.forget); renderHome(); }));
   $('#impFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
@@ -2513,6 +2549,7 @@ async function cloudSignIn(){
 }
 async function cloudSignOut(){ try { await window.firebase.auth().signOut(); } catch(e){} }
 function cloudDenied(){
+  Cloud.refused = Cloud.uid || Cloud.refused;   // kept for the lock screen: signing out below sets the state to 'signedout'
   cloudStop(); Cloud.state = 'denied'; drawSyncBar();
   toast('These meetings are private to their owner, so that account can’t sync here.', 6000);
   try { window.firebase.auth().signOut(); } catch(e){}
@@ -2567,8 +2604,8 @@ async function cloudReconcile(id, l, c){
   if (c.deleted) {
     if (base && base.rev === c.rev) return false;
     if (isDirty(l) && base) { await cloudPush(l); return false; }   // edited here after the delete elsewhere: keep it
-    await DB.del('meetings', id); await DB.delAudio(id); delete Cloud.base[id]; saveBase();
-    if (M && M.id === id && !Engine.running) { M = null; if (view !== 'home') go('home'); toast('That meeting was deleted on your other device.'); }
+    await trashPut(l); delete Cloud.base[id]; saveBase();
+    if (M && M.id === id && !Engine.running) { M = null; if (view !== 'home') go('home'); toast('That meeting was deleted on your other device. It’s under Recently deleted for 30 days.', 5000); }
     return true;
   }
   if (base && c.rev === base.rev) { if (isDirty(l)) await cloudPush(l); return false; }
@@ -2709,10 +2746,35 @@ function drawSyncBar(){
   const el = document.getElementById('syncBar'); if (!el) return;
   const s = syncText();
   el.className = 'syncbar ' + s.cls;
-  el.innerHTML = `<span>${s.html}</span><span class="row" style="gap:6px">${s.btn === 'signin' ? `<button class="btn sm primary" id="btnSignIn" type="button">Sign in with Google</button>` : ''}${Cloud.on ? `<button class="btn sm ghost" id="btnSyncNow" type="button">Sync now</button>` : ''}${s.btn === 'signout' ? `<button class="btn sm ghost" id="btnSignOut" type="button" title="${esc(Cloud.email)}">Sign out</button>` : ''}</span>`;
+  el.innerHTML = `<span>${s.html}</span><span class="row" style="gap:6px">${s.btn === 'signin' ? `<button class="btn sm primary" id="btnSignIn" type="button">Sign in with Google</button>` : ''}${Cloud.on ? `<button class="btn sm ghost" id="btnSyncNow" type="button">Sync now</button>` : ''}${s.btn === 'signout' ? `<button class="btn sm ghost" id="btnSignOut" type="button" title="${esc(Cloud.email)}">Sign out</button><button class="btn sm ghost" id="btnSignOutWipe" type="button">Sign out and remove meetings from this ${DEVICE.name}</button>` : ''}</span>`;
   const b = document.getElementById('btnSyncNow'); if (b) b.onclick = syncNowPressed;
   const si = document.getElementById('btnSignIn'); if (si) si.onclick = cloudSignIn;
   const so = document.getElementById('btnSignOut'); if (so) so.onclick = () => confirmModal('Sign out on this device?', `Your meetings stay on this ${DEVICE.name}, but stop syncing until you sign in again.`, 'Sign out', cloudSignOut);
+  const sw = document.getElementById('btnSignOutWipe'); if (sw) sw.onclick = wipePressed;
+}
+/* Sign out and take everything off this device. Only after a sync that finished with every meeting saved to the account, so
+   nothing that was only here is lost by surprise. The audio never syncs, so the question says it goes. */
+async function wipePressed(){
+  const recs = new Set((await DB.keys('audio')).map(k => k[0])).size, bin = (await trashList()).length;
+  confirmModal('Sign out and remove meetings?', `First everything syncs to your Google account. Then the meetings, roster and settings come off this ${DEVICE.name}. They stay in your account, so signing in again brings them back.`
+    + (recs ? ` <b>The audio for ${recs} meeting${recs > 1 ? 's' : ''} is only on this ${DEVICE.name} and will be gone for good.</b> Save it to Drive first if you need it.` : '')
+    + (bin ? ' Meetings under Recently deleted go for good too.' : '') + (SETTINGS.minutesBridgeKey ? ' You’ll have to type the minutes email key in again.' : ''), 'Sign out and remove', signOutAndRemove);
+}
+async function signOutAndRemove(){
+  Cloud.state = 'syncing'; drawSyncBar();
+  const done = await Promise.race([cloudFlush().then(() => cloudSyncAll()).then(() => true), new Promise(res => setTimeout(() => res(false), 30000))]);
+  const unsaved = (await DB.all('meetings')).filter(isDirty).length;
+  if (!done || !Cloud.on || Cloud.state !== 'ok' || unsaved) {
+    openModal(`<h3>Nothing was removed</h3><p style="color:var(--text-2)">The sync with your Google account didn’t finish${unsaved ? `, and ${unsaved} meeting${unsaved > 1 ? 's have' : ' has'} changes saved only on this ${DEVICE.name}` : ''}. Everything is still here and you weren’t signed out by this. Check your connection and try again.</p><div class="foot"><button class="btn primary" id="qYes">OK</button></div>`);
+    $('#qYes').onclick = closeModal; return;
+  }
+  clearTimeout(Cloud.syncTimer); clearTimeout(Cloud.pushTimer); clearTimeout(saveTimer);
+  cloudStop(); await Cloud.chain;   // let a sync that was already running finish, so it can't write a meeting back
+  M = null; for (const store of ['meetings', 'audio', 'kv']) await DB.clear(store);
+  try { localStorage.removeItem(LOCK_KEY); } catch(e){}
+  await cloudSignOut();
+  toast(`Signed out. The meetings are off this ${DEVICE.name}.`, 4000); go('home');
+  setTimeout(() => location.reload(), 2500);   // a fresh start clears what was still in memory
 }
 
 async function exportAllMeetings(){
@@ -2806,12 +2868,25 @@ async function tryUnlock(){
   lockBusy = false;
 }
 $('#lockGo').onclick = tryUnlock;
+/* The Google way in opens the app only once the database itself has let that account in: a sync, run now, that ends 'ok' for the
+   account that just signed in. No signal, a sync error or anyone else's account leaves it locked. */
 $('#lockGoogle').onclick = async () => {
-  try { await fbLoad(); const fb = window.firebase; if (!fb.apps.length) fb.initializeApp(FB_CONFIG);
+  const say = t => { $('#lockMsg').textContent = t; }, wait = ms => new Promise(res => setTimeout(res, ms));
+  const noSignal = 'Couldn’t reach Google to check that account, so it stays locked. Use your fingerprint, or try again with a connection.';
+  try { await fbLoad(); } catch(e){ say(noSignal); return; }
+  try {
+    const fb = window.firebase; if (!fb.apps.length) fb.initializeApp(FB_CONFIG);
+    if (Cloud.state === 'offline') await initFirebaseCloud();   // the app opened with no signal, so the sync never started
+    Cloud.refused = null;
     const p = new fb.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
-    const r = await fb.auth().signInWithPopup(p);
-    if (r && r.user) { await Cloud.chain; await cloudSyncAll(); if (Cloud.state !== 'denied') unlock(); }
-  } catch(e){ $('#lockMsg').textContent = 'Google sign-in didn’t finish. Try again.'; }
+    const r = await fb.auth().signInWithPopup(p), id = r && r.user && r.user.uid; if (!id) throw new Error('no account');
+    say('Checking that account…');
+    const mine = () => Cloud.on && Cloud.uid === id;
+    for (let i = 0; i < 50 && !mine() && Cloud.refused !== id; i++) await wait(100);
+    if (mine()) { Cloud.state = 'syncing'; await Promise.race([cloudSyncAll(), wait(30000)]); }
+    if (mine() && Cloud.state === 'ok') unlock();
+    else say(Cloud.refused === id ? 'That Google account can’t open these meetings. Try the right one, or use your fingerprint.' : noSignal);
+  } catch(e){ say(e && /network/.test(e.code || '') ? noSignal : 'Google sign-in didn’t finish. Try again.'); }
 };
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {

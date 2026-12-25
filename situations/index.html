@@ -199,6 +199,8 @@ footer .btn{margin-top:8px}
       if (!window.Situations) return fail();
       window.Situations.ensureLoaded(false).then(function (d) {
         if (!d || !d.situations || !d.situations.length) return fail();
+        // A link can point at anyone's play file, and the trainer puts the ball's spot straight into the drawing, so it must be a number.
+        d.situations.forEach(function (s) { s.ball_x = +s.ball_x || 0; s.ball_y = +s.ball_y || 0; });
         window.Situations.render(host);
       }).catch(fail);
     };
