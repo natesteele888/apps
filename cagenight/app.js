@@ -600,7 +600,7 @@ function S_hit() {
   <div class="trio">${stat(h?.up == null ? "--" : r0(h.up) + "°", h && kind(h.up) || "launch angle")}${stat(h && h.up != null && real(h) ? r0(fly(h).ft) + " ft" : "--", "est. carry")}${stat(h ? where(h) : "--", "direction")}</div>
   ${h ? `<div class="row sm"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button>${p.bat && p.bat !== h.bat ? `<button data-act="batfix">It was the ${p.bat} bat</button>` : ""}</div>` : ""}</section>
   ${menOn() && !db.cfg.game ? (q => `<!--card--><div class="lab"><b>Against the fielders</b></div><div class="trio">${stat(`${q.h} for ${q.ab}`, "tonight")}${stat(q.xb, "doubles, triples")}${stat(q.hr, "home runs")}</div><p class="dim small">Pretend fielders, not a real game.</p>`)(line(mine)) : ""}
-  ${t ? `<!--card--><div class="lab"><b>${esc(p.name)} tonight</b></div><div class="trio">${stat(r1(t.top), "top tonight")}${stat(r1(t.half), "best half average")}${stat(t.n, "hits")}</div>
+  ${t ? `<!--card--><div class="lab"><b>${esc(p.name)} tonight</b></div><div class="trio">${stat(r1(t.top), "top tonight")}${stat(r1(t.half), "best half avg")}${stat(t.n, "hits")}</div>
   <div class="row"><button data-look="${p.id}">How ${esc(p.name)} did</button>${anyReel(p.id, s.id) ? `<button data-top="all">Top hits</button>` : ""}</div>${before && t.n >= 5 && before.n >= 5 ? `<p class="dim">Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:260px"></canvas>` : ""}` : ""}
   <div class="row tools">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}</div>`;
 }
