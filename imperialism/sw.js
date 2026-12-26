@@ -1,6 +1,6 @@
 // NFL Imperialism: network first, so updates show up right away; falls back to the last saved copy when offline.
 // The game in progress lives in localStorage, never here.
-const CACHE = "imperialism-v5";
+const CACHE = "imperialism-v6";
 const SHELL = ["./", "manifest.json", "/apps/icons/imperialism-192.png", "/apps/icons/imperialism-512.png", "/apps/install.js", "/apps/health.js"];
 self.addEventListener("install", e => {
   self.skipWaiting();

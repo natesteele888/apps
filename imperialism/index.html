@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NFL Imperialism</title>
-<meta name="claude:search" content="A map conquest game for all 32 NFL teams, played alongside Madden. Spin a wheel to pick the invading team, spin a football for a direction, play the neighbor and tap who won, and the winner takes over the loser's states until one team owns the whole U.S. map. Spin a new team each round, or keep one team all game. A colorful map on a green turf field with a gold leaderboard of land percentages. Also called an imperialism map or territory takeover game.">
+<meta name="claude:search" content="A map conquest game for all 32 NFL teams, played alongside Madden. Spin a wheel to pick the invading team, spin a football for a direction, play the neighbor and tap who won, and the winner takes over the loser's states until one team owns the whole U.S. map. Spin a new team each round, or keep one team all game. Add the players' names and their picks to win it all. A colorful map on a green turf field with a gold leaderboard of land percentages. Also called an imperialism map or territory takeover game.">
 <meta name="description" content="Spin for an NFL team, spin a direction, play the matchup, and take over the map until one team owns the whole country. A fan-made game.">
 <meta name="theme-color" content="#2a6b3c">
 <meta name="mobile-web-app-capable" content="yes">
@@ -81,11 +81,23 @@ h2{font:400 clamp(24px,1.7vw + 14px,50px)/1.05 Graduate,Rockwell,serif;margin:0;
 .board{grid-area:board;padding-top:10px;container-type:inline-size}
 .board h3{white-space:nowrap;gap:8px;font:400 min(clamp(18px,.5vw + 14px,26px),8.4cqw)/1 Graduate,Rockwell,serif;margin:0 0 8px;display:flex;justify-content:space-between;align-items:baseline}
 .board h3 span{font:600 clamp(15px,.4vw + 11px,20px)/1 "Barlow Condensed","Arial Narrow",sans-serif;color:var(--dim)}
+.board h3 button{margin-left:auto;min-height:36px;padding:0 13px;border-radius:99px;background:#fff;color:var(--ink);font:700 16px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+@container(max-width:320px){.board h3{flex-wrap:wrap;row-gap:8px}.board h3 button{width:100%;min-height:32px}}
+#who{width:min(94vw,520px);max-height:92dvh;overflow:auto;margin:auto;padding:22px 18px 20px;border:3px solid #fff;border-radius:18px;background:#1d5230;color:#fff;text-align:center;box-shadow:0 20px 60px #000a}#who::backdrop{background:#06130bbf}#who[open]{animation:pop .3s cubic-bezier(.2,1.4,.4,1)}
+#count{display:flex;gap:6px;margin:16px 0 12px}#count button{flex:1;min-height:46px;border-radius:10px;background:#0b221470;font-size:20px;font-weight:700}#count button[aria-pressed=true]{background:#fff;color:var(--ink)}
+#whoSay{margin:0 0 12px;color:var(--dim);font-size:18px;line-height:1.25;text-wrap:balance}
+#seats{display:grid;gap:8px;margin-bottom:16px}.seat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:6px;padding:6px 6px 6px 12px;border-radius:12px;background:linear-gradient(90deg,var(--k) 6px,#0b221459 6px)}
+.seat input,.seat select{width:100%;min-height:46px;border:0;border-radius:8px;padding:0 10px;background:#fff;color:var(--ink);font:600 18px/1 "Barlow Condensed","Arial Narrow",sans-serif;color-scheme:light;text-overflow:ellipsis}.seat :focus-visible{outline:3px solid var(--flag);outline-offset:1px}.seat ::placeholder{color:#5c6b61;opacity:1}
+#who .acts{width:100%}#who .acts button{font-size:22px;min-height:54px}#skip{flex:.6!important;--c:#0b221480;--t:#fff}
 ol{list-style:none;margin:0;padding:0;display:grid;gap:3px}
 li{display:grid;grid-template-columns:1.2em 1.6em minmax(0,1fr) auto;align-items:center;gap:min(7px,2.2cqw);padding:2px min(10px,3.4cqw) 2px 5px;min-height:30px;border-radius:7px;background:#0b22142e;font-size:clamp(15px,6cqw,18px);position:relative}
 li>b{font-weight:700;font-variant-numeric:tabular-nums;font-size:1.1em}
 li>i{font-style:normal;text-align:right;opacity:.8;font-variant-numeric:tabular-nums}
-li>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.picks{display:flex;flex-wrap:wrap;gap:3px 4px;padding:1px 0 4px}
+.picks em{display:inline-flex;align-items:center;gap:3px;max-width:100%;padding:1px 8px 1px 5px;border-radius:99px;background:var(--k);color:#fff;font:700 15px/1.25 "Barlow Condensed","Arial Narrow",sans-serif;white-space:nowrap;box-shadow:0 0 0 1.5px #fff}
+.picks svg{flex:none;width:13px;height:13px;fill:#ffe04d}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 li .mini{width:1.65em;height:auto;display:block}.mini{filter:drop-shadow(0 0 1px #fffc)}#head .mini{height:1.15em;width:auto;vertical-align:-.24em;margin-right:.3em}
 li.gold{color:#2b1c00;background:linear-gradient(180deg,#ffe88a,#f6c12c 52%,#dc9d12);min-height:36px;font-size:clamp(15px,6cqw,20px);font-weight:700;box-shadow:inset 0 1px 0 #fff9,0 2px 0 #0004}
 li.gold>i{opacity:1}
@@ -115,8 +127,9 @@ li.first::after{content:"";position:absolute;inset:0;border-radius:7px;backgroun
 <header><h1>NFL Imperialism</h1><button id="undo" type="button" disabled>Undo</button><button id="mute" type="button" aria-label="Sound on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19Z" fill="currentColor"/><path class="w" d="M15 9.2q2.4 2.8 0 5.6M18 6.5q4.8 5.5 0 11"/><path class="x" d="m15.5 9.5 5 5m0-5-5 5"/></svg></button><button id="again" type="button">New game</button></header>
 <section class="map" aria-label="Map of the United States"><svg id="map" viewBox="-72 -6 1044 622" preserveAspectRatio="xMidYMid meet"></svg><div id="tip" role="status"></div></section>
 <section class="play"><h2 id="head" aria-live="polite">Who's invading?</h2><p id="say">Spin the wheel to pick a team.</p><div class="mode" id="mode" role="group" aria-label="How teams are picked"><button id="modeNew" type="button">New team each round</button><button id="modeKeep" type="button">Keep my team</button></div><div class="stage" id="stage"></div><div class="acts" id="acts"></div></section>
-<section class="board"><h3>Land leaders <span id="freeland"></span></h3><ol id="rows"></ol><p class="fine">A fan-made game. Not connected to the NFL, its teams or Madden.</p></section>
+<section class="board"><h3>Land leaders <span id="freeland"></span><button id="edit" type="button">Add players</button></h3><ol id="rows"></ol><p class="fine" id="outs" hidden></p><p class="fine">A fan-made game. Not connected to the NFL, its teams or Madden.</p></section>
 </div>
+<dialog id="who" aria-labelledby="whoHead"><h2 id="whoHead">Who's playing?</h2><div id="count" role="group" aria-label="Number of players"></div><p id="whoSay" role="status"></p><div id="seats"></div><div class="acts"><button id="skip" type="button">Skip</button><button id="ready" type="button">Let's play</button></div></dialog>
 <canvas id="party" aria-hidden="true"></canvas>
 <script>{
 // id, city, name, main color, second color, starting land
@@ -210,12 +223,12 @@ TEAMS.forEach(t=>t.ink=con(t.c1,t.c2)>=3.4?t.c2:con(t.c1,"#ffffff")>=3?"#ffffff"
 const FREE="#aeb4b0",el=(n,a={},p)=>{const e=document.createElementNS(SVGNS,n);for(const k in a)e.setAttribute(k,a[k]);p?.append(e);return e};
 
 /* ---------- the game being played, kept in this browser ---------- */
-const fresh=()=>({v:1,own:startMap(),phase:"team",att:-1,dir:-1,hit:-1,games:0,last:"",undo:[],mute:false,keep:false,mine:-1});
+const fresh=()=>({v:1,own:startMap(),phase:"team",att:-1,dir:-1,hit:-1,games:0,last:"",undo:[],mute:false,keep:false,mine:-1,who:[],asked:false});
 const good=s=>s&&s.v===1&&Array.isArray(s.own)&&s.own.length===U.length&&s.own.every(o=>o>=-1&&o<TEAMS.length)&&["team","dir","swap","match","win"].includes(s.phase);
 let S=fresh(),busy=false;
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch{return null}};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
-const snap=()=>{const{undo,mute,keep,...s}=S;S.undo.push(JSON.stringify(s));if(S.undo.length>60)S.undo.shift()};
+const snap=()=>{const{undo,mute,keep,who,asked,...s}=S;S.undo.push(JSON.stringify(s));if(S.undo.length>60)S.undo.shift()};
 
 /* ---------- sound: made on the spot, no files ---------- */
 let AC;const audio=()=>{if(S.mute)return null;try{AC??=new(window.AudioContext||window.webkitAudioContext)();if(AC.state=="suspended")AC.resume();return AC}catch{return null}};
@@ -296,10 +309,29 @@ function toss(x,y,cols,n,force=1,rain){if(calm)return;const w=P.width=innerWidth
  if(!going){going=true;let t0;const f=t=>{const s=Math.min(3,(t-(t0??t))/16.7||1);t0=t;cx.clearRect(0,0,P.width,P.height);bits=bits.filter(b=>(b.l-=s)>0&&b.y<P.height+30);for(const b of bits){b.vy+=b.g*s;b.vx*=.985**s;b.x+=b.vx*s;b.y+=b.vy*s;b.s+=.16*s;cx.save();cx.translate(b.x,b.y);cx.rotate(b.s);cx.scale(1,Math.cos(b.s*1.7));cx.globalAlpha=Math.min(1,b.l/20);cx.fillStyle=b.c;cx.fillRect(-b.r,-b.r*.6,b.r*2,b.r*1.2);cx.restore()}bits.length?requestAnimationFrame(f):(going=false,cx.clearRect(0,0,P.width,P.height))};requestAnimationFrame(f)}}
 const onScreen=([x,y])=>{const r=M.getBoundingClientRect(),k=Math.min(r.width/VB[2],r.height/VB[3]);return[r.left+r.width/2+(x-VB[0]-VB[2]/2)*k,r.top+r.height/2+(y-VB[1]-VB[3]/2)*k]};
 
+/* ---------- who's playing, and who they think wins it all. Names never leave this browser ---------- */
+const KID=["#1769e0","#d6273b","#0c8a55","#8a3fd1","#d2571a","#0b7f92"],MOST=KID.length;
+const esc=s=>s.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),and=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" and "+a.at(-1);
+const people=w=>Array.isArray(w)?w.filter(p=>p&&typeof p.n=="string"&&Number.isInteger(p.p)&&p.p>=-1&&p.p<TEAMS.length).slice(0,MOST).map(p=>({n:p.n.slice(0,12),p:p.p})):[];
+const badges=t=>{const h=S.who.map((p,i)=>p.p===t?`<em style="--k:${KID[i]}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 1.5 2.6 5.6 6.1.7-4.5 4.2 1.2 6L10 15l-5.4 3 1.2-6L1.300 7.800l6.100-.7Z"/></svg><span class="sr">Picked by </span>${esc(p.n)}</em>`:"").join("");return h&&`<span class="picks">${h}</span>`};
+function outs(){const gone=S.who.filter(p=>p.p>=0&&!landOf(S.own,p.p).length);$("outs").hidden=!gone.length;$("outs").textContent=gone.length?"Knocked out: "+gone.map(p=>`${p.n}'s ${TEAMS[p.p].name}`).join(", "):"";$("edit").textContent=S.who.length?"Players":"Add players"}
+const called=()=>{const w=S.who.filter(p=>p.p===S.att).map(p=>p.n);return w.length?` ${and(w)} called it!`:""};
+let form=[],size=2;
+function ask(){if(busy||$("who").open)return;form=Array.from({length:MOST},(_,i)=>S.who[i]?{...S.who[i]}:{n:"",p:-1});size=S.who.length||2;$("whoSay").textContent="Type your names, then each pick the team you think will own the map.";$("skip").textContent=S.who.length&&S.asked?"No players":"Skip";$("ready").textContent=S.asked?"Save":"Let's play";sheet();$("who").showModal();$("who").scrollTop=0}
+const heard=()=>document.querySelectorAll("#seats .seat").forEach((r,i)=>{form[i]={n:r.querySelector("input").value,p:+r.querySelector("select").value}});
+function sheet(){[...$("count").children].forEach((b,i)=>b.setAttribute("aria-pressed",i+1===size));const live=alive(S.own),order=TEAMS.map((_,t)=>t).sort((a,b)=>full(a)<full(b)?-1:1);
+ $("seats").innerHTML=form.slice(0,size).map((p,i)=>`<div class="seat" style="--k:${KID[i]}"><input type="text" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name of player ${i+1}" placeholder="Player ${i+1}" value="${esc(p.n)}"><select aria-label="Pick of player ${i+1}"><option value="-1">Pick a team</option>${order.filter(t=>live.includes(t)||t===p.p).map(t=>`<option value="${t}"${t===p.p?" selected":""}>${full(t)}</option>`).join("")}</select></div>`).join("")}
+const settle=who=>{S.who=who;S.asked=true;save();$("who").close();leaders()};
+$("count").innerHTML=KID.map((_,i)=>`<button type="button" aria-label="${i+1} player${i?"s":""}">${i+1}</button>`).join("");
+$("count").onclick=e=>{const i=[...$("count").children].indexOf(e.target);if(i<0)return;heard();size=i+1;sheet()};
+$("seats").onkeydown=e=>{if(e.key=="Enter"&&e.target.matches("input")){e.preventDefault();e.target.blur()}};
+$("ready").onclick=()=>{heard();const who=form.slice(0,size).map((p,i)=>({n:p.n.trim()||"Player "+(i+1),p:p.p})),i=who.findIndex(p=>p.p<0);if(i>=0){$("whoSay").textContent=`${who[i].n} still needs to pick a team.`;$("seats").children[i].querySelector("select").focus();return}settle(who)};
+$("skip").onclick=()=>settle(S.asked?[]:S.who.filter(p=>p.p>=0));$("who").oncancel=e=>{e.preventDefault();settle(S.who.filter(p=>p.p>=0))};$("edit").onclick=ask;
+
 /* ---------- leaderboard ---------- */
 let shown=new Map;
 function leaders(){const ol=$("rows"),old=new Map([...ol.children].map(l=>[+l.dataset.t,l.offsetTop])),b=board(S.own);
- ol.innerHTML=b.map(({t,p},i)=>`<li data-t="${t}" class="${i<5?"gold":""} ${i?"":"first"} ${t===S.mine?"mine":""}"><i>${i+1}</i>${mini(t)}<span>${full(t)}</span><b>${pct(p)}</b></li>`).join("");
+ ol.innerHTML=b.map(({t,p},i)=>`<li data-t="${t}" class="${i<5?"gold":""} ${i?"":"first"} ${t===S.mine?"mine":""}"><i>${i+1}</i>${mini(t)}<span><span class="nm">${full(t)}</span>${badges(t)}</span><b>${pct(p)}</b></li>`).join("");outs();
  const f=share(S.own,-1);$("freeland").textContent=f>0?pct(f)+" free":"";
  if(!calm)[...ol.children].forEach((l,i)=>{const t=+l.dataset.t,y=old.get(t),p=b[i].p,q=shown.get(t);if(y!==undefined&&y!==l.offsetTop)l.animate([{transform:`translateY(${y-l.offsetTop}px)`},{transform:"none"}],{duration:650,easing:"cubic-bezier(.3,1.1,.4,1)"});
   if(q!==undefined&&p>q+.001){const n=l.lastElementChild;run(700,k=>n.textContent=pct(q+(p-q)*k))}});
@@ -328,7 +360,7 @@ function show(){const n=alive(S.own).length,T=S.att>=0?TEAMS[S.att]:null,st=$("s
   if(o<0){set(`${T.name} go ${way}`,`${Place(S.hit)} is a free state, so there's no game to play.`);const q=U[S.hit].box,w=Math.max(q[2]-q[0],20),h=Math.max(q[3]-q[1],20);
    st.innerHTML=`<svg class="free" viewBox="${q[0]-w*.05} ${q[1]-h*.05} ${w*1.1} ${h*1.12}" role="img" aria-label="${Place(S.hit)}"><path d="${U[S.hit].d}" transform="translate(0 ${h*.025})" fill="#0b2213" opacity=".5"/><path d="${U[S.hit].d}" fill="${FREE}" stroke="#fff" stroke-width="${Math.max(w,h)*.014}" stroke-linejoin="round"/></svg>`;ac.innerHTML=btn("go","Take "+place(S.hit),S.att)}
   else{set(`${T.name} go ${way}`,`Play it on Madden, then tap who won.`);st.innerHTML=`<div class="duel"><figure>${helmet(S.att)}<figcaption>${T.name}<small>${S.keep?"your team":"invading"}</small></figcaption></figure><div class="vs">vs</div><figure>${helmet(o,true)}<figcaption>${TEAMS[o].name}<small>defending</small></figcaption></figure></div>`;ac.innerHTML=btn("winA",T.name+" won",S.att)+btn("winB",TEAMS[o].name+" won",o)}}
- if(S.phase=="win"){set(`The ${T.name} own America`,`All 50 states. It took ${S.games} games to wipe out everybody else.`);st.innerHTML=`<div class="solo"><i></i><svg class="crown" viewBox="0 0 120 70" aria-hidden="true"><path d="M8 62 2 16 34 38 60 4 86 38 118 16 112 62Z" fill="#ffd42a" stroke="#10271a" stroke-width="4" stroke-linejoin="round"/><path d="M12 52H108" stroke="#d99a0c" stroke-width="7"/><g fill="#fff" stroke="#10271a" stroke-width="3"><circle cx="5" cy="14" r="5"/><circle cx="60" cy="7" r="6"/><circle cx="115" cy="14" r="5"/></g></svg>${helmet(S.att)}</div>`;ac.innerHTML=btn("go","Play again")}
+ if(S.phase=="win"){set(`The ${T.name} own America`,`All 50 states. It took ${S.games} games to wipe out everybody else.${called()}`);st.innerHTML=`<div class="solo"><i></i><svg class="crown" viewBox="0 0 120 70" aria-hidden="true"><path d="M8 62 2 16 34 38 60 4 86 38 118 16 112 62Z" fill="#ffd42a" stroke="#10271a" stroke-width="4" stroke-linejoin="round"/><path d="M12 52H108" stroke="#d99a0c" stroke-width="7"/><g fill="#fff" stroke="#10271a" stroke-width="3"><circle cx="5" cy="14" r="5"/><circle cx="60" cy="7" r="6"/><circle cx="115" cy="14" r="5"/></g></svg>${helmet(S.att)}</div>`;ac.innerHTML=btn("go","Play again")}
  if(pop)st.firstElementChild.classList.add("pop");
  const g=$("go"),d=$("dial");if(g)g.onclick={team:spinTeam,dir:spinDir,swap:()=>{S.phase="dir";S.last="";save();show()},match:takeFree,win:restart}[S.phase];if(d)d.onclick=()=>$("go")?.click();
  if($("winA")){$("winA").onclick=()=>result(true);$("winB").onclick=()=>result(false)}
@@ -360,17 +392,17 @@ async function takeFree(){if(busy)return;lock(true);const t=S.att,u=S.hit;set(TE
 const hush=()=>{const b=$("mute"),t=S.mute?"Sound off":"Sound on";b.setAttribute("aria-label",t);b.title=t;b.classList.toggle("off",S.mute)};
 /* ---------- undo, start over, sound, tapping the map ---------- */
 const refresh=()=>{view(S.phase=="match"?frame([...landOf(S.own,S.att).filter(u=>!FAR.has(u)||S.hit===u),...(S.own[S.hit]<0?[S.hit]:landOf(S.own,S.own[S.hit]))]):[...HOME]);paint();heat();leaders();show();if(S.phase=="match")shoot()};
-$("undo").onclick=()=>{if(busy||!S.undo.length)return;const u=S.undo,m=S.mute;const k=S.keep;S={...JSON.parse(u.pop()),undo:u,mute:m,keep:k};S.mine=k?S.att:-1;bits=[];save();refresh()};
+$("undo").onclick=()=>{if(busy||!S.undo.length)return;const u=S.undo,m=S.mute,{who,asked}=S;const k=S.keep;S={...JSON.parse(u.pop()),undo:u,mute:m,keep:k,who,asked};S.mine=k?S.att:-1;bits=[];save();refresh()};
 const setMode=k=>{if(busy||S.keep===k)return;S.keep=k;S.mine=k&&S.phase=="dir"?S.att:-1;save();leaders();show()};$("mode").children[0].onclick=()=>setMode(false);$("mode").children[1].onclick=()=>setMode(true);
 let sureT;const unsure=()=>{clearTimeout(sureT);$("again").classList.remove("sure");$("again").textContent="New game"};
-function restart(){if(busy)return;const m=S.mute,k=S.keep;S=fresh();S.mute=m;S.keep=k;bits=[];shown.clear();save();unsure();refresh()}
+function restart(){if(busy)return;const m=S.mute,k=S.keep,w=S.who;S=fresh();S.mute=m;S.keep=k;S.who=w.map(p=>({n:p.n,p:-1}));bits=[];shown.clear();save();unsure();refresh();ask()}
 $("again").onclick=()=>{if($("again").classList.contains("sure")||S.phase=="win"||(!S.undo.length&&S.phase=="team"))return restart();$("again").classList.add("sure");$("again").textContent="Start over?";sureT=setTimeout(unsure,3500)};
 $("mute").onclick=()=>{S.mute=!S.mute;hush();save();if(!S.mute)ding()};
 let tipT;$("land").onclick=e=>tell(e.target.dataset.u);$("hot").onclick=()=>{};
 const tell=u=>{if(u===undefined)return;const o=S.own[u],b=$("tip");b.textContent=o<0?`${Place(+u)}: free`:`${full(o)}: ${pct(share(S.own,o))} of the U.S.`;b.classList.add("on");clearTimeout(tipT);tipT=setTimeout(()=>b.classList.remove("on"),2600)};
 let W0=0;const ro=new ResizeObserver(()=>{const w=M.clientWidth;if(w!==W0){W0=w;drawLabels()}});ro.observe(M);
 
-function boot(d){const s=good(d)?d:read();if(good(s))S={...fresh(),...s};if(S.phase!="team"&&S.att<0)S.phase="team";refresh();document.fonts?.ready.then(drawLabels)}
+function boot(d){const s=good(d)?d:read();if(good(s))S={...fresh(),...s,who:people(s.who),asked:!!s.asked};if(S.phase!="team"&&S.att<0)S.phase="team";refresh();document.fonts?.ready.then(drawLabels);if(!S.asked&&S.phase=="team"&&!S.undo.length)ask()}
 window.claude?.hot?.snapshot?.(()=>S);
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data);
 
