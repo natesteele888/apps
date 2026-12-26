@@ -8,6 +8,9 @@
     <!-- Practice Clock buzzes at every block change with the screen off: an exact alarm for each change -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Cage Night keeps listening for hits, and buzzing, with the screen off -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- everything goes through the watch link on the internet (through the phone on watches without Wi-Fi or LTE) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -107,5 +110,12 @@
             android:label="@string/fairway_name" android:launchMode="singleTask" android:taskAffinity="com.steele.family.fairway">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
+        <activity android:name=".CageActivity" android:exported="true" android:icon="@mipmap/ic_cage" android:roundIcon="@mipmap/ic_cage"
+            android:label="@string/cage_name" android:launchMode="singleTask" android:taskAffinity="com.steele.family.cage">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+        <service android:name=".CageService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Buzzes for each hit from the launch monitor during a hitting session the wearer started" />
+        </service>
     </application>
 </manifest>
