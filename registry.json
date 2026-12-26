@@ -766,31 +766,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 25, 2026",
-          "t": "Marshall Park and Powell Field: point the map at the park",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/a2441870403e38aaf469b571811238406542d4e5"
+          "d": "Dec 26, 2026",
+          "t": "Rules: the test alert line, and the rules tests run on the real rules",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/611707bc757d7248de7fddabf2df650794b22a3e"
         },
-        "version": "1.45.3",
+        "version": "1.46.0",
         "history": [
           {
-            "v": "1.45.2",
-            "t": "Marshall Park and Powell Field: point the map at the park"
+            "v": "1.45.9",
+            "t": "Rules: the test alert line, and the rules tests run on the real rules"
           },
           {
-            "v": "1.45.1",
-            "t": "Away games count in the two-places warning, no practice lengths on a game-only night, games rule text updated"
+            "v": "1.45.8",
+            "t": "The rules file matches the rules live since Dec 25"
           },
           {
-            "v": "1.45.0",
-            "t": "Clearer words on the game screens, and version numbers"
+            "v": "1.45.7",
+            "t": "Version numbers after the phone alert merge"
           },
           {
-            "v": "1.44.9",
-            "t": "The database rules one home for games needs, written down and tried on the page's own writes"
+            "v": "1.45.6",
+            "t": "Phone alerts: a test alert that goes the whole way, and the phone says if it arrived"
           },
           {
-            "v": "1.44.8",
-            "t": "A lineup made for a game day goes with the game when it moves"
+            "v": "1.45.5",
+            "t": "Alerts go out as urgent, the run log says what Google took, and a team is told its practice's own end time"
           }
         ],
         "caps": [
