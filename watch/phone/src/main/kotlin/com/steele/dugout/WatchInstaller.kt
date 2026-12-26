@@ -12,22 +12,27 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Puts the newest Dugout watch app on the watch, straight from this phone, so no computer is needed.
+ * Puts the newest Dugout or Steele Family watch app on the watch, straight from this phone, so no computer is needed.
  *
  * Wear OS watches have no installer of their own for apps from outside the Play Store, so this does what a computer does
  * with `adb install`: it talks to the watch's "Debug over Wi-Fi" on the home Wi-Fi. The first time, the watch asks
  * "Allow debugging?" for this phone; tick "Always allow" and tap OK. The phone's key for that stays in Dugout's own files.
  *
- * Only the dugout-watch.apk from this repo's releases is installed, and only after checking it is the Dugout watch app.
+ * Only the two watch apps from this repo's releases ([WatchApp]) are installed, and only after checking the download is that app.
  * Android on the watch also refuses it unless it is signed with the same key as the copy already there.
  */
 object WatchInstaller {
     const val PORT = 5555
     private const val PREFS = "watch-install"
-    private const val WATCH_APK = "dugout-watch.apk"
     private const val MAX_BYTES = 200L * 1024 * 1024
 
     class Problem(msg: String) : Exception(msg)
+
+    /** the watch apps this can install: the file in the releases, the app's id, its name, and what to open once it's on */
+    enum class WatchApp(val apk: String, val pkg: String, val label: String, val open: String) {
+        DUGOUT("dugout-watch.apk", "com.steele.dugout", "Dugout", "Walk-Up"),
+        FAMILY("steele-family-watch.apk", "com.steele.family", "Steele Family", "Cage Night"),
+    }
 
     /** the watch's address as typed ("192.168.1.141" or "192.168.1.141:5555"), or null if it isn't one */
     fun parse(input: String): Pair<String, Int>? {
@@ -58,22 +63,22 @@ object WatchInstaller {
     fun connect(c: Context, host: String, port: Int): Dadb = Dadb.create(host, port, keyPair(c), 8_000, 90_000)
 
     /** the newest published watch build */
-    fun newest(): Updates.Release {
+    fun newest(app: WatchApp): Updates.Release {
         val list = JSONArray(get(Updates.LIST_URL))
-        return Updates.newest(list, 0, WATCH_APK) ?: throw Problem("There's no watch build published yet.")
+        return Updates.newest(list, 0, app.apk) ?: throw Problem("There's no watch build published yet.")
     }
 
-    /** the Dugout watch app's version on the watch, or 0 when it isn't there */
+    /** an app's version on the watch, or 0 when it isn't there */
     fun installedVersion(d: Dadb, pkg: String): Long {
         val out = d.shell("dumpsys package $pkg").allOutput
         return Regex("versionCode=(\\d+)").find(out)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
     }
 
-    /** downloads the watch build into Dugout's cache and checks it is the Dugout watch app at that version */
-    fun fetch(c: Context, rel: Updates.Release, progress: (Int) -> Unit): File {
+    /** downloads the watch build into Dugout's cache and checks it is that watch app at that version */
+    fun fetch(c: Context, app: WatchApp, rel: Updates.Release, progress: (Int) -> Unit): File {
         val dir = File(c.cacheDir, "watch").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "dugout-watch-${rel.version}.apk")
+        val file = File(dir, "${rel.version}-${app.apk}")
         val conn = open(rel.apkUrl)
         try {
             if (conn.responseCode != 200) throw Problem("The download didn't work (HTTP ${conn.responseCode}).")
@@ -96,16 +101,16 @@ object WatchInstaller {
                 }
             }
         } catch (e: Exception) { file.delete(); throw e } finally { conn.disconnect() }
-        if (!isWatchBuild(c, file, rel.version.toLong())) { file.delete(); throw Problem("That download isn't the Dugout watch app.") }
+        if (!isWatchBuild(c, app, file, rel.version.toLong())) { file.delete(); throw Problem("That download isn't the ${app.label} watch app.") }
         return file
     }
 
-    /** the same app id as this phone app, the right version, and made for watches only */
-    fun isWatchBuild(c: Context, apk: File, version: Long): Boolean {
+    /** the right app, the right version, and made for watches only */
+    fun isWatchBuild(c: Context, app: WatchApp, apk: File, version: Long): Boolean {
         @Suppress("DEPRECATION")
         val info = c.packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_CONFIGURATIONS) ?: return false
         val watch = info.reqFeatures?.any { it.name == PackageManager.FEATURE_WATCH } == true
-        return info.packageName == c.packageName && info.longVersionCode == version && watch
+        return info.packageName == app.pkg && info.longVersionCode == version && watch
     }
 
     /** installs over the copy on the watch; throws [Problem] with the watch's own reason when it says no */

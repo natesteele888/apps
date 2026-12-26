@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import com.steele.dugout.WatchInstaller.WatchApp
 import com.steele.dugout.shared.Gc
 import com.steele.dugout.shared.Paths
 import kotlinx.coroutines.Dispatchers
@@ -62,15 +63,16 @@ class WatchActivity : ComponentActivity() {
         col.addView(text("Watch and pitching", 22f))
         watchText = text("Looking for your watch…", 15f, Color.parseColor("#94A3B8"))
         col.addView(watchText)
-        col.addView(text("\nUpdate the watch app", 18f))
-        col.addView(text("Puts the newest Dugout watch app on the watch over Wi-Fi, no computer needed. On the watch, Debug over Wi-Fi must be on (Settings, Developer options). Type the address it shows, like 192.168.1.141:5555. The first time, the watch asks to allow debugging: tick Always allow and tap OK.", 14f, Color.parseColor("#94A3B8")))
+        col.addView(text("\nInstall or update the watch apps", 18f))
+        col.addView(text("Puts the newest watch apps on the watch over Wi-Fi, no computer needed. Dugout is Walk-Up, Pitch Count and scores. Steele Family is Cage Night, Schedule, Fairway and the rest. On the watch, Debug over Wi-Fi must be on (Settings, Developer options). Type the address it shows, like 192.168.1.141:5555. The first time, the watch asks to allow debugging: tick Always allow and tap OK.", 14f, Color.parseColor("#94A3B8")))
         watchAddr = EditText(this).apply {
             hint = "Watch address, like 192.168.1.141:5555"; setSingleLine(); setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B"))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(WatchInstaller.savedAddress(this@WatchActivity))
         }
         col.addView(watchAddr, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        col.addView(button("Update the watch app") { updateWatch() })
+        col.addView(button("Put Dugout on the watch") { updateWatch(WatchApp.DUGOUT) })
+        col.addView(button("Put Steele Family on the watch") { updateWatch(WatchApp.FAMILY) })
         col.addView(text("\nSong countdown", 18f))
         col.addView(text("After the green ring closes on the watch, it counts down before the song starts. Tap the watch anywhere during the countdown to cancel, so nothing plays by mistake.", 14f, Color.parseColor("#94A3B8")))
         delayRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -166,7 +168,7 @@ class WatchActivity : ComponentActivity() {
     }
 
     /** checks the watch's version, downloads the newest watch build and installs it on the watch, saying each step */
-    private fun updateWatch() {
+    private fun updateWatch(app: WatchApp) {
         if (updating) return
         val typed = watchAddr.text.toString()
         val addr = WatchInstaller.parse(typed)
@@ -176,30 +178,30 @@ class WatchActivity : ComponentActivity() {
         }
         WatchInstaller.saveAddress(this, typed)
         updating = true
-        val dlg = android.app.AlertDialog.Builder(this).setTitle("Updating the watch app").setMessage("Looking for the newest watch build…").setCancelable(false).show()
+        val dlg = android.app.AlertDialog.Builder(this).setTitle("${app.label} for the watch").setMessage("Looking for the newest watch build…").setCancelable(false).show()
         fun say(m: String) = runOnUiThread { dlg.setMessage(m) }
         lifecycleScope.launch {
             val (host, port) = addr
             val msg = withContext(Dispatchers.IO) {
                 try {
-                    val rel = WatchInstaller.newest()
+                    val rel = WatchInstaller.newest(app)
                     say("Connecting to the watch at $host. If the watch asks to allow debugging, tick Always allow and tap OK.")
                     val have = try {
-                        WatchInstaller.connect(this@WatchActivity, host, port).use { WatchInstaller.installedVersion(it, packageName) }
+                        WatchInstaller.connect(this@WatchActivity, host, port).use { WatchInstaller.installedVersion(it, app.pkg) }
                     } catch (e: Exception) {
                         return@withContext "Couldn't reach the watch at $host:$port. Check that Debug over Wi-Fi is still on and shows that address, and that the phone is on the same Wi-Fi as the watch."
                     }
-                    if (have >= rel.version) return@withContext "The watch already has the newest watch app (version $have)."
-                    val apk = WatchInstaller.fetch(this@WatchActivity, rel) { pct -> say("Downloading watch build ${rel.version}… $pct%") }
+                    if (have >= rel.version) return@withContext "The watch already has the newest ${app.label} (version $have)."
+                    val apk = WatchInstaller.fetch(this@WatchActivity, app, rel) { pct -> say("Downloading watch build ${rel.version}… $pct%") }
                     say("Installing on the watch… keep the watch close and awake.")
                     try {
                         WatchInstaller.connect(this@WatchActivity, host, port).use { WatchInstaller.install(it, apk) }
                     } finally { apk.delete() }
-                    "Done. The watch app is now version ${rel.version}. Open Walk-Up on the watch."
+                    "Done. ${app.label} on the watch is now version ${rel.version}. Open ${app.open} on the watch."
                 } catch (e: WatchInstaller.Problem) {
-                    e.message ?: "The watch app didn't update."
+                    e.message ?: "${app.label} didn't install."
                 } catch (e: Exception) {
-                    "The watch app didn't update. Check the phone's connection and try again."
+                    "${app.label} didn't install. Check the phone's connection and try again."
                 }
             }
             updating = false
