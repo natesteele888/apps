@@ -28,12 +28,12 @@
 :root{
   color-scheme:light;
   --hdr:#0a1628; --hdr2:#16294f;
-  --text:#141A2B; --text-2:#4a5068; --text-3:#6b7088;
+  --text:#141A2B; --text-2:#4a5068; --text-3:#626880;
   --line:#E3E6EE; --line2:#EEF0F5; --bg:#F4F6FA; --panel:#ffffff; --panel-2:#F6F7FB; --inset:#F6F7FB; --field:#ffffff;
   --blue:#2E52E8; --fill:#2E52E8; --fill-hover:#2546CC; --on-blue:#fff; --blue-soft:#2E52E8; --blue-bg:#EAF0FF;
-  --red:#C62F25; --red-bg:#FDECEA; --green:#1B7A4E; --green-bg:#E3F4EA; --amber:#B97A06; --amber-bg:#FFF7E3; --amber-line:#F1D9A3;
+  --red:#B92A21; --red-bg:#FDECEA; --green:#1B7A4E; --green-bg:#E3F4EA; --amber:#8F5A00; --amber-bg:#FFF3D6; --amber-line:#F1D9A3;
   --grey:#5F6680; --grey-bg:#EEF0F4; --steel:#9AA1B5;
-  --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);
+  --shadow:none;
   --radius:14px;
   --head:'Bebas Neue',Impact,sans-serif; --label:'DM Sans',system-ui,-apple-system,Segoe UI,Arial,sans-serif; --body:'DM Sans',system-ui,-apple-system,Segoe UI,Arial,sans-serif;
   --dochead:'Anton',Impact,sans-serif; --doclabel:'Oswald','Arial Narrow',sans-serif; --docbody:'Inter',system-ui,-apple-system,Segoe UI,sans-serif;
@@ -43,24 +43,24 @@
   :root:not([data-theme="light"]){
     color-scheme:dark;
     --hdr:#0d1830; --hdr2:#1b2d55;
-    --text:#E9EDF6; --text-2:#B3BBCE; --text-3:#8A93AA;
+    --text:#E9EDF6; --text-2:#B3BBCE; --text-3:#97A0B8;
     --line:#283350; --line2:#222B44; --bg:#0B1120; --panel:#131B2E; --panel-2:#19223A; --inset:#0F1628; --field:#0F1628;
-    --blue:#7C9BFF; --blue-soft:#7C9BFF; --blue-bg:rgba(124,155,255,.14);
+    --blue:#8FAAFF; --blue-soft:#8FAAFF; --blue-bg:rgba(124,155,255,.14);
     --red:#FF8A80; --red-bg:rgba(255,99,88,.15); --green:#5BD49A; --green-bg:rgba(76,208,142,.15); --amber:#F2B544; --amber-bg:rgba(242,181,68,.10); --amber-line:rgba(242,181,68,.35);
     --grey:#A3ABC0; --grey-bg:rgba(163,171,192,.14); --steel:#5d6680;
-    --shadow:0 1px 2px rgba(0,0,0,.4);
+    --shadow:none;
   }
 }
 /* the same, when dark is chosen on a light device */
 :root[data-theme="dark"]{
   color-scheme:dark;
   --hdr:#0d1830; --hdr2:#1b2d55;
-  --text:#E9EDF6; --text-2:#B3BBCE; --text-3:#8A93AA;
+  --text:#E9EDF6; --text-2:#B3BBCE; --text-3:#97A0B8;
   --line:#283350; --line2:#222B44; --bg:#0B1120; --panel:#131B2E; --panel-2:#19223A; --inset:#0F1628; --field:#0F1628;
-  --blue:#7C9BFF; --blue-soft:#7C9BFF; --blue-bg:rgba(124,155,255,.14);
+  --blue:#8FAAFF; --blue-soft:#8FAAFF; --blue-bg:rgba(124,155,255,.14);
   --red:#FF8A80; --red-bg:rgba(255,99,88,.15); --green:#5BD49A; --green-bg:rgba(76,208,142,.15); --amber:#F2B544; --amber-bg:rgba(242,181,68,.10); --amber-line:rgba(242,181,68,.35);
   --grey:#A3ABC0; --grey-bg:rgba(163,171,192,.14); --steel:#5d6680;
-  --shadow:0 1px 2px rgba(0,0,0,.4);
+  --shadow:none;
 }
 
 *{box-sizing:border-box}
@@ -71,38 +71,40 @@ button{cursor:pointer}
 .hidden{display:none!important}
 a{color:var(--blue-soft)}
 
-/* ---------- header: the LYBS family header (lybs-reporting shared/app-header.css) ----------
-   Same as every Dashboard page: a navy card with the logo, the page's name and one line under it, and
-   on the right the way back to the Dashboard. The logo goes back to the Dashboard too. Page actions
-   never sit in the header; they go in the toolbar row under it (where am I / what can I do here). */
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;width:calc(100% - 40px);max-width:1240px;min-height:86px;margin:16px auto 0;padding:16px 18px;border-radius:14px;
-  background:linear-gradient(135deg,var(--hdr) 0%,var(--hdr2) 100%);color:#fff;box-shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);position:relative;z-index:20}
-.brand{display:flex;align-items:center;gap:16px;min-width:0}
+/* ---------- header: the LYBS title line (lybs-reporting docs/shared-style.md, version 2) ----------
+   Same as every LYBS page: the way back to the Dashboard, the logo and the page's name on the left, the sun
+   or moon on the right, one line under the card. The logo goes back to the Dashboard too. Page actions
+   never sit in the header; they go in the toolbar row under it. */
+.topbar{display:flex;align-items:center;gap:12px;width:calc(100% - 40px);max-width:1240px;min-height:58px;box-sizing:border-box;margin:12px auto 0;padding:9px 12px;border-radius:16px;
+  background:linear-gradient(135deg,var(--hdr) 0%,var(--hdr2) 100%);color:#fff;position:relative;z-index:20}
+.brand{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 auto;order:2}
 .brand a{display:flex;flex:0 0 auto}
 /* the league's transparent logo straight on the navy: screen blending drops its black outline */
-.topbar .logo{height:54px;width:auto;flex:0 0 auto;mix-blend-mode:screen;filter:drop-shadow(0 2px 10px rgba(26,86,219,.45))}
+.topbar .logo{height:36px;width:auto;flex:0 0 auto;mix-blend-mode:screen;filter:drop-shadow(0 2px 10px rgba(26,86,219,.45))}
 .brand .bt{min-width:0}
-.topbar h1{margin:0;font:400 34px/1 var(--head);letter-spacing:.6px;color:#fff;text-transform:none}
+.topbar h1{margin:0;font:400 26px/28px var(--head);letter-spacing:.4px;color:#fff;text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topbar h1 span{color:#9FB3E6}
-.topbar .bt p{margin:3px 0 0;font-size:13px;line-height:1.35;color:#C9D2E8}
-.hd-line{display:none}
-.topbar .tb-nav{display:flex;gap:8px;align-items:center;flex:0 0 auto}
-.topbar .tb-nav .btn{min-height:36px;padding:0 13px;font-size:13px;border-radius:9px;background:#fff;color:#0a1628;border-color:#fff;white-space:nowrap}
-.topbar .tb-nav .btn:hover{background:#E7ECF8}
-.topbar .tb-nav .btn:focus-visible{outline:2px solid #9FB3E6;outline-offset:2px}
-.topbar .tb-nav .theme-btn{padding:0 10px;font-size:15px;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22);color:#fff}
-.topbar .tb-nav .theme-btn:hover{background:rgba(255,255,255,.16)}
+.topbar .bt p{display:none}
+.hd-line{width:calc(100% - 40px);max-width:1232px;margin:8px auto 0;font-size:13px;line-height:1.35;color:var(--text-2)}
+.topbar .tb-nav{display:contents}
+.topbar .tb-nav .btn{position:relative;order:3;flex:0 0 auto;width:36px;min-height:36px;height:36px;padding:0;border-radius:50%;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:15px}
+.topbar .tb-nav .btn::before{content:"";position:absolute;inset:-5px}
+.topbar .tb-nav .btn:hover{background:rgba(255,255,255,.2)}
+.topbar .tb-nav .btn:focus-visible{outline:2px solid #B9C8F2;outline-offset:2px}
+.topbar .tb-nav .dash-link{order:1;font-size:0;color:transparent}
+.topbar .tb-nav .dash-link::after{content:"";width:9px;height:9px;margin-left:4px;border:solid #fff;border-width:0 0 2px 2px;transform:rotate(45deg)}
+.topbar .theme-btn svg{width:20px;height:20px;display:block}
 /* the toolbar row under the header: save status on the left, this app's own buttons on the right */
 .toolsrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:calc(100% - 40px);max-width:1240px;margin:10px auto 0}
 .toolsrow .end{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
 .savepill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--green);background:var(--green-bg);border:1px solid color-mix(in srgb,var(--green) 40%,transparent);padding:3px 10px;border-radius:999px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .savepill:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
 .savepill.warn{color:var(--red);background:var(--red-bg);border-color:color-mix(in srgb,var(--red) 45%,transparent)}
-/* during a meeting the header gets slimmer so the clocks and notes get the room */
-body:has(#agLive) .topbar{padding:8px 14px;min-height:0}
-body:has(#agLive) .topbar .logo{height:30px}
-body:has(#agLive) .topbar h1{font-size:20px}
-body:has(#agLive) .topbar .bt p{display:none}
+/* during a meeting the clocks and notes get the room */
+body:has(#agLive) .topbar{min-height:46px;padding:5px 10px}
+body:has(#agLive) .topbar .logo{height:28px}
+body:has(#agLive) .topbar h1{font-size:22px;line-height:24px}
+body:has(#agLive) .hd-line{display:none}
 body:has(#agLive) .toolsrow{margin-top:8px}
 .stepl{font:700 11.5px var(--label);letter-spacing:1.2px;text-transform:uppercase;color:var(--text-3);margin:14px 0 6px}
 .pill{display:inline-flex;align-items:center;font:700 12px var(--label);padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--text-2);white-space:nowrap}
@@ -408,7 +410,7 @@ details.tx div{font-size:13px;color:var(--text-2);max-height:260px;overflow:auto
 .syncbar.warn{border-color:var(--amber-line);background:var(--amber-bg);color:var(--text)}
 .follow-list{display:flex;flex-direction:column;gap:8px}
 .follow-row{padding:10px 14px}
-.follow-row.now{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue),var(--shadow)}
+.follow-row.now{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
 .follow-row .fnote{font-size:14px;color:var(--text-2);margin-top:3px}
 .follow-row .fk{font:700 11px var(--label);letter-spacing:1px;text-transform:uppercase;color:var(--blue-soft)}
 @media (max-width:760px){.mrow{flex-wrap:wrap}.mrow .t{flex-basis:100%}}
@@ -421,32 +423,18 @@ html.locked body > *:not(#lockScreen){visibility:hidden}
 .lockrow:empty{display:none}
 
 /* ---------- phone first: the Samsung in Chrome ---------- */
-/* phones and small tablets: logo centered on top, like every LYBS page */
 @media (max-width:860px){
-  .topbar{width:calc(100% - 24px);min-height:0;margin-top:10px;padding:12px;gap:9px;flex-direction:column;justify-content:center}
-  .brand{flex-direction:column;gap:4px;text-align:center}
-  .topbar .logo{height:47px}
-  .topbar h1{font-size:20px;white-space:nowrap}
-  .topbar .bt p{display:none}
-  .hd-line{display:block;width:calc(100% - 24px);margin:8px auto 0;font-size:13px;color:var(--text-2)}
-  body:has(#agLive) .hd-line{display:none}
-  .topbar .tb-nav{gap:6px}
-  .topbar .tb-nav .btn{min-height:34px;padding:0 11px;font-size:12px}
-  .topbar .tb-nav .theme-btn{padding:0 9px;font-size:14px}
-  /* one slim row while a meeting runs */
-  body:has(#agLive) .topbar{flex-direction:row;justify-content:space-between;padding:6px 10px;gap:8px}
-  body:has(#agLive) .brand{flex-direction:row;gap:8px}
-  body:has(#agLive) .topbar .logo{height:24px}
-  body:has(#agLive) .topbar h1{font-size:15px;letter-spacing:.4px}
-  body:has(#agLive) .topbar .tb-nav{gap:4px}
+  .topbar{width:calc(100% - 24px);min-height:46px;margin-top:8px;padding:5px 8px 5px 10px;gap:8px}
+  .brand{gap:8px}
+  .topbar .logo{height:28px}
+  .topbar h1{font-size:22px;line-height:24px}
+  .hd-line{width:calc(100% - 32px)}
 }
 @media (max-width:600px){
   main{padding:12px 12px 40px}
   .toolsrow{width:calc(100% - 24px)}
   .toolsrow .end{flex:1 1 100%;margin-left:0}
   .toolsrow .end .btn{flex:1 1 0;min-height:40px}
-  body:has(#agLive) .topbar .tb-nav .btn,body:has(#agLive) .toolsrow .end .btn{min-height:36px}
-  body:has(#agLive) .topbar .tb-nav .btn{min-height:32px;padding:0 8px;font-size:11.5px}
   h1{font-size:29px}
   h2{font-size:21px}
   .sub{margin-bottom:16px}
@@ -481,6 +469,40 @@ html.locked body > *:not(#lockScreen){visibility:hidden}
   .docwrap{padding:12px 6px}
   .stat b{font-size:26px}
 }
+
+/* ---------- the look, version 2 (lybs-reporting docs/shared-style.md, Dec 26 2026) ----------
+   Pill buttons with one blue one on a screen, calm cards with a line and no shadow, no color strips,
+   parts that open as one-line rows, pop-ups with 22px corners. The minutes document is untouched. */
+.btn,.btn.sm,.btn.big{border-radius:26px}
+.card,.mrow,.recbar,.stat div,.capbtn,details.howto{border-radius:14px;box-shadow:none}
+.stat div:before,.capbtn:before{display:none}
+.capbtn b{display:flex;align-items:center;gap:7px}
+.capbtn b:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--grey);flex:none}
+.capbtn.motion b:before{background:var(--amber)}.capbtn.action b:before{background:var(--green)}.capbtn.date b:before,.capbtn.next b:before{background:var(--blue)}.capbtn.flag b:before{background:var(--red)}
+.mlist{gap:8px}
+.seg{border-radius:20px;padding:2px;gap:0}.seg button{border-radius:18px}
+.agi{border-radius:12px}
+details.sfold{margin:14px -18px 0;padding:0 18px;border-top:1px solid var(--line2)}
+details.sfold>summary{align-items:center;min-height:48px;padding:7px 24px 7px 0;font:600 15.5px/20px var(--label)}
+details.sfold>summary h2{font:inherit;letter-spacing:0}
+details.sfold>summary span{margin-left:auto;text-align:right}
+details.sfold>summary::after{right:3px;width:7px;height:7px;margin-top:-4px;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
+details.sfold[open]>summary::after{margin-top:-6px;transform:rotate(45deg)}
+details.sfold[open]{padding-bottom:14px}
+.card>details.sfold:first-child{margin-top:-10px}
+.card>details.sfold:last-child{margin-bottom:-10px}
+details.howto{padding:0 16px;margin-bottom:8px}
+details.howto summary{display:flex;align-items:center;min-height:48px;padding:0;list-style:none}
+details.howto summary::-webkit-details-marker{display:none}
+details.howto[open]{padding-bottom:14px}
+.modal-back{background:rgba(5,9,20,.62)}
+.modal{border-radius:22px;box-shadow:none}
+@media (max-width:600px){
+  .card{border-radius:14px}
+  details.sfold{margin:14px -14px 0;padding:0 14px}
+  .card>details.sfold:first-child{margin-top:-14px}
+  .modal{border-radius:22px 22px 0 0}
+}
 </style>
 </head>
 <body>
@@ -495,7 +517,7 @@ html.locked body > *:not(#lockScreen){visibility:hidden}
 <header class="topbar">
   <div class="brand"><a class="dash-link" href="https://lybs-dashboard.web.app/" title="Back to the Dashboard"><img class="logo" src="logo.svg" alt="LYBS Dashboard"></a><div class="bt"><h1>Meeting <span>Secretary</span></h1><p>Board meetings, motions and minutes</p></div></div>
   <!-- the way back to the LYBS Dashboard, which links here too -->
-  <nav class="tb-nav" aria-label="Other LYBS pages"><a class="btn dash-link" id="btnDash" href="https://lybs-dashboard.web.app/" title="Back to the LYBS Dashboard">← Dashboard</a><button type="button" class="btn theme-btn" data-lybs-theme-toggle aria-label="Switch to light mode" title="Switch to light mode">🌙</button></nav>
+  <nav class="tb-nav" aria-label="Other LYBS pages"><a class="btn dash-link" id="btnDash" href="https://lybs-dashboard.web.app/" title="Back to the LYBS Dashboard">← Dashboard</a><button type="button" class="btn theme-btn" data-lybs-theme-toggle="line" aria-label="Switch to light mode" title="Switch to light mode">🌙</button></nav>
 </header>
 <p class="hd-line">Board meetings, motions and minutes</p>
 <div class="toolsrow">
