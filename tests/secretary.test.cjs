@@ -76,6 +76,21 @@ async function addMotion(page, text, { nay = [], abstain = [], unanimous = false
       await ctx.close();
     });
 
+    await test('the live screen fits a 360-wide phone, and the blue buttons read in light and dark', async () => {
+      const { ctx, page } = await newPage(browser, { ctx: { viewport: { width: 360, height: 740 } } });
+      await page.goto(srv.url); await setup(page, {});
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        const r = await page.evaluate(() => {
+          go('live'); document.querySelector('#recState').textContent = 'Interrupted — press Resume';
+          const lum = c => c.match(/[\d.]+/g).slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+          const cs = getComputedStyle(document.querySelector('.btn.primary')), a = lum(cs.color), b = lum(cs.backgroundColor);
+          return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) };
+        });
+        assert.ok(r.over <= 0, colorScheme + ': runs ' + r.over + 'px off the side'); assert.ok(r.contrast >= 4.5, colorScheme + ': button contrast ' + r.contrast.toFixed(1));
+      }
+      await ctx.close();
+    });
     await test('Unanimous button and vote chips count only members present', async () => {
       const { ctx, page, errors } = await newPage(browser);
       await page.goto(srv.url);
