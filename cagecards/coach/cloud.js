@@ -18,9 +18,9 @@ export function nightsOf(hits, { date, side, feet }) {
 /* fresh: a new card or a new PIN. It starts the count of tries over and shuts out every phone let in before. */
 export async function sendCard(db, w, nights) {
   if (!w.yes) throw new Error("no yes");   /* never without a parent's yes */
-  const b = writeBatch(db), card = { pin: w.pin, on: w.on !== false };
+  const b = writeBatch(db), live = w.live || null, card = { pin: w.pin, on: w.on !== false, t: live && live.t, p: live && live.p };   /* live: the shared team and player whose hits this card may see as they come in */
   if (w.fresh) { b.set(doc(db, "cards", w.c), { ...card, since: serverTimestamp() }); b.delete(doc(db, "tries", w.c)); b.delete(doc(db, "counts", w.c)); } else b.set(doc(db, "cards", w.c), card, { merge: true });
-  b.set(doc(db, "stats", w.c), { who: w.who, nights: JSON.stringify(nights) });
+  b.set(doc(db, "stats", w.c), { who: w.who, nights: JSON.stringify(nights), live });
   await b.commit();
 }
 /* Everything there is about one card, gone for good. */

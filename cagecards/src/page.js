@@ -1,4 +1,5 @@
 /* What a kid sees. It only ever has their own hits, and only compares them with themselves. */
+import { today } from "./live.js";
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const avg = a => a.reduce((x, y) => x + y, 0) / a.length, r1 = n => n.toFixed(1), top = '<div class="logo">CAGE <i>NIGHT</i></div>';
 const day = d => { const [y, m, n] = d.split("-").map(Number); return new Date(y, m - 1, n).toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
@@ -20,10 +21,11 @@ export function stats(data, pick) {
   if (!N.length) return `${top}${who ? `<h1 class="who">${who}</h1>` : ""}<div class="mid"><h1>No swings yet</h1><p>They show up here after your next cage night.</p></div>${out}`;
   const at = N[pick] ? pick : -1, one = N[at], h = one ? one.h : N.flatMap(n => n.h), v = h.map(x => x[0]), fts = h.map(x => x[3]).filter(x => x != null), A = N.map(n => avg(n.h.map(x => x[0]))), B = N.map(n => Math.max(...n.h.map(x => x[0]))), best = Math.max(...B), gain = +(A.at(-1) - A[0]).toFixed(1), show = N.slice(-6), from = N.length - show.length, lo = Math.min(...A.slice(from)) - 4, hi = Math.max(...A.slice(from)), pts = one ? one.pts : Math.max(0, ...N.map(n => n.pts || 0));
   const fresh = N.length > 1 && B.at(-1) === best && B.slice(0, -1).every(x => x < best) && (at < 0 || at === N.length - 1);
-  return `${top}<h1 class="who">${who}</h1><div class="velo">${r1(Math.max(...v))}</div><p class="lbl">mph, ${one ? `best on ${day(one.d)}` : "your best exit velo"}${fresh ? ` <b>New best!</b>` : ""}</p>
+  return `${top}<h1 class="who">${who}</h1><div class="velo">${r1(Math.max(...v))}</div><p class="lbl">mph, ${one ? one.d === today() ? "tonight's best" : `best on ${day(one.d)}` : "your best exit velo"}${fresh ? ` <b>New best!</b>` : ""}</p>
   <div class="trio"><div><b>${r1(avg(v))}</b><span>average mph</span></div><div><b>${fts.length ? Math.round(Math.max(...fts)) + " ft" : "--"}</b><span>farthest, est.</span></div><div><b>${h.length}</b><span>${h.length === 1 ? "hit" : "hits"}</span></div></div>
-  ${N.length > 1 ? `<div class="chips"><button data-night="-1" aria-pressed="${at < 0}">All</button>${N.map((n, i) => [n, i]).reverse().map(([n, i]) => `<button data-night="${i}" aria-pressed="${at === i}">${day(n.d)}</button>`).join("")}</div>` : ""}
+  <p class="last">Last hit: <b>${r1(h.at(-1)[0])}</b> mph${h.at(-1)[1] == null ? "" : `, ${Math.round(h.at(-1)[1])}°`}${h.at(-1)[3] == null ? "" : `, ${h.at(-1)[3]} ft`}</p>
+  ${N.length > 1 ? `<div class="chips"><button data-night="-1" aria-pressed="${at < 0}">All</button>${N.map((n, i) => [n, i]).reverse().map(([n, i]) => `<button data-night="${i}" aria-pressed="${at === i}">${n.d === today() ? "Tonight" : day(n.d)}</button>`).join("")}</div>` : ""}
   ${spray(h, N.flatMap(n => n.h))}
   ${N.some(n => n.pts) ? `<p class="derby">${pts ? `Best derby turn: <b>${pts}</b> points` : "No derby that night"}</p>` : ""}
-  ${N.length > 1 ? `<h2>${gain > 0 ? `Up ${r1(gain)} mph since your first night` : "Your average each night"}</h2><div class="bars">${show.map((n, i) => { const a = A[from + i]; return `<div><b>${r1(a)}</b><i style="height:${Math.round(14 + (a - lo) / (hi - lo) * 58)}%"></i>${day(n.d)}</div>`; }).join("")}</div><p class="dim small">Average mph</p>` : ""}${out}`;
+  ${N.length > 1 ? `<h2>${gain > 0 ? `Up ${r1(gain)} mph since your first night` : "Your average each night"}</h2><div class="bars">${show.map((n, i) => { const a = A[from + i]; return `<div><b>${r1(a)}</b><i style="height:${Math.round(14 + (a - lo) / (hi - lo) * 58)}%"></i>${day(n.d)}</div>`; }).join("")}</div><p class="dim small">Average mph</p>` : ""}${data.live ? `<p class="dim small">On a hit night, new hits show up here by themselves.</p>` : ""}${out}`;
 }

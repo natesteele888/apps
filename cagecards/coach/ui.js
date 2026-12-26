@@ -58,7 +58,7 @@ async function send(only) {
     cloud = cloud || online(); c = cloud; if (!c.who()) await c.in(); const base = H.db();
     for (const g of [...gone()]) { await eraseCard(c.db, g); base.gone = gone().filter(x => x !== g); H.save(); n++; }
     for (const p of kids().filter(p => p.web && (!only || p.id === only))) {
-      const w = p.web, h = hits(p), was = JSON.stringify([w.pin, w.on, w.who, w.c]); w.tried = true; H.save(); await sendCard(c.db, w, nightsOf(h, H)); n++;
+      const w = p.web, h = hits(p), was = JSON.stringify([w.pin, w.on, w.who, w.c]); w.tried = true; w.live = H.live ? H.live(p) : null; H.save(); await sendCard(c.db, w, nightsOf(h, H)); n++;
       if (p.web === w && JSON.stringify([w.pin, w.on, w.who, w.c]) === was) { w.fresh = w.need = false; w.sent = today(); w.sentN = h.length; H.save(); }
     }
     if (!only) extra = await strays(c.db, [...kids().map(p => p.web?.c), ...gone()].filter(Boolean));
