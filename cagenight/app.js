@@ -474,14 +474,69 @@ function S_hit() {
   ${derbyOn() ? (() => { const g = turnOf(p.id), b = bestTurn(p.id); return `<h2>Target derby</h2><div class="trio"><div><b>${g.score}</b><span>this turn</span></div><div><b style="font-size:24px;line-height:30px">${left(g)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>`; })() : ""}
   ${menOn() ? (() => { const q = line(tonight); return `<h2>Against the fielders</h2><div class="trio"><div><b>${q.h} for ${q.ab}</b><span>tonight</span></div><div><b>${q.xb}</b><span>doubles and triples</span></div><div><b>${q.hr}</b><span>home runs</span></div></div><p class="dim small">Pretend fielders, not a real game.</p>`; })() : ""}
   ${t ? `<h2>Tonight</h2><div class="trio"><div><b>${r1(t.top)}</b><span>top tonight</span></div><div><b>${r1(t.half)}</b><span>best half average</span></div><div><b>${t.n}</b><span>hits</span></div></div>
-  ${anyReel(p.id, s.id) ? `<p><button data-top="all">Watch ${esc(p.name)}'s top hits</button></p>` : ""}<p><button data-look="${p.id}">${esc(p.name)}'s progress</button></p>${before && t.n >= 5 && before.n >= 5 ? `<p>Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:300px"></canvas>` : ""}` : ""}
+  ${anyReel(p.id, s.id) ? `<p><button data-top="all">Watch ${esc(p.name)}'s top hits</button></p>` : ""}<p><button class="go" data-look="${p.id}">How ${esc(p.name)} did</button></p>${before && t.n >= 5 && before.n >= 5 ? `<p>Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:300px"></canvas>` : ""}` : ""}
   <div class="row" style="margin-top:12px">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End target derby" : "Start target derby"}</button><button data-act="men">${menOn() ? "Take the fielders off" : "Put fielders out"}</button><button data-act="sample">Watch a sample hit</button></div>`;
+}
+/* ---------- how it went ----------
+   A short recap of one kid's session, worked out here from the saved hits. It only ever compares a kid with that same kid.
+   Nothing is said that the hits don't back up: fewer than 5 hits gets no recap, advice waits for 10, and "harder" or "softer"
+   than last time needs a gap that swing to swing luck rarely makes (a t of 2). A good angle is MLB's sweet spot, 8 to 32 degrees. */
+const FEW = 5, ENOUGH = 10, GOOD = h => h.up >= 8 && h.up <= 32;
+const spread = l => { const m = avg(l); return l.length > 1 ? l.reduce((a, x) => a + (x - m) ** 2, 0) / (l.length - 1) : 0; };
+const apart = (a, b) => { const e = Math.sqrt(spread(a) / a.length + spread(b) / b.length); return e ? (avg(a) - avg(b)) / e : 0; };
+const nOf = (n, all) => n === all ? `all ${all}` : `${n} of ${all}`, plural = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+function recap(pid, sid) {
+  const s = sess(sid), hs = of(pid, sid), n = hs.length, name = player(pid)?.name; if (!s || !n || !name) return null;
+  const v = hs.map(h => h.mph), top = Math.max(...v), ang = hs.filter(h => h.up != null), far = real(hs[0]) && ang.length ? Math.max(...ang.map(h => fly(h).ft)) : null, aimed = hs.filter(h => dir(h) != null);
+  const kinds = BANDS.map(([k, lo, hi]) => [k, ang.filter(h => h.up >= lo && h.up < hi).length]), good = ang.filter(GOOD).length, foul = aimed.filter(h => Math.abs(dir(h)) > 45).length;
+  const past = turns(pid).filter(x => x.start < s.start && x.ball === s.ball && of(pid, x.id).length >= FEW), then = past.at(-1), was = then ? of(pid, then.id) : null;
+  const out = { name, n, top, far, avg: avg(v), kinds, angles: ang.length, well: [], past: "", work: "", goal: "", early: n < FEW, same: null };
+  if (out.early) return out;
+  const say = t => out.well.length < 3 && out.well.push(t);
+  /* what went well */
+  const best = past.length ? Math.max(...past.flatMap(x => of(pid, x.id).map(h => h.mph))) : null;
+  if (best != null && top > best) say(`New personal best: ${r1(top)} mph. The old one was ${r1(best)}.`);
+  if (ang.length >= FEW && good / ang.length >= .4) say(`${good === ang.length ? "All " + good : nOf(good, ang.length)} came off the bat at a good angle. That's the kind that turns into line drives and long flies.`);
+  const third = Math.floor(n / 3), start = v.slice(0, third), end = v.slice(-third), swing = n >= 15 ? apart(end, start) : 0;
+  if (swing >= 2) say(`Got stronger as it went on: ${r1(avg(end))} mph on average at the end, up from ${r1(avg(start))} at the start.`);
+  if (aimed.length >= ENOUGH) { const f = aimed.filter(h => Math.abs(dir(h)) <= 45), z = [f.filter(h => dir(h) < -15), f.filter(h => Math.abs(dir(h)) <= 15), f.filter(h => dir(h) > 15)].map(l => l.length); if (f.length && Math.min(...z) / f.length >= .2) say(`Used the whole field: ${z[0]} to the left side, ${z[1]} up the middle, ${z[2]} to the right side.`); }
+  if (n >= ENOUGH) { const five = [...ang].sort((a, b) => b.mph - a.mph).slice(0, 5), g = five.filter(GOOD).length; if (five.length === 5 && g >= 3) say(`${g === 5 ? "All 5" : g + " of the 5"} hardest hits were at a good angle too.`); }
+  if (!out.well.length) say(`${plural(n, "ball", "balls")} hit and measured. The hardest was ${r1(top)} mph, and that's the one to chase.`);
+  /* against the same kid's last night */
+  const bat = l => { const c = {}; for (const h of l) if (h.bat) c[h.bat] = (c[h.bat] || 0) + 1; return Object.keys(c).sort((a, b) => c[b] - c[a])[0]; };
+  if (!then) out.past = "This is the first full night with this ball, so there's nothing to compare it with yet. The next one will show the change.";
+  else {
+    const t = apart(v, was.map(h => h.mph)), d = avg(v) - avg(was.map(h => h.mph)), few = Math.min(n, was.length) < ENOUGH, b1 = bat(hs), b2 = bat(was);
+    out.same = few || Math.abs(t) < 2 || Math.abs(d) < 1 ? 0 : Math.sign(d);
+    out.past = `Average exit velo was ${r1(avg(v))} mph, against ${r1(avg(was.map(h => h.mph)))} on ${day(then.start)}. ` + (few ? "That's too few hits to call it a change." : out.same > 0 ? "That's a real step up." : out.same < 0 ? "A lower night happens to everyone. One night isn't a trend." : "That's about the same, once you allow for good and bad swings.");
+    if (b1 && b2 && b1 !== b2) out.past += ` It was a ${b1} bat this time and a ${b2} bat then, so some of that could be the bat.`;
+  }
+  /* one thing to work on, only with enough hits, and as something to aim for. How to get there is the coach's to say. */
+  if (n < ENOUGH) { out.work = `With ${ENOUGH} hits or more, this picks one thing to work on.`; return out; }
+  const pops = kinds[3][1], low = kinds[0][1], many = ang.length >= ENOUGH, share = k => k / ang.length, next = k => Math.min(ang.length, k + Math.max(2, Math.ceil(ang.length * .1)));
+  if (many && share(low) >= .5) { out.work = `${nOf(low, ang.length)} were on the ground. Aim for hard line drives into the back net, above head height.`; out.goal = `${next(good)} at a good angle out of ${ang.length}. It was ${good} this time.`; }
+  else if (many && share(pops) >= .2) { out.work = `${nOf(pops, ang.length)} went almost straight up. Aim for hard line drives into the back net, not the top of the cage.`; out.goal = `${next(good)} at a good angle out of ${ang.length}. It was ${good} this time.`; }
+  else if (aimed.length >= ENOUGH && foul / aimed.length >= .3) { out.work = `${nOf(foul, aimed.length)} would have been foul. Aim back up the middle.`; out.goal = `${Math.max(0, Math.floor(foul / 2))} or fewer foul out of ${aimed.length}.`; }
+  else if (swing <= -2) { out.work = `The last hits were softer than the first ones: ${r1(avg(end))} mph on average, down from ${r1(avg(start))}. Take a breath between swings, or do two shorter rounds.`; out.goal = "Finish as hard as the start."; }
+  else if (many && share(good) < .4) { out.work = `${nOf(good, ang.length)} were at a good angle. Aim for hard line drives into the back net, above head height.`; out.goal = `${next(good)} out of ${ang.length} next time.`; }
+  else { out.work = "Nothing stands out to fix. Keep doing this."; out.goal = `Beat ${r1(top)} mph.`; }
+  return out;
+}
+let recapAt = null;
+const recapNight = p => { const t = turns(p); return (t.find(s => s.id === recapAt) || t.at(-1))?.id; };
+const recapText = (c, s) => [`${c.name}, ${day(s.start)}: ${plural(c.n, "hit", "hits")}, hardest ${r1(c.top)} mph${c.far == null ? "" : `, farthest about ${r0(c.far)} ft`}.`, c.early ? "" : "What went well:\n" + c.well.map(t => "- " + t).join("\n"), c.past, c.work && !c.early ? "To work on: " + c.work : "", c.goal ? "Goal for next time: " + c.goal : ""].filter(Boolean).join("\n\n");
+function recapBox(p) {
+  const t = turns(p.id), at = recapNight(p.id), s = sess(at), c = recap(p.id, at); if (!c) return "";
+  const pick = t.length > 1 ? `<label><span>Session</span><select id="recapnight">${[...t].reverse().map(x => `<option value="${x.id}" ${x.id === at ? "selected" : ""}>${day(x.start)}${t.filter(y => day(y.start) === day(x.start)).length > 1 ? ", " + new Date(x.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}</option>`).join("")}</select></label>` : "";
+  const facts = `<div class="trio"><div><b>${c.n}</b><span>${c.n === 1 ? "hit" : "hits"}</span></div><div><b>${r1(c.top)}</b><span>hardest, mph</span></div><div><b>${c.far == null ? "--" : r0(c.far) + " ft"}</b><span>farthest, est.</span></div></div>`;
+  const most = Math.max(1, ...c.kinds.map(k => k[1])), bars = c.angles ? `<div class="kinds">${c.kinds.map(([k, q]) => `<span>${k}</span><i><em style="width:${q / most * 100}%"></em></i><b>${q}</b>`).join("")}</div>` : "";
+  return `<h2>How ${esc(p.name)} did</h2>${pick}${facts}${c.early ? `<p>${plural(FEW - c.n, "more hit", "more hits")} and this says how it went.</p>` : `${bars}<h3>What went well</h3><ul class="well">${c.well.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Against ${esc(p.name)}'s own past nights</h3><p>${esc(c.past)}</p><h3>One thing to work on</h3><p>${esc(c.work)}</p>${c.goal ? `<p class="goal"><b>Goal for next time</b>${esc(c.goal)}</p>` : ""}<div class="row"><button data-act="recapcopy">Copy this recap</button></div>`}`;
 }
 function S_progress() {
   look = player(look) ? look : db.up || db.players[0]?.id; const p = player(look); if (!p) return `<h1>Progress</h1><p class="dim">Add a player on the Team screen.</p>`;
   const { now, then } = pair(p.id), a = now && of(p.id, now.id), b = then && of(p.id, then.id), A = a && sum(a), B = b && sum(b);
   return `<h1>Progress</h1><div class="names pick" role="group" aria-label="Player">${db.players.map(q => `<button data-look="${q.id}" class="${q.id === look ? "up" : ""}" aria-pressed="${q.id === look}">${esc(q.name)}</button>`).join("")}</div>
-  ${!A ? `<p class="dim">No hits yet.</p>` : `<h2>Exit velocity by session</h2>${trend(p.id)}
+  ${!A ? `<p class="dim">No hits yet.</p>` : `${recapBox(p)}<h2>Exit velocity by session</h2>${trend(p.id)}
   ${topBox(p)}
   <h2>Same kind of hit, then and now</h2><table><tr><th>Average mph</th><th>${then ? day(then.start) : "Last time"}</th><th>${day(now.start)}</th><th>Change</th></tr>
   ${BANDS.map(([n, lo, hi]) => { const f = l => (l || []).filter(h => h.up != null && h.up >= lo && h.up < hi).map(h => h.mph), x = f(b), y = f(a); return `<tr><td>${n}</td><td class="n">${x.length ? r1(avg(x)) : "--"}</td><td class="n">${y.length ? r1(avg(y)) : "--"}</td><td>${x.length >= 3 && y.length >= 3 ? delta(avg(y), avg(x), "") : `<span class="dim small">need 3 each</span>`}</td></tr>`; }).join("")}
@@ -837,6 +892,7 @@ const act = {
   tvhelp() {
     sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
   },
+  recapcopy() { const p = player(look), at = p && recapNight(p.id), c = at && recap(p.id, at); if (c) copy(recapText(c, sess(at)), "Copied. Paste it into a text or a note."); },
   leave() { leaving = true; r10?.disconnect(); shut(); history.back(); setTimeout(() => leaving = false, 600); },
   /* From the Hit screen: straight to connecting, and back to Hit by itself once the R10 is on. */
   quick() { tab = "setup"; quick = true; connect(); draw(); scrollTo(0, 0); },
@@ -869,7 +925,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; quick = false; sure = null; draw(); scrollTo(0, 0); }
   else if (d.up) { demo = null; db.up = d.up; live.miss = null; save(); draw(); }
-  else if (d.look) { const same = tab === "progress"; look = d.look; topAt = null; tab = "progress"; draw(); if (!same) scrollTo(0, 0); }
+  else if (d.look) { const same = tab === "progress"; look = d.look; topAt = recapAt = null; tab = "progress"; draw(); if (!same) scrollTo(0, 0); }
   else if (d.act) act[d.act] && act[d.act]();
   else if (d.bat) { const p = player(db.up); if (p) { p.bat = p.bat === d.bat ? null : d.bat; save(); draw(); } }
   else if (d.by) { topBy = d.by; draw(); }
@@ -885,7 +941,8 @@ document.addEventListener("click", e => {
 document.addEventListener("submit", e => { e.preventDefault(); onSubmit && onSubmit(); });
 document.addEventListener("change", async e => {
   const t = e.target;
-  if (t.id === "topnight") { topAt = t.value; draw(); }
+  if (t.id === "recapnight") { recapAt = t.value; draw(); }
+  else if (t.id === "topnight") { topAt = t.value; draw(); }
   else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings") d.swings = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
   else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); }
   else if (t.id === "pteam") { $("#pnew").hidden = t.value !== "new"; if (t.value === "new") $("#pnew").focus(); }
@@ -958,5 +1015,5 @@ if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ merge, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
