@@ -350,7 +350,7 @@ class R10 {
     if (!this.stop) this.connect(8).catch(e => this.on({ failed: e }));
   }
   close() { this.busy = false; this.live = false; try { this.device && this.device.gatt.connected && this.device.gatt.disconnect(); } catch (e) {} }
-  disconnect() { this.stop = true; this.run++; this.log("Disconnected by hand"); this.close(); this.phase = null; this.on({ off: true }); }
+  disconnect() { this.stop = true; this.run++; if (this.cbOn) { this.cbOn.removeEventListener("characteristicvaluechanged", this.cb); this.cbOn = null; } this.log("Disconnected by hand"); this.close(); this.phase = null; this.on({ off: true }); }
 }
 const api = { R10, SERVICE, CH_NOTIFY, CH_WRITE, T, crc16, cobsEncode, cobsDecode, frame, ack, wrap, parseFrame, pbFrame, decode, fields, fMsg, fInt, fFloat, REQ, hostCaps, hostInfo, u16, u32, hex };
 if (typeof module !== "undefined") module.exports = api; else root.R10Lib = api;
