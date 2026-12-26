@@ -65,11 +65,13 @@ function session() {
   if (!s || stale || s.closed || s.ball !== db.cfg.ball) { s = { id: uid(), start: Date.now(), ball: db.cfg.ball, aim: 0, tilt: live.tilt || null, ft: db.cfg.ft }; db.sessions.push(s); }
   return s;
 }
+/* What each hit was hit with, and how old they were. Both come from the player at the time, so an old hit keeps its own; a hit with neither says nothing. */
+const BATS = ["USA", "USSSA"], tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : delete h[k]; return h; }, facts = x => [x?.age && `Age ${x.age}`, x?.bat && `${x.bat} bat`].filter(Boolean).join(", ");
 function addHit({ mph, up, side, src }, who) {
   const s = session(), before = of(who).filter(h => (sess(h.s) || {}).ball === s.ball);
   const h = { id: uid(), p: who, s: s.id, t: Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src };
   h.pb = before.length >= 5 && h.mph > Math.max(...before.map(x => x.mph));
-  db.hits.push(h); if (derbyOn()) enter(h); save(); return h;
+  tag(h, player(who)); db.hits.push(h); if (derbyOn()) enter(h); save(); return h;
 }
 function board() {
   const s = db.sessions.at(-1), night = db.cfg.board === "night";
@@ -451,12 +453,12 @@ function S_hit() {
   return `<header><h1>Cage <span>Night</span></h1><button class="go" data-act="tv">TV view</button></header>
   <button class="stat" data-tab="setup"><span class="dot ${dot}"></span><b>${txt}</b><i>${live.on ? "" : "Connect"}</i></button>
   ${live.on && live.fault ? `<div class="msg"><b>${FAULT[live.fault][0]}</b>${FAULT[live.fault][1]}${live.fault === "level" ? `<p><button data-act="cal">Reset level</button></p>` : ""}</div>` : ""}${live.miss ? `<div class="msg">${esc(live.miss)}</div>` : ""}
-  ${db.players.length ? `<h2>${p ? "Who's up" : "Tap who's up"}</h2><div class="names">${names()}</div>` : `<h2>Add your hitters first</h2><p class="dim">Names stay on this phone.</p><button class="go" data-act="add">Add a player</button>`}
+  ${db.players.length ? `<h2>${p ? "Who's up" : "Tap who's up"}</h2><div class="names">${names()}</div>${p ? `<div class="row bats"><b>${esc(p.name)}'s bat${p.age ? `<span class="dim small">Age ${p.age}</span>` : ""}</b>${BATS.map(b => `<button data-bat="${b}" aria-pressed="${p.bat === b}">${b}</button>`).join("")}</div>` : ""}` : `<h2>Add your hitters first</h2><p class="dim">Names stay on this phone.</p><button class="go" data-act="add">Add a player</button>`}
   ${p ? `<!--card--><section class="last"><div class="who">${esc(p.name)}${freshLast?.pb ? ` <span style="color:var(--gold)">New best!</span>` : ""}</div>
-  <div class="big">${freshLast ? r1(freshLast.mph) : "--"}<small>mph</small></div>
+  <div class="big">${freshLast ? r1(freshLast.mph) : "--"}<small>mph</small></div>${freshLast && facts(freshLast) ? `<p class="dim facts">${facts(freshLast)}</p>` : ""}
   ${freshLast ? `<div class="trio"><div><b>${freshLast.up == null ? "--" : r0(freshLast.up) + "°"}</b><span>${kind(freshLast.up) || "launch angle"}</span></div><div><b>${freshLast.up != null && real(freshLast) ? r0(fly(freshLast).ft) + " ft" : "--"}</b><span>est. carry</span></div><div><b style="font-size:22px;line-height:30px">${where(freshLast)}</b><span>direction</span></div></div>
   ${drawn(freshLast) ? callLine(freshLast) : ""}
-  <div class="row"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button></div>` : `<p class="dim">Waiting for the first hit.</p>`}</section>
+  <div class="row"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button>${p.bat && p.bat !== freshLast.bat ? `<button data-act="batfix">That was the ${p.bat} bat</button>` : ""}</div>` : `<p class="dim">Waiting for the first hit.</p>`}</section>
   ${derbyOn() ? (() => { const g = turnOf(p.id), b = bestTurn(p.id); return `<h2>Target derby</h2><div class="trio"><div><b>${g.score}</b><span>this turn</span></div><div><b style="font-size:24px;line-height:30px">${left(g)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>`; })() : ""}
   ${menOn() ? (() => { const q = line(tonight); return `<h2>Against the fielders</h2><div class="trio"><div><b>${q.h} for ${q.ab}</b><span>tonight</span></div><div><b>${q.xb}</b><span>doubles and triples</span></div><div><b>${q.hr}</b><span>home runs</span></div></div><p class="dim small">Pretend fielders, not a real game.</p>`; })() : ""}
   ${t ? `<h2>Tonight</h2><div class="trio"><div><b>${r1(t.top)}</b><span>top tonight</span></div><div><b>${r1(t.half)}</b><span>best half average</span></div><div><b>${t.n}</b><span>hits</span></div></div>
@@ -473,23 +475,26 @@ function S_progress() {
   ${BANDS.map(([n, lo, hi]) => { const f = l => (l || []).filter(h => h.up != null && h.up >= lo && h.up < hi).map(h => h.mph), x = f(b), y = f(a); return `<tr><td>${n}</td><td class="n">${x.length ? r1(avg(x)) : "--"}</td><td class="n">${y.length ? r1(avg(y)) : "--"}</td><td>${x.length >= 3 && y.length >= 3 ? delta(avg(y), avg(x), "") : `<span class="dim small">need 3 each</span>`}</td></tr>`; }).join("")}
   <tr><td>Best half</td><td class="n">${B ? r1(B.half) : "--"}</td><td class="n">${r1(A.half)}</td><td>${B ? delta(A.half, B.half, "") : ""}</td></tr>
   <tr><td>At a good angle</td><td class="n">${B && B.good != null ? r0(B.good) + "%" : "--"}</td><td class="n">${A.good != null ? r0(A.good) + "%" : "--"}</td><td></td></tr></table>
+  ${batBox(p.id, now)}
   <p class="dim small">Grounders are only compared with grounders, and so on, so one low rocket doesn't hide a better night. A good angle is 8 to 32 degrees.</p>
   ${then && now.tilt && then.tilt && Math.abs(now.tilt.pitch - then.tilt.pitch) > 2 ? `<div class="msg"><b>The R10 sat differently</b>It was tilted ${r0(Math.abs(now.tilt.pitch - then.tilt.pitch))} degrees off last time, so don't read much into launch angle changes.</div>` : ""}
   <h2>Hit chart, ${day(now.start)}</h2><canvas data-chart="${p.id}" style="height:320px"></canvas><h2>Take it with you</h2><p class="dim">Every hit ${esc(p.name)} has, as a file that opens in Sheets or Excel.</p><button data-act="sheetone">Save ${esc(p.name)}'s hits</button>`}`;
 }
+/* Only shows once a session has a marked bat, and never guesses for the rest. */
+function batBox(p, s) { const b = BATS.map(k => [k, sum(of(p, s.id).filter(h => h.bat === k))]).filter(x => x[1]); return b.length ? `<table class="batbox"><tr><th>Bat, ${day(s.start)}</th><th>Top</th><th>Best half</th><th>Hits</th></tr>${b.map(([k, t]) => `<tr><td>${k}</td><td class="n">${r1(t.top)}</td><td class="n">${r1(t.half)}</td><td class="n">${t.n}</td></tr>`).join("")}</table>` : ""; }
 const topNight = p => { const t = turns(p); return (t.find(s => s.id === topAt) || t.at(-1))?.id; };
 function topBox(p) {
   const at = topNight(p.id), t = turns(p.id), b = best(p.id, at), n = reels(p.id, at).length, hard = topBy === "hard";
   return `<h2>Top hits</h2>${t.length > 1 ? `<label><span>Session</span><select id="topnight">${[...t].reverse().map(s => `<option value="${s.id}" ${s.id === at ? "selected" : ""}>${day(s.start)}${t.filter(x => day(x.start) === day(s.start)).length > 1 ? ", " + new Date(s.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}</option>`).join("")}</select></label>` : ""}
   <div class="row" style="margin:10px 0">${Object.entries(BY).map(([k, n]) => `<button data-by="${k}" class="${topBy === k ? "on" : ""}" aria-pressed="${topBy === k}">${n}</button>`).join("")}</div>
-  ${b.length ? `<div class="tops">${b.map(({ h, no }) => { const ok = drawn(h), foot = h.up != null && real(h) ? r0(fly(h).ft) + " ft" : ""; return `<button data-top="${h.id}" ${ok ? `aria-label="Replay number ${no}"` : "disabled"}><em>${no}</em><b>${hard ? r1(h.mph) + " mph" : foot}</b><span>${[hard ? foot : r1(h.mph) + " mph", hard ? kind(h.up).toLowerCase() : "", h.side == null ? "" : where(h)].filter(Boolean).join(", ")}</span><i>${ok ? "Watch" : "No replay"}</i></button>`; }).join("")}</div>${n ? `<p><button class="go" data-top="all">${n > 1 ? `Play ${n === b.length ? "the top " + n : "these " + n}` : "Play it"}</button></p>` : ""}<p class="dim small">${hard ? "The hardest hits that night, grounders and fouls too." : "The farthest fair balls that night. A hard grounder is under Hardest."} Distances are estimates.${n < b.length ? " A replay needs an angle and a direction." : ""}</p>` : `<p class="dim">No fair balls with an angle and a direction that night. Try Hardest.</p>`}`;
+  ${b.length ? `<div class="tops">${b.map(({ h, no }) => { const ok = drawn(h), foot = h.up != null && real(h) ? r0(fly(h).ft) + " ft" : ""; return `<button data-top="${h.id}" ${ok ? `aria-label="Replay number ${no}"` : "disabled"}><em>${no}</em><b>${hard ? r1(h.mph) + " mph" : foot}</b><span>${[hard ? foot : r1(h.mph) + " mph", hard ? kind(h.up).toLowerCase() : "", h.side == null ? "" : where(h), h.bat ? h.bat + " bat" : "", h.age ? "age " + h.age : ""].filter(Boolean).join(", ")}</span><i>${ok ? "Watch" : "No replay"}</i></button>`; }).join("")}</div>${n ? `<p><button class="go" data-top="all">${n > 1 ? `Play ${n === b.length ? "the top " + n : "these " + n}` : "Play it"}</button></p>` : ""}<p class="dim small">${hard ? "The hardest hits that night, grounders and fouls too." : "The farthest fair balls that night. A hard grounder is under Hardest."} Distances are estimates.${n < b.length ? " A replay needs an angle and a direction." : ""}</p>` : `<p class="dim">No fair balls with an angle and a direction that night. Try Hardest.</p>`}`;
 }
 function S_team() {
   const b = board();
   return `<h1>Team</h1><h2>Top exit velocity</h2><div class="row"><button data-board="ever" class="${db.cfg.board !== "night" ? "go" : ""}">All nights</button><button data-board="night" class="${db.cfg.board === "night" ? "go" : ""}">Tonight</button></div>
   <table>${b.map((x, i) => `<tr><td>${i + 1}. ${esc(x.p.name)}</td><td class="n">${r1(x.top)}</td></tr>`).join("") || `<tr><td class="dim">No hits yet</td></tr>`}</table>
   <div class="row" style="margin-top:12px"><button data-act="tops">Copy tonight's bests</button><button data-act="lb">${db.cfg.lb === false ? "Show this on the TV" : "Hide this on the TV"}</button></div>
-  <h2>Players</h2>${db.players.map(p => `<div class="row" style="margin:8px 0"><b style="flex:1 1 40%">${esc(p.name)} <span class="dim small">${of(p.id).length} hits</span></b><button data-edit="${p.id}" style="flex:0 0 auto">Edit</button></div>`).join("")}<p><button class="go" data-act="add">Add a player</button></p>
+  <h2>Players</h2>${db.players.map(p => `<div class="row" style="margin:8px 0"><b style="flex:1 1 40%">${esc(p.name)} <span class="dim small">${p.age ? `age ${p.age}, ` : ""}${of(p.id).length} hits</span></b><button data-edit="${p.id}" style="flex:0 0 auto">Edit</button></div>`).join("")}<p><button class="go" data-act="add">Add a player</button></p>
   <h2>Backup</h2><p class="dim">Players and hits are only on this phone. Clearing Chrome's data erases them.</p><div class="row"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button><button data-act="sheetall">Save a spreadsheet</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 }
 /* Kids' own pages live in cards.js, which loads the first time Setup opens. Nothing here waits on it. */
@@ -551,11 +556,11 @@ function S_tv() {
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
   <div class="tag">${top ? `<span>No. ${top}</span>` : ""}<b>${demo && !top ? "Sample hitter" : q ? esc(q.name) : ""}</b>${last ? `<span>${r1(last.mph)}<i>mph</i></span>` : ""}</div>
   <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i>${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample hit" : "Pretend mode"}</i>` : `<span class="dot ${dot}" title="${txt}"></span>`}</div>
-  <div class="me"><div class="eye">${top ? `No. ${top} of ${reel.of}` : p || demo ? "Now hitting" : "Tap to pick"}</div><h2>${demo && !top ? "Sample hitter" : q ? esc(q.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
+  <div class="me"><div class="eye">${top ? `No. ${top} of ${reel.of}${demo.bat ? `, ${demo.bat} bat` : ""}` : !demo && facts(p) || (p || demo) && "Now hitting" ? !demo && facts(p) || "Now hitting" : "Tap to pick"}</div><h2>${demo && !top ? "Sample hitter" : q ? esc(q.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
   <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
   ${db.cfg.lb === false ? "" : `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : b).slice(0, 6).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}</div>`}
   <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button>${top && reel.list.length > 1 ? reel.i < reel.list.length - 1 ? `<button data-act="next">Next</button>` : `<button data-act="reel">Play them all again</button>` : ""}<button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button>${top ? `${reels(reel.p, reel.s, reel.by === "far" ? "hard" : "far").length ? `<button data-act="flipreel">${BY[reel.by === "far" ? "hard" : "far"]}</button>` : ""}<button data-act="reeloff">${reel.live ? "Back to hitting" : "Close"}</button>` : `<button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button>`}</div>` : ""}</div>
-  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${p && s && anyReel(p.id, s.id) ? `<button data-act="reel">Top hits</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Target derby"}</button><button data-act="men">${menOn() ? "Fielders off" : "Fielders"}</button><button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
+  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${p && s && anyReel(p.id, s.id) ? `<button data-act="reel">Top hits</button>` : ""}${p ? `<button data-act="batnext">Bat: ${p.bat || "not set"}</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Target derby"}</button><button data-act="men">${menOn() ? "Fielders off" : "Fielders"}</button><button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
 }
 /* The buttons get out of the way after a few seconds. A tap anywhere brings them back. */
 let ctlT = 0;
@@ -695,10 +700,10 @@ let onSubmit = null;
 function sheet(html, submit) { const el = $("#sheet"); el.innerHTML = `<form>${html}</form>`; el.hidden = false; onSubmit = submit; $("input,button", el)?.focus(); }
 function shut() { $("#sheet").hidden = true; $("#sheet").innerHTML = ""; onSubmit = null; }
 const btns = (yes, extra = "") => `<div class="row" style="margin-top:14px"><button class="go">${yes}</button><button type="button" data-act="shut">Close</button>${extra}</div>`;
-function editPlayer(id, draft) {
+function editPlayer(id, draft, old) {
   const p = player(id);
-  sheet(`<h2 style="margin-top:0">${p ? "Edit player" : "Add a player"}</h2><label><span>First name or nickname</span><input id="pname" maxlength="16" required autocomplete="off" value="${esc(draft || p?.name || "")}"></label>${btns(p ? "Save" : "Add", p ? `<button type="button" class="warn" data-del="${p.id}">${sure === p.id ? "Tap again to erase their " + of(p.id).length + " hits" : "Remove"}</button>` : "")}`, () => {
-    const n = $("#pname").value.trim(); if (!n) return; if (p) p.name = n; else { const q = { id: uid(), name: n }; db.players.push(q); db.up = db.up || q.id; } save(); shut(); draw();
+  sheet(`<h2 style="margin-top:0">${p ? "Edit player" : "Add a player"}</h2><label><span>First name or nickname</span><input id="pname" maxlength="16" required autocomplete="off" value="${esc(draft || p?.name || "")}"></label><label><span>Age (optional)</span><input id="page" type="number" inputmode="numeric" min="3" max="99" autocomplete="off" value="${esc(old ?? p?.age ?? "")}"></label>${btns(p ? "Save" : "Add", p ? `<button type="button" class="warn" data-del="${p.id}">${sure === p.id ? "Tap again to erase their " + of(p.id).length + " hits" : "Remove"}</button>` : "")}`, () => {
+    const n = $("#pname").value.trim(); if (!n) return; const age = Math.round(+$("#page").value) || null, q = p || { id: uid() }; q.name = n; if (age) q.age = age; else delete q.age; if (!p) { db.players.push(q); db.up = db.up || q.id; } save(); shut(); draw();
   });
 }
 function typeHit() {
@@ -720,7 +725,7 @@ async function share(name, text, type) {
 }
 /* One line a hit, for Sheets or Excel. A name can't start a formula. */
 const cell = v => { let t = v == null ? "" : String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "Launch angle", "Direction", "Degrees right of center", "Estimated distance ft", "From"], ...hs.map(h => { const s = sess(h.s) || {}, d = new Date(h.t), a = dir(h); return [player(h.p)?.name, d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), s.ball, +h.mph.toFixed(1), h.up == null ? null : +h.up.toFixed(1), a == null ? null : where(h), a == null ? null : +a.toFixed(1), h.up != null && real(h) ? Math.round(fly(h).ft) : null, h.src === "typed" ? "Typed in" : "R10"]; })].map(l => l.map(cell).join(",")).join("\r\n");
+const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "Launch angle", "Direction", "Degrees right of center", "Estimated distance ft", "From", "Bat", "Age"], ...hs.map(h => { const s = sess(h.s) || {}, d = new Date(h.t), a = dir(h); return [player(h.p)?.name, d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), s.ball, +h.mph.toFixed(1), h.up == null ? null : +h.up.toFixed(1), a == null ? null : where(h), a == null ? null : +a.toFixed(1), h.up != null && real(h) ? Math.round(fly(h).ft) : null, h.src === "typed" ? "Typed in" : "R10", h.bat || null, h.age || null]; })].map(l => l.map(cell).join(",")).join("\r\n");
 const saveTable = (hs, who) => hs.length ? share(`cage-night-${who}-${stamp()}.csv`, "\ufeff" + table(hs), "text/csv") : say("No hits to save yet.");
 const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
 
@@ -735,6 +740,8 @@ const act = {
     for (const s of db.sessions) if (s.aim) { for (const h of db.hits) if (h.s === s.id && h.src !== "r10" && h.side != null) h.side = +(h.side + 2 * s.aim).toFixed(1); s.aim = -s.aim; }
     db.cfg.flip = !db.cfg.flip; log("Left and right swapped: " + (db.cfg.flip ? "yes" : "no")); save(); draw();
   },
+  batfix() { const h = of(db.up).at(-1), p = player(db.up); if (h && p?.bat) { h.bat = p.bat; save(); draw(); } },
+  batnext() { const p = player(db.up); if (p) { p.bat = [...BATS, null][(BATS.indexOf(p.bat) + 1) % 3]; save(); draw(); } },
   undo() { const h = of(db.up).at(-1); if (h) { db.hits = db.hits.filter(x => x !== h); save(); draw(); } },
   move() { const h = of(db.up).at(-1); if (h) sheet(`<h2 style="margin-top:0">Whose hit was it?</h2><div class="names">${db.players.filter(p => p.id !== h.p).map(p => `<button type="button" data-mv="${h.id}|${p.id}">${esc(p.name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`, shut); },
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
@@ -770,13 +777,14 @@ document.addEventListener("click", e => {
   if (d.tab) { tab = d.tab; sure = null; draw(); scrollTo(0, 0); }
   else if (d.up) { demo = null; db.up = d.up; live.miss = null; save(); draw(); }
   else if (d.act) act[d.act] && act[d.act]();
+  else if (d.bat) { const p = player(db.up); if (p) { p.bat = p.bat === d.bat ? null : d.bat; save(); draw(); } }
   else if (d.by) { topBy = d.by; draw(); }
   else if (d.top) { const hit = tab === "hit", p = hit ? db.up : look, s = hit ? db.sessions.at(-1)?.id : topNight(p); if (p && s) startReel(p, s, d.top === "all" ? null : d.top); }
   else if (d.card) window.CageCards?.tap(d.card);
   else if (d.board) { db.cfg.board = d.board; save(); draw(); }
   else if (d.edit) editPlayer(d.edit);
-  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value); } else { const off = player(d.del)?.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
-  else if (d.mv) { const [h, p] = d.mv.split("|"); const x = db.hits.find(x => x.id === h); x.p = p; if (x.g && x.g === derby().id) enter(x); save(); shut(); draw(); }
+  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#page").value); } else { const off = player(d.del)?.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
+  else if (d.mv) { const [h, p] = d.mv.split("|"); const x = db.hits.find(x => x.id === h); x.p = p; tag(x, player(p)); if (x.g && x.g === derby().id) enter(x); save(); shut(); draw(); }
 });
 document.addEventListener("submit", e => { e.preventDefault(); onSubmit && onSubmit(); });
 document.addEventListener("change", async e => {
@@ -792,10 +800,10 @@ document.addEventListener("fullscreenchange", () => { if (tvOn) field(); });
 /* ---------- made-up players for practice ---------- */
 function sample() {
   const d = blank(); let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, g = () => (rnd() + rnd() + rnd()) / 3 - .5;
-  d.players = [["Rocket", 66], ["Moose", 70], ["Dash", 58], ["Biscuit", 55], ["Turbo", 62], ["Noodle", 51], ["Champ", 64], ["Pickles", 48]].map(([name, base], i) => ({ id: "s" + i, name, base }));
+  d.players = [["Rocket", 66], ["Moose", 70], ["Dash", 58], ["Biscuit", 55], ["Turbo", 62], ["Noodle", 51], ["Champ", 64], ["Pickles", 48]].map(([name, base], i) => ({ id: "s" + i, name, base, age: [12, 12, 11, 10, 12, 9, 11, 8][i], bat: BATS[i % 2] }));
   const now = Date.now();
   [28, 21, 14, 7, 0].forEach((ago, k) => { const s = { id: "n" + k, start: now - ago * 864e5 - (ago ? 0 : 36e5), ball: "Baseball", aim: 0, ft: 7, tilt: { roll: .4, pitch: 9.6 + k * .1 } }; d.sessions.push(s);
-    d.players.forEach((p, i) => { for (let n = 0; n < (ago ? 12 : 9); n++) d.hits.push({ id: `h${k}-${i}-${n}`, p: p.id, s: s.id, t: s.start + n * 6e4, mph: +(p.base + k * 1.1 + g() * 24).toFixed(1), up: +(15 + g() * 62).toFixed(1), side: +(g() * 88).toFixed(1), src: "sample" }); }); });
+    d.players.forEach((p, i) => { for (let n = 0; n < (ago ? 12 : 9); n++) d.hits.push({ id: `h${k}-${i}-${n}`, p: p.id, s: s.id, t: s.start + n * 6e4, mph: +(p.base + k * 1.1 + g() * 24).toFixed(1), up: +(15 + g() * 62).toFixed(1), side: +(g() * 88).toFixed(1), src: "sample", bat: BATS[(i + (n > 5 ? 1 : 0)) % 2], age: p.age }); }); });
   d.up = "s0"; return d;
 }
 
