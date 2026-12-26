@@ -1,4 +1,7 @@
-Fonts and map data used in this game.
+Fonts, map data and the helmet photo used in this game.
+
+== Helmet ==
+Cut out and recolored from Pexels photo 37679845, used under the Pexels License: https://www.pexels.com/license/
 
 == Graduate ==
 Copyright 2012 The Graduate Project Authors (https://github.com/etunni/graduate) with Reserved Font Name "Graduate"
