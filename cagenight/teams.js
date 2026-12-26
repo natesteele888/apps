@@ -14,7 +14,9 @@ var TeamSync = (() => {
   }
   const person = p => ({ name: String(p.name).slice(0, 16), age: p.age || null, bat: p.bat || null });
   const nightOf = s => ({ start: s.start, ball: s.ball, aim: +(s.aim || 0), ft: s.ft || null });
-  const packed = (h, side) => ({ t: h.t, m: h.mph, u: h.up == null ? null : h.up, d: side(h) == null ? null : +side(h).toFixed(1), r: h.src === "typed" ? 0 : 1, b: h.bat || null, a: h.age || null });
+  const packed = (h, side) => ({ t: h.t, m: h.mph, u: h.up == null ? null : h.up, d: side(h) == null ? null : +side(h).toFixed(1), r: h.src === "typed" ? 0 : 1, b: h.bat || null, a: h.age || null, ...(h.n ? { n: h.n } : {}) });
+  /* The end of a round goes out beside its hits, as a line with no speed, which anything that only reads hits skips over. It waits a little, so an Undo comes first. */
+  const endOf = r => ({ t: r.e, m: 0, n: r.id, e: 1 }), SOON = 12000;
 
   /* H: { db(), side(hit), keep(), fs, stamp(), at(ms), day(session) }. db() may be swapped for another object at any time, so it is always asked for. */
   function make(H, calm = new Map()) {   /* calm: when each team last had news, kept between rounds */
@@ -30,6 +32,11 @@ var TeamSync = (() => {
       const nights = new Map(), night = (s, p) => { const k = s + "~" + p; if (!nights.has(k)) nights.set(k, { s, p, hits: {}, n: 0 }); return nights.get(k); };
       for (const d of db.dead || []) if (d.team === t.id) { night(d.s, d.p).hits[d.h] = null; night(d.s, d.p).n++; done.push(() => H.db().dead = (H.db().dead || []).filter(x => x !== d)); }
       for (const h of db.hits) if (on.has(h.p) && mine.has(h.s)) { const v = packed(h, H.side), z = sig([t.id, h.p, v]); const N = night(h.s, h.p); if (h.z !== z) { N.hits[h.id] = v; N.n++; done.push(() => { h.z = z; h.zt = t.id; }); } }
+      for (const r of db.rounds || []) if (on.has(r.p) && r.s && mine.has(r.s)) {
+        const has = db.hits.some(h => h.n === r.id && h.p === r.p);
+        if (r.z && (!r.e || !has)) { const N = night(r.s, r.p); N.hits["e_" + r.id] = null; N.n++; done.push(() => delete r.z); }
+        else if (r.e && has && Date.now() - r.e >= SOON) { const z = sig([t.id, r.p, r.e]); if (r.z !== z) { const N = night(r.s, r.p); N.hits["e_" + r.id] = endOf(r); N.n++; done.push(() => r.z = z); } }
+      }
       for (const [k, N] of nights) { const s = db.sessions.find(x => x.id === N.s), v = s && nightOf(s), day = s && H.day(s), z = v && sig([t.id, v, day]), was = s && s.z && s.z[N.p]; if (!N.n && was === z) continue; const data = { p: N.p, at: H.stamp(), gone: false, hits: N.hits }; if (v) { data.s = v; data.day = day; } jobs.push([T.collection("nights").doc(k), data, { merge: true }]); if (s) done.push(() => (s.z = s.z || {})[N.p] = z); }
       if (jobs.length) { await put(jobs); for (const f of done) f(); H.keep(); }
       return jobs.length;
@@ -67,7 +74,7 @@ var TeamSync = (() => {
     }
     function off(p) {   /* this player isn't on the shared team any more, as far as this phone goes */
       const db = H.db(); dropFar(p.id); delete p.z; delete p.team;
-      for (const h of db.hits) if (h.p === p.id) { delete h.z; delete h.zt; } for (const s of db.sessions) if (s.z) delete s.z[p.id];
+      for (const h of db.hits) if (h.p === p.id) { delete h.z; delete h.zt; } for (const r of db.rounds || []) if (r.p === p.id) delete r.z; for (const s of db.sessions) if (s.z) delete s.z[p.id];
       if (p.o) { if (db.hits.some(h => h.p === p.id)) delete p.o; else { db.players = db.players.filter(x => x !== p); if (db.up === p.id) db.up = db.players[0]?.id || null; } }
     }
     function takePlayer(t, id, v) {
@@ -83,7 +90,7 @@ var TeamSync = (() => {
     function takeNight(id, v) {
       const db = H.db(), [sid, pid] = id.split("~"), s = db.sessions.find(x => x.id === sid);
       if (s && !s.o) return false;   /* our own night: this phone's copy is the real one */
-      const there = db.hits.filter(h => h.s === sid && h.p === pid), hits = v.gone ? {} : v.hits || {}, new_ = Object.entries(hits).filter(([, h]) => h && h.m > 0 && !db.hits.some(x => x.id === h.id)).map(([hid, h]) => ({ id: hid, p: pid, s: sid, t: h.t, mph: h.m, up: h.u, side: h.d, src: h.r ? "far" : "typed", ...(h.b ? { bat: h.b } : {}), ...(h.a ? { age: h.a } : {}) })).sort((a, b) => a.t - b.t);
+      const there = db.hits.filter(h => h.s === sid && h.p === pid), hits = v.gone ? {} : v.hits || {}, new_ = Object.entries(hits).filter(([, h]) => h && h.m > 0 && !db.hits.some(x => x.id === h.id)).map(([hid, h]) => ({ id: hid, p: pid, s: sid, t: h.t, mph: h.m, up: h.u, side: h.d, src: h.r ? "far" : "typed", ...(h.b ? { bat: h.b } : {}), ...(h.a ? { age: h.a } : {}), ...(h.n ? { n: h.n } : {}) })).sort((a, b) => a.t - b.t);
       if (!db.players.some(p => p.id === pid) && new_.length) return false;
       if (sig(there.map(h => ({ ...h }))) === sig(new_) && (!new_.length || s && sig(nightOf(s)) === sig(nightOf(v.s)))) return false;
       db.hits = db.hits.filter(h => h.s !== sid || h.p !== pid).concat(new_);
