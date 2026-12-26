@@ -12,9 +12,10 @@
      only the owner can read door/owner. At the old address the guest link ends in #guest, and a phone the owner already uses ignores it. */
   const NEW = "https://cagenight.web.app", OLD = "https://natesteele888.github.io", home = location.origin === NEW;
   const DOOR = "cagenight.door", ROLE = "cagenight.role", SITE = location.origin + location.pathname, plain = location.href.split("#")[0];
+  if (/^#in=/.test(location.hash) && !home && !get(OWN.key)) put(DOOR, "guest");
   if (location.hash === "#guest") { if (!home && !get(OWN.key)) put(DOOR, "guest"); history.replaceState(null, "", plain); }
   const guest = home || get(DOOR) === "guest", D = home ? { ...GUEST, key: "cagenight.gate" } : guest ? GUEST : OWN;
-  const apple = /iPhone|iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, hasBT = !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
+  const apple = /iPhone|iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, hasBT = () => !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
   if (apple) put("nate.install.later:" + location.pathname.split("/").slice(0, 3).join("/"), String(Date.now()));   // a home screen copy on an iPhone opens without Bluetooth, so don't offer one
 
   const FB = "https://www.gstatic.com/firebasejs/11.6.0/", $ = s => document.querySelector(s);
@@ -37,7 +38,7 @@
   const on = (id, fn) => { const b = $("#" + id); if (b) b.onclick = fn; };
   function gate(msg) {
     if (inside) return; $("#gate").hidden = false; $("#gatemsg").textContent = msg || HELLO; $("#signin").hidden = $("#signin").disabled = false;
-    if (guest) more((apple ? `<button id="usecode">${hasBT ? "Use a code from Safari" : "Use a code"}</button>` : "") + (home ? "" : `<button id="other" class="link">Not a guest? Go to the main sign-in</button>`));
+    if (guest) more((apple ? `<button id="usecode">${hasBT() ? "Use a code from Safari" : "Use a code"}</button>` : "") + (home ? "" : `<button id="other" class="link">Not a guest? Go to the main sign-in</button>`));
     else more(`<button id="other" class="link">Invited as a guest?</button>`);
     on("usecode", askCode); on("other", () => { put(DOOR, guest ? "" : "guest"); location.reload(); });
   }
@@ -54,9 +55,10 @@
   /* The server decides. Only an account its rules allow can make this read. */
   async function check(user) {
     const f = await fb();
+    if (carried && carry(user)) return;
     if (trading) return;                     // a code is being traded in: enter() checks once it's done
     if (!user) { lock(); gate(refused ? NOPE : ""); refused = false; return; }
-    const known = saved() === user.uid, here = guest && apple && !hasBT;
+    const known = saved() === user.uid, here = guest && apple && !hasBT();
     if (known && !here) open();              // this account got in before on this phone, so no signal is needed at the cage
     try { await store(f).doc(D.line).get({ source: "server" }); if (home) put(ROLE, await role(f)); saved(user.uid); here ? handOff() : await open(); }
     catch (e) {
@@ -74,29 +76,55 @@
       catch (e) {
         const c = (e && e.code) || "";
         if (/popup-blocked|operation-not-supported/.test(c) && !guest) return void auth(f).signInWithRedirect(p);
-        fresh = false; gate(guest && apple && hasBT ? "Google's sign-in didn't finish in this browser. Use a code from Safari instead." : /popup-blocked/.test(c) ? "This browser blocked Google's sign-in. Allow pop-ups for this page and try again." : /popup-closed|cancelled-popup/.test(c) ? "" : "Sign-in didn't finish. Try again.");
+        fresh = false; gate(guest && apple && hasBT() ? "Google's sign-in didn't finish in this browser. Use a code from Safari instead." : /popup-blocked/.test(c) ? "This browser blocked Google's sign-in. Allow pop-ups for this page and try again." : /popup-closed|cancelled-popup/.test(c) ? "" : "Sign-in didn't finish. Try again.");
       }
     } catch (e) { gate(FAR); }
     b.disabled = false;
   }
 
-  /* On an iPhone, Safari can sign in but has no Bluetooth, and the browser with Bluetooth may not show Google's sign-in.
-     So Safari, signed in, makes a code that works once within 10 minutes, and the other browser trades it for its own way in. */
-  const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  /* On an iPhone, Safari can sign in but has no Bluetooth, and Bluefy, the browser with Bluetooth, may not show Google's sign-in.
+     So Safari, signed in, opens Bluefy itself with a code in the link. The code works once within 10 minutes, and Bluefy trades it
+     for its own way in as soon as the page opens, so there is nothing to type or paste. It sits after the #, which browsers never
+     send to a server, and comes out of the address once it's used. One big button at a time. Typing the code is the way round. */
+  const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", STEP = "cagenight.bluefy", TAG = "#in=";
+  const linkFor = c => SITE + TAG + c;
+  let code = "", madeAt = 0, spent = false, making = null, carried = "";
+  const takeCarried = () => { const m = location.hash.match(/^#in=([A-Z0-9]{8})$/); if (!m) return ""; history.replaceState(null, "", plain); return m[1]; };
+  function mint() {
+    if (code && !spent && Date.now() - madeAt < 4 * 6e4) return Promise.resolve(code);
+    return making || (making = (async () => {
+      const c = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => CHARS[x % 32]).join(""), f = await fb();
+      await store(f).doc("pass/" + c).set({ at: f.firestore.FieldValue.serverTimestamp() }); code = c; madeAt = Date.now(); spent = false; return c;
+    })().finally(() => making = null));
+  }
   function handOff() {
-    if (inside || handing) return; handing = true; $("#gate").hidden = false; $("#signin").hidden = true; $("#gatemsg").textContent = "You're in. The R10 needs Bluetooth, so one more step.";
-    more(`<ol><li>Get <a href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">Bluefy</a>, a free browser, from the App Store.</li><li>Open this same page in it: <button id="copylink">Copy the link</button></li><li>There, tap Use a code from Safari and type the code from the button below.</li></ol><button id="mint" class="go">Make a code</button><p id="codebox" role="status"></p><button id="anyway" class="link">Just look around here, with no R10</button>`);
-    on("copylink", async () => { try { await navigator.clipboard.writeText((home ? SITE : SITE + "#guest")); $("#copylink").textContent = "Copied"; } catch (e) { $("#codebox").textContent = (home ? SITE : SITE + "#guest"); } });
-    on("anyway", open);
-    on("mint", async () => {
-      const b = $("#mint"), c = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => CHARS[x % 32]).join(""); b.disabled = true;
-      try { const f = await fb(); await store(f).doc("pass/" + c).set({ at: f.firestore.FieldValue.serverTimestamp() }); $("#codebox").innerHTML = `<b class="code">${c.slice(0, 4)}-${c.slice(4)}</b><br>Works once, for 10 minutes.`; b.textContent = "Make another"; }
-      catch (e) { $("#codebox").textContent = FAR; }
-      b.disabled = false;
-    });
+    if (inside || handing) return; handing = true; $("#gate").hidden = false; $("#signin").hidden = true; get(STEP) ? toBluefy() : getBluefy();
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !inside && $("#openb")) ready(); });
+  }
+  function getBluefy() {
+    $("#gatemsg").textContent = "You're in. The R10 only works through a free app called Bluefy, so get that first.";
+    more(`<a id="getb" class="go" href="https://apps.apple.com/app/id1492822055">Get Bluefy</a><p>Once it's on your phone, come back here.</p><button id="haveb" class="link">I have it already</button>`);
+    const next = () => { put(STEP, "1"); toBluefy(); };
+    on("getb", () => { put(STEP, "1"); setTimeout(next, 800); }); on("haveb", next);   // a moment, so the App Store opens before the button under the finger changes
+  }
+  function toBluefy() {
+    $("#gatemsg").textContent = "Now tap the button. If your iPhone asks to open Bluefy, tap Open.";
+    more(`<a id="openb" class="go">Open Cage Night</a><p id="codebox" role="status"></p><button id="stuck" class="link">It didn't open</button>`);
+    on("openb", async e => { if (!code || spent || Date.now() - madeAt > 9 * 6e4) { e.preventDefault(); if (await ready()) location.href = $("#openb").href; } setTimeout(() => { spent = true; }, 0); });
+    on("stuck", stuck); ready();
+  }
+  async function ready() {
+    try { const c = await mint(), b = $("#openb"); if (b) b.href = "bluefy://open?url=" + encodeURIComponent(linkFor(c)); if ($("#codebox") && $("#codebox").textContent === FAR) $("#codebox").textContent = ""; if ($("#shown")) $("#shown").textContent = c.slice(0, 4) + "-" + c.slice(4); return true; }
+    catch (e) { if ($("#codebox")) $("#codebox").textContent = FAR; return false; }
+  }
+  function stuck() {
+    $("#gatemsg").textContent = "No Bluefy yet? Get it first. If you have it, copy the link, open Bluefy and paste it at the top.";
+    more(`<button id="copylink" class="go">Copy the link</button><a id="getb" class="link" href="https://apps.apple.com/app/id1492822055">Get Bluefy</a><p id="codebox" role="status"></p><p>If it asks for a code: <b id="shown" class="code"></b></p><button id="back" class="link">Back</button><button id="anyway" class="link">Just look around here, with no R10</button>`);
+    on("copylink", async () => { try { if (!code || spent) await ready(); await navigator.clipboard.writeText(linkFor(code)); $("#copylink").textContent = "Copied"; } catch (e) { $("#codebox").textContent = code ? linkFor(code) : FAR; } });
+    on("back", toBluefy); on("anyway", open); ready();
   }
   function askCode() {
-    $("#signin").hidden = true; $("#gatemsg").textContent = "Open this page in Safari, sign in there, and tap Make a code. Then type it here.";
+    $("#signin").hidden = true; $("#gatemsg").textContent = "Open this page in Safari and sign in there. It opens Bluefy for you. If it doesn't, tap It didn't open there, and type its code here.";
     more(`<form id="codeform"><input id="code" aria-label="Code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="11" placeholder="ABCD-2345"><button class="go">Open Cage Night</button></form><button id="other" class="link">Back to Google sign-in</button>`);
     on("other", () => gate()); $("#code").focus();
     $("#codeform").onsubmit = e => { e.preventDefault(); e.stopPropagation(); enter($("#code").value); };
@@ -104,20 +132,30 @@
   async function enter(text) {
     const c = String(text).toUpperCase().replace(/[^A-Z0-9]/g, ""), b = $("#codeform button");
     if (!/^[A-HJ-NP-Z2-9]{8}$/.test(c)) { $("#gatemsg").textContent = "That's not a whole code. It has 8 letters and numbers."; return; }
-    b.disabled = true; trading = true;
+    if (b) b.disabled = true; trading = true;
     try {
       const f = await fb(), a = auth(f), u = a.currentUser && a.currentUser.isAnonymous ? a.currentUser : (await a.signInAnonymously()).user, s = store(f), all = s.batch();
       all.set(s.doc("let/" + u.uid), { pass: c, at: f.firestore.FieldValue.serverTimestamp() }); all.delete(s.doc("pass/" + c)); await all.commit();
       trading = false; await check(u);
-    } catch (e) { trading = false; $("#gatemsg").textContent = e && e.code === "permission-denied" ? "That code didn't work. Codes last 10 minutes and work once, so make a new one in Safari." : FAR; }
-    if (b) b.disabled = false;
+    } catch (e) {
+      trading = false; const old = e && e.code === "permission-denied";
+      if (b) { $("#gatemsg").textContent = old ? "That code didn't work. Codes last 10 minutes and work once, so get a new one in Safari." : FAR; b.disabled = false; }
+      else if (old) gate("That link was already used, or it's more than 10 minutes old. Go back to Safari and tap Open Cage Night again.");
+      else { gate(FAR); $("#signin").hidden = true; more(`<button id="again" class="go">Try again</button>`); on("again", () => { more(""); $("#gatemsg").textContent = "Letting you in"; enter(c); }); }
+    }
+  }
+  /* The link Safari opened Bluefy with. A browser that is in already just opens; Safari itself, or a computer, has no use for the code. */
+  function carry(user) {
+    const c = carried; carried = ""; if (!c || !apple || !hasBT() || inside || user && saved() === user.uid) return false;
+    $("#gate").hidden = false; $("#signin").hidden = true; more(""); $("#gatemsg").textContent = "Letting you in"; enter(c); return true;
   }
 
   async function start() {
+    carried = takeCarried(); window.addEventListener("hashchange", async () => { const c = takeCarried(); if (c && !inside && !trading) { carried = c; const f = await fb().catch(() => null); if (f) carry(auth(f).currentUser); } });
     try {
       const f = await fb(); if (!guest) auth(f).getRedirectResult().catch(() => {});
       auth(f).onAuthStateChanged(check);
-    } catch (e) { saved() && !(guest && apple && !hasBT) ? open() : gate(FAR); }   // sign-in can't load without signal: an account that got in before still gets in
+    } catch (e) { saved() && !(guest && apple && !hasBT()) ? open() : gate(FAR); }   // sign-in can't load without signal: an account that got in before still gets in
   }
   window.cageGate = { NEW, OLD, home, get guest() { return home ? get(ROLE) !== "owner" : guest; }, out: async () => { saved(""); put(ROLE, ""); try { await auth(await fb()).signOut(); } catch (e) {} location.reload(); } };
   $("#signin").onclick = signIn;
