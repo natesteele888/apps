@@ -139,9 +139,10 @@ private fun Night(n: CageCore.Night, s: CageLive.State, onStop: () -> Unit) {
     // a new hit always comes to the top, wherever the list was
     LaunchedEffect(n.newest?.id) { scroll.animateScrollTo(0) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val side = min(maxWidth, maxHeight)
+        val tall = maxHeight
+        val side = min(maxWidth, tall)
         Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-            Newest(n, s, t, side, Modifier.fillMaxWidth().height(maxHeight))
+            Newest(n, s, t, side, Modifier.fillMaxWidth().height(tall))
             n.hits.drop(1).take(30).forEach { HitRow(n, it) }
             Chip(onClick = onStop, label = { Text(if (s.demo) "Stop pretending" else "Stop", maxLines = 1) }, colors = ChipDefaults.secondaryChipColors(),
                 modifier = Modifier.padding(top = 10.dp, bottom = 44.dp))
