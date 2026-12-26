@@ -516,7 +516,7 @@ function cardsBox() {
 const iSteps = () => `<h2>First time on an iPhone</h2><ol class="how"><li>Get Bluefy, a free browser, from the <a href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">App Store</a>. Safari and Chrome on an iPhone don't let a page use Bluetooth.</li><li>Open Cage Night in Bluefy, sign in, and allow Bluetooth when it asks.</li><li>In the iPhone's Settings, open Display & Brightness, Auto-Lock, and pick Never for the night, so the screen stays on.</li></ol><h2>Every time on an iPhone</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>With the R10 off, hold its button until the light is solid blue.</li><li>Tap Connect, pick Approach R10, and tap Pair if the iPhone asks.</li><li>Keep Bluefy on the screen. Going to another app can drop the R10.</li></ol><p class="dim">Nobody has tried a real R10 on an iPhone here yet, so keep the other app handy the first night.</p>`;
 function S_setup() {
   const at = STEPS.findIndex(s => s[0] === live.step), done = i => live.gotHit && live.on ? true : live.on ? i < 4 : i < at, s = db.sessions.at(-1), prev = db.sessions.filter(x => x.tilt && x !== s).at(-1), nowT = live.tilt, off = nowT && prev ? Math.max(Math.abs(nowT.pitch - prev.tilt.pitch), Math.abs(nowT.roll - prev.tilt.roll)) : null, aim = s?.aim || 0;
-  return `<h1>Setup</h1>
+  return `<h1>Setup</h1>${moveBox()}
   ${!live.on && isApple ? iSteps() : !live.on ? `<h2>First time on this phone</h2><ol class="how"><li>With the R10 off, hold its button until the light is solid blue. If that doesn't work, turn it on first, then hold the button until it's solid blue.</li><li>Open Garmin Golf on this phone, add the R10 there, and check that it connects.</li><li>Force close Garmin Golf: hold its icon, tap the i, then Force stop. It can't be running while Cage Night connects.</li></ol><h2>Every time</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>Turn the R10 on with a press of its button.</li><li>Tap Connect, pick Approach R10, and tap Pair if your phone asks.</li></ol><details><summary>On an iPhone</summary>${iSteps().replace(/<(\/?)h2>/g, "<$1h3>")}</details>` : ""}
   <div class="row">${live.on ? `<button data-act="off">Disconnect</button>` : `<button class="go" data-act="connect" ${live.state === "busy" ? "disabled" : ""}>${live.state === "busy" ? "Connecting, try " + live.attempt : "Connect to the R10"}</button>`}${live.state === "busy" ? `<button data-act="off">Stop</button>` : ""}</div>
   ${live.state === "busy" && !live.err && !practice ? `<p class="dim" role="status">${live.pairing ? "The R10 is waiting on your phone. " : ""}If your phone asks to pair, tap Pair. It may show at the top of the screen.</p>` : ""}
@@ -545,7 +545,7 @@ function S_setup() {
   <h2>If it won't connect</h2><p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>
   ${cardsBox()}
   <h2>Pretend mode</h2><p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>
-  ${window.cageGate ? `<h2>Sign-in</h2><p class="dim">Signing out locks Cage Night. ${guest() ? "" : "It signs this phone out of your other private apps too. "}Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>` : ""}`;
+  ${window.cageGate ? `<h2>Sign-in</h2><p class="dim">Signing out locks Cage Night. ${guest() || G.home ? "" : "It signs this phone out of your other private apps too. "}Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>` : ""}`;
 }
 /* A real reading from another app, to show what a hit looks like. It is never saved, so it can't count for anyone. */
 const SAMPLE = { id: "sample", s: null, mph: 64.2, up: 40, side: -12.1 };
@@ -683,7 +683,7 @@ let raf = 0;
 function draw() {
   const y = $("#tv .strip")?.scrollLeft;
   if (tvOn) { $("#tv").innerHTML = S_tv(); if (y && $("#tv .strip")) $("#tv .strip").scrollLeft = y; field(); return; }
-  $("#app").innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + { hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]());
+  $("#app").innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + movedBar() + { hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]());
   $("#nav").innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${n}</button>`).join("");
   charts();
 }
@@ -759,8 +759,9 @@ function merge(d) {
   memo.clear(); save(); return n;
 }
 const many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function readBackup(text) { try { const d = JSON.parse(String(text).trim()); if (d.v === 1 && [d.players, d.hits, d.sessions].every(Array.isArray)) return d; } catch (x) {} return null; }
 function loadBackup(text) {
-  let d; try { d = JSON.parse(text.trim()); if (d.v !== 1 || ![d.players, d.hits, d.sessions].every(Array.isArray)) throw 0; } catch (x) { return say("That isn't a Cage Night backup."); }
+  const d = readBackup(text); if (!d) return say("That isn't a Cage Night backup.");
   const have = new Set(db.hits.map(h => h.id)), more = d.hits.filter(h => !have.has(h.id)).length;
   sheet(`<h2 style="margin-top:0">Add this backup?</h2><p>It has ${many(d.players.length, "player")} and ${many(d.hits.length, "hit")}. ${more ? `${more === d.hits.length ? (more === 1 ? "It isn't" : "None of them are") : `${more} of them ${more === 1 ? "isn't" : "aren't"}`} on this phone yet, so ${more === 1 ? "it gets" : "they get"} added.` : "This phone already has every one of them."} Everything already here stays.</p>${btns(more ? "Add them" : "OK")}`, () => { const n = merge(d); shut(); draw(); if (saveBad) say("This phone is out of room, so the backup didn't save. Your hits from before are still here."); else say(n.hits ? `Added ${many(n.hits, "hit")}. This phone has ${many(db.hits.length, "hit")} now.` : `Nothing was missing. This phone has ${many(db.hits.length, "hit")}.`); });
 }
@@ -851,6 +852,49 @@ function sample() {
 }
 
 act.signout = () => window.cageGate && window.cageGate.out();
+
+/* ---------- moving to Cage Night's own address ----------
+   Each address has its own storage, so the old one hands its hits to the new one, page to page on the same phone; nothing goes online.
+   Each side only listens to the other's exact address and to the page it opened, or was opened by. The old one keeps everything. */
+const G = window.cageGate || {}, atOld = !!G.OLD && location.origin === G.OLD, MOVED = "cagenight.moved";
+const idsOf = d => [...d.players, ...d.sessions, ...d.hits].map(x => x.id), theirs = () => { const d = store.get(KEY.real) || blank(), who = new Set(d.players.map(p => p.id)); return { ...d, hits: d.hits.filter(h => who.has(h.p)) }; };
+const tally = d => `${many(d.players.length, "player")} and ${many(d.hits.length, "hit")}`;
+let mover = null;
+act.movehome = () => {
+  if (practice) return say("Turn pretend mode off first.");
+  const d = theirs(); mover = { win: window.open(G.NEW + "/#move", "_blank") };
+  sheet(`<h2 style="margin-top:0">Take everything to the new address</h2><p id="moving">${mover.win ? `The new Cage Night just opened. Sign in there, and ${tally(d)} go over by themselves. Leave this page open until it says they made it.` : "This browser blocked the new page. Allow pop-ups for this page and try again."}</p><p class="dim small">Nothing goes online, and this one keeps its own copy. If nothing happens after you sign in, tap Save a backup here, then Load a backup in Setup on the new one.</p><div class="row"><button type="button" data-act="backup">Save a backup</button><button>Close</button></div>`, shut);
+};
+if (atOld) window.addEventListener("message", e => {
+  if (!mover || !mover.win || e.origin !== G.NEW || e.source !== mover.win || !e.data) return;
+  const d = theirs();
+  if (e.data.cage === "ready") mover.win.postMessage({ cage: "hits", text: JSON.stringify(d) }, G.NEW);
+  else if (e.data.cage === "got" && Array.isArray(e.data.ids)) {
+    const there = new Set(e.data.ids), left = d.hits.filter(h => !there.has(h.id)).length, lost = idsOf(d).filter(i => !there.has(i)).length;
+    if (!lost) store.set(MOVED, { at: Date.now(), n: d.hits.length });
+    say(lost ? `${many(left, "hit")} didn't make it across. Everything is still here. Tap Take my hits there to try again.` : `Every one made it: ${tally(d)}. Use the new Cage Night from now on. This one keeps its copy.`); draw();
+  } else if (e.data.cage === "full") say("The new address couldn't save them, so nothing moved. Everything is still here.");
+});
+if (G.home && location.hash === "#move") {
+  history.replaceState(null, "", location.href.split("#")[0]);
+  const from = window.opener; let took = false;
+  if (!from) setTimeout(() => say("This phone didn't let the two pages talk. On the old one, tap Save a backup. Then come back here to Setup and tap Load a backup."), 0);
+  else {
+    const ask = () => { if (!took) from.postMessage({ cage: "ready" }, G.OLD); };
+    window.addEventListener("message", e => {
+      if (took || e.origin !== G.OLD || e.source !== from || !e.data || e.data.cage !== "hits") return;
+      const d = readBackup(e.data.text); if (!d) return; took = true;
+      if (practice) act.practice();
+      const n = merge(d); if (saveBad) { from.postMessage({ cage: "full" }, G.OLD); return say("This phone is out of room, so your hits couldn't be saved here. They're still at the old address."); }
+      const now = theirs(); from.postMessage({ cage: "got", ids: idsOf(now) }, G.OLD); draw();
+      const here = new Set(idsOf(now)), lost = d.hits.filter(h => !here.has(h.id)).length;
+      say(lost ? `${many(lost, "hit")} didn't make it across. They're still at the old address.` : n.hits || n.players ? `Everything came over: ${tally(now)}. Use this one from now on.` : `Nothing was missing. This one has ${tally(now)}.`);
+    });
+    ask(); const again = setInterval(ask, 1500); setTimeout(() => clearInterval(again), 60000);
+  }
+}
+function movedBar() { const m = atOld && !practice && store.get(MOVED); return m ? `<div class="msg"><b>Cage Night moved to its own address</b>New hits belong there. <a href="${G.NEW}/" target="_blank" rel="noopener">Open the new one</a></div>` : ""; };
+const moveBox = () => { const m = store.get(MOVED); return atOld ? `<h2>Cage Night has its own address</h2><p class="dim">${m ? `${many(m.n, "hit")} went there on ${day(m.at)}. This one kept its copy.` : "It's cagenight.web.app now. Take your players and hits there, then add that one to your home screen."}</p><button data-act="movehome" class="${m ? "" : "go"}">${m ? "Take newer hits there" : "Take my hits there"}</button>` : G.home && !db.hits.length && !guest() ? `<h2>Bring your hits over</h2><p class="dim">On this same phone, open the old Cage Night, go to Setup, and tap Take my hits there.</p>` : ""; };
 
 /* ---------- start ---------- */
 draw();

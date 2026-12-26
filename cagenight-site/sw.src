@@ -1,0 +1,3 @@
+// The app's own service worker, told where its files live. See that file for how it works.
+self.FROM = "https://natesteele888.github.io/apps/cagenight/";
+importScripts(self.FROM + "sw.js");
