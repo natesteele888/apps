@@ -16,7 +16,11 @@ const BATS = ["USA", "USSSA"];   /* up here because made-up players need it whil
 const blank = () => ({ v: 1, players: [], sessions: [], hits: [], cfg: { ball: "Baseball", ft: 7, park: "small", board: "ever" }, up: null });
 let practice = framed || store.get(KEY.mode) === "practice";
 let db = load(), saveBad = false;
-function load() { const d = store.get(practice ? KEY.practice : KEY.real); if (d && d.v === 1) return d; return practice ? sample() : blank(); }
+function load() { const d = store.get(practice ? KEY.practice : KEY.real); if (d && d.v === 1) return grow(d); return practice ? sample() : blank(); }
+/* A birth date stays in this phone's own storage. Everything else in the app only ever uses the age worked out from it.
+   An age typed in before there were birth dates stays until one is entered. */
+function yrs(born, at) { const [y, m, d] = born.split("-").map(Number), t = new Date(at || Date.now()); return t.getFullYear() - y - (t.getMonth() + 1 < m || t.getMonth() + 1 === m && t.getDate() < d ? 1 : 0); }
+function grow(d) { for (const p of d.players || []) if (p.born) p.age = yrs(p.born); return d; }
 function save() { saveBad = !store.set(practice ? KEY.practice : KEY.real, db); }
 
 /* ---------- baseball flight ----------
@@ -68,7 +72,7 @@ function session() {
   return s;
 }
 /* What each hit was hit with, and how old they were. Both come from the player at the time, so an old hit keeps its own; a hit with neither says nothing. */
-const tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : delete h[k]; return h; }, facts = x => [x?.age && `Age ${x.age}`, x?.bat && `${x.bat} bat`].filter(Boolean).join(", ");
+const tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : delete h[k]; if (p?.born) h.age = yrs(p.born, h.t); return h; }, facts = x => [x?.age && `Age ${x.age}`, x?.bat && `${x.bat} bat`].filter(Boolean).join(", ");
 function addHit({ mph, up, side, src }, who) {
   const s = session(), before = of(who).filter(h => (sess(h.s) || {}).ball === s.ball);
   const h = { id: uid(), p: who, s: s.id, t: Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src };
@@ -461,7 +465,7 @@ function S_hit() {
   return `<header><h1>Cage <span>Night</span></h1><button class="go" data-act="tv">TV view</button></header>
   <button class="light ${light()[0]}" data-tab="setup" role="status"><span class="lamp"></span><b>${light()[1]}</b><i>${light()[2]}</i></button>
   ${live.on && live.fault ? `<div class="msg"><b>${FAULT[live.fault][0]}</b>${FAULT[live.fault][1]}${live.fault === "level" ? `<p><button data-act="cal">Reset level</button></p>` : ""}</div>` : ""}${live.miss ? `<div class="msg">${esc(live.miss)}</div>` : ""}
-  ${db.players.length ? `<h2>${p ? "Who's up" : "Tap who's up"}</h2><div class="names">${names()}</div>${p ? `<div class="row bats"><b>${esc(p.name)}'s bat${p.age ? `<span class="dim small">Age ${p.age}</span>` : ""}</b>${BATS.map(b => `<button data-bat="${b}" aria-pressed="${p.bat === b}">${b}</button>`).join("")}</div>` : ""}` : `<h2>Add your hitters first</h2><p class="dim">Names stay on this phone.</p><button class="go" data-act="add">Add a player</button>`}
+  ${db.players.length ? `<h2>${p ? "Who's up" : "Tap who's up"}</h2><div class="names">${names()}</div>${p ? `<div class="row bats"><b>${esc(p.name)}'s bat${about(p) ? `<span class="dim small">${about(p).replace(/^a/, "A")}</span>` : ""}</b>${BATS.map(b => `<button data-bat="${b}" aria-pressed="${p.bat === b}">${b}</button>`).join("")}</div>` : ""}` : `<h2>Add your hitters first</h2><p class="dim">Names stay on this phone.</p><button class="go" data-act="add">Add a player</button>`}
   ${p ? `<!--card--><section class="last"><div class="who">${esc(p.name)}${freshLast?.pb ? ` <span style="color:var(--gold)">New best!</span>` : ""}</div>
   <div class="big">${freshLast ? r1(freshLast.mph) : "--"}<small>mph</small></div>${freshLast && facts(freshLast) ? `<p class="dim facts">${facts(freshLast)}</p>` : ""}
   ${freshLast ? `<div class="trio"><div><b>${freshLast.up == null ? "--" : r0(freshLast.up) + "°"}</b><span>${kind(freshLast.up) || "launch angle"}</span></div><div><b>${freshLast.up != null && real(freshLast) ? r0(fly(freshLast).ft) + " ft" : "--"}</b><span>est. carry</span></div><div><b style="font-size:22px;line-height:30px">${where(freshLast)}</b><span>direction</span></div></div>
@@ -502,7 +506,7 @@ function S_team() {
   return `<h1>Team</h1><h2>Top exit velocity</h2><div class="row"><button data-board="ever" class="${db.cfg.board !== "night" ? "go" : ""}">All nights</button><button data-board="night" class="${db.cfg.board === "night" ? "go" : ""}">Tonight</button></div>
   <table>${b.map((x, i) => `<tr><td>${i + 1}. ${esc(x.p.name)}</td><td class="n">${r1(x.top)}</td></tr>`).join("") || `<tr><td class="dim">No hits yet</td></tr>`}</table>
   <div class="row" style="margin-top:12px"><button data-act="tops">Copy tonight's bests</button><button data-act="lb">${db.cfg.lb === false ? "Show this on the TV" : "Hide this on the TV"}</button></div>
-  <h2>Players</h2>${db.players.map(p => `<div class="row" style="margin:8px 0"><b style="flex:1 1 40%">${esc(p.name)} <span class="dim small">${p.age ? `age ${p.age}, ` : ""}${of(p.id).length} hits</span></b><button data-edit="${p.id}" style="flex:0 0 auto">Edit</button></div>`).join("")}<p><button class="go" data-act="add">Add a player</button></p>
+  <h2>Players</h2><p class="dim">Tap Edit to set a player's birth date and team.</p>${roster()}<p><button class="go" data-act="add">Add a player</button></p>
   <h2>Backup</h2><p class="dim">Players and hits are only on this phone. ${isApple ? "Deleting Bluefy or clearing its data erases them, so save a backup after each night." : "Clearing Chrome's data erases them."}</p><div class="row"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button><button data-act="sheetall">Save a spreadsheet</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 }
 /* Kids' own pages live in cards.js, which loads the first time Setup opens. Nothing here waits on it. */
@@ -718,10 +722,29 @@ let onSubmit = null;
 function sheet(html, submit) { const el = $("#sheet"); el.innerHTML = `<form>${html}</form>`; el.hidden = false; onSubmit = submit; $("input,button", el)?.focus(); }
 function shut() { $("#sheet").hidden = true; $("#sheet").innerHTML = ""; onSubmit = null; }
 const btns = (yes, extra = "") => `<div class="row" style="margin-top:14px"><button class="go">${yes}</button><button type="button" data-act="shut">Close</button>${extra}</div>`;
-function editPlayer(id, draft, old) {
+/* Teams: he names them himself. A player is on one team, or none. db.teams holds { id, name }. */
+const teams = () => db.teams || [], teamOf = p => teams().find(t => t.id === p?.team), same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function teamId(name) { name = name.trim().replace(/\s+/g, " "); if (!name) return null; const t = teams().find(t => same(t.name, name)); if (t) return t.id; const n = { id: "t" + uid(), name }; db.teams = [...teams(), n]; return n.id; }
+const about = p => [p.age ? `age ${p.age}` : "", teamOf(p) ? esc(teamOf(p).name) : ""].filter(Boolean).join(", ");
+const teamPick = at => { const l = teams(); return `<label><span>Team (optional)</span>${l.length ? `<select id="pteam"><option value="">No team</option>${l.map(t => `<option value="${t.id}" ${t.id === at ? "selected" : ""}>${esc(t.name)}</option>`).join("")}<option value="new" ${at === "new" ? "selected" : ""}>Add a new team</option></select>` : ""}<input id="pnew" maxlength="24" autocomplete="off" aria-label="New team's name" placeholder="Type the team's name" ${l.length && at !== "new" ? "hidden" : ""} style="margin-top:${l.length ? 8 : 0}px"></label>`; };
+function renameTeam(id) {
+  const t = teams().find(t => t.id === id); if (!t) return;
+  sheet(`<h2 style="margin-top:0">Team name</h2><label><span>Name</span><input id="tname" maxlength="24" required autocomplete="off" value="${esc(t.name)}"></label>${btns("Save", `<button type="button" data-noteam="${t.id}">Take this team off</button>`)}<p class="dim small">Taking a team off keeps its players and their hits.</p>`, () => {
+    const n = $("#tname").value.trim().replace(/\s+/g, " "), twin = teams().find(x => x !== t && same(x.name, n)); if (!n) return;
+    if (twin) { for (const p of db.players) if (p.team === t.id) p.team = twin.id; db.teams = teams().filter(x => x !== t); } else t.name = n; save(); shut(); draw();
+  });
+}
+/* The Team screen's list, under each team's name. */
+function roster() {
+  const row = p => `<div class="row" style="margin:8px 0"><b style="flex:1 1 40%">${esc(p.name)} <span class="dim small">${p.age ? `age ${p.age}, ` : ""}${of(p.id).length} hits</span></b><button data-edit="${p.id}" style="flex:0 0 auto">Edit</button></div>`, off = db.players.filter(p => !teamOf(p));
+  return teams().map(t => `<div class="row" style="margin:16px 0 0"><h3 style="flex:1 1 40%;color:var(--gold);font-size:21px">${esc(t.name)}</h3><button data-team="${t.id}" style="flex:0 0 auto">Rename</button></div>${db.players.filter(p => p.team === t.id).map(row).join("") || `<p class="dim">Nobody yet.</p>`}`).join("") + (off.length ? `${teams().length ? `<h3 style="margin:18px 0 0;font-size:21px">No team yet</h3>` : ""}${off.map(row).join("")}` : "");
+}
+const localDay = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+function editPlayer(id, draft, old, team) {
   const p = player(id);
-  sheet(`<h2 style="margin-top:0">${p ? "Edit player" : "Add a player"}</h2><label><span>First name or nickname</span><input id="pname" maxlength="16" required autocomplete="off" value="${esc(draft || p?.name || "")}"></label><label><span>Age (optional)</span><input id="page" type="number" inputmode="numeric" min="3" max="99" autocomplete="off" value="${esc(old ?? p?.age ?? "")}"></label>${btns(p ? "Save" : "Add", p ? `<button type="button" class="warn" data-del="${p.id}">${sure === p.id ? "Tap again to erase their " + of(p.id).length + " hits" : "Remove"}</button>` : "")}`, () => {
-    const n = $("#pname").value.trim(); if (!n) return; const age = Math.round(+$("#page").value) || null, q = p || { id: uid() }; q.name = n; if (age) q.age = age; else delete q.age; if (!p) { db.players.push(q); db.up = db.up || q.id; } save(); shut(); draw();
+  sheet(`<h2 style="margin-top:0">${p ? "Edit player" : "Add a player"}</h2><label><span>First name or nickname</span><input id="pname" maxlength="16" required autocomplete="off" value="${esc(draft || p?.name || "")}"></label><label><span>Birth date (optional)</span><input id="pborn" type="date" min="1930-01-01" max="${localDay(Date.now())}" autocomplete="off" value="${esc(old ?? p?.born ?? "")}"></label><p class="dim small" style="margin-top:-6px">${p?.age && !p.born ? `Age ${p.age} stays until you pick a birth date. ` : ""}Only the age shows. The date stays on this phone.</p>${teamPick(team ?? teamOf(p)?.id)}${btns(p ? "Save" : "Add", p ? `<button type="button" class="warn" data-del="${p.id}">${sure === p.id ? "Tap again to erase their " + of(p.id).length + " hits" : "Remove"}</button>` : "")}`, () => {
+    const n = $("#pname").value.trim(); if (!n) return; const born = $("#pborn").value, age = born ? yrs(born) : 0; if (born && !(age >= 1 && age <= 99)) return say("That birth date doesn't look right. Tap Edit and pick it again.");
+    const q = p || { id: uid() }; q.name = n; if (born) { q.born = born; q.age = age; } else if (q.born) { delete q.born; delete q.age; } const pick = $("#pteam"), on = pick && pick.value !== "new" ? pick.value || null : teamId($("#pnew").value); if (on) q.team = on; else delete q.team; if (!p) { db.players.push(q); db.up = db.up || q.id; } save(); shut(); draw();
   });
 }
 function typeHit() {
@@ -752,6 +775,11 @@ const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0");
 function merge(d) {
   const add = (k, ok = () => true) => { const have = new Set(db[k].map(x => x.id)), more = d[k].filter(x => x && x.id != null && !have.has(x.id) && have.add(x.id) && ok(x)); db[k].push(...more); return more.length; };
   const fresh = !db.players.length && !db.hits.length, open = db.sessions.at(-1), n = { players: add("players"), sessions: add("sessions"), hits: add("hits", h => db.players.some(p => p.id === h.p)) };
+  if (Array.isArray(d.teams)) {   /* a team with the same name is the same team */
+    const to = new Map(); for (const t of d.teams) if (t && t.id != null && t.name) { const here = teams().find(x => x.id === t.id) || teams().find(x => same(x.name, String(t.name))); if (here) to.set(t.id, here.id); else { db.teams = [...teams(), { ...t }]; to.set(t.id, t.id); } }
+    for (const q of d.players) { const p = player(q.id); if (p && q.team && (!p.team || p.team === q.team)) p.team = to.get(q.team) || p.team; }
+  }
+  for (const q of d.players) { const p = player(q.id); if (p && !p.born && q.born) { p.born = q.born; p.age = yrs(q.born); } }
   for (const q of d.players) { const p = player(q.id); if (p && !p.web && q.web) p.web = q.web; }
   if (d.gone) db.gone = [...new Set([...(db.gone || []), ...d.gone])];
   if (n.sessions) { db.sessions.sort((a, b) => a.start - b.start); if (!fresh && open && db.sessions.at(-1) !== open) db.sessions.at(-1).closed = true; }
@@ -826,7 +854,9 @@ document.addEventListener("click", e => {
   else if (d.card) window.CageCards?.tap(d.card);
   else if (d.board) { db.cfg.board = d.board; save(); draw(); }
   else if (d.edit) editPlayer(d.edit);
-  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#page").value); } else { const off = player(d.del)?.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
+  else if (d.team) renameTeam(d.team);
+  else if (d.noteam) { for (const p of db.players) if (p.team === d.noteam) delete p.team; db.teams = teams().filter(t => t.id !== d.noteam); save(); shut(); draw(); }
+  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value); } else { const off = player(d.del)?.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
   else if (d.mv) { const [h, p] = d.mv.split("|"); const x = db.hits.find(x => x.id === h); x.p = p; tag(x, player(p)); if (x.g && x.g === derby().id) enter(x); save(); shut(); draw(); }
 });
 document.addEventListener("submit", e => { e.preventDefault(); onSubmit && onSubmit(); });
@@ -836,6 +866,7 @@ document.addEventListener("change", async e => {
   else if (t.id === "topnight") { topAt = t.value; draw(); }
   else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings") d.swings = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
   else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); }
+  else if (t.id === "pteam") { $("#pnew").hidden = t.value !== "new"; if (t.value === "new") $("#pnew").focus(); }
   else if (t.id === "file" && t.files[0]) { const f = t.files[0]; t.value = ""; loadBackup(await f.text()); }
 });
 document.addEventListener("fullscreenchange", () => { if (tvOn) field(); });
@@ -903,5 +934,5 @@ if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ merge, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
