@@ -12,6 +12,7 @@ const avg = a => a.reduce((x, y) => x + y, 0) / a.length, r1 = n => n.toFixed(1)
 /* ---------- storage ---------- */
 const KEY = { real: "cagenight.v1", practice: "cagenight.practice.v1", mode: "cagenight.mode", log: "cagenight.log.v1" };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
+const BATS = ["USA", "USSSA"];   /* up here because made-up players need it while the app is still starting */
 const blank = () => ({ v: 1, players: [], sessions: [], hits: [], cfg: { ball: "Baseball", ft: 7, park: "small", board: "ever" }, up: null });
 let practice = framed || store.get(KEY.mode) === "practice";
 let db = load(), saveBad = false;
@@ -67,7 +68,7 @@ function session() {
   return s;
 }
 /* What each hit was hit with, and how old they were. Both come from the player at the time, so an old hit keeps its own; a hit with neither says nothing. */
-const BATS = ["USA", "USSSA"], tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : delete h[k]; return h; }, facts = x => [x?.age && `Age ${x.age}`, x?.bat && `${x.bat} bat`].filter(Boolean).join(", ");
+, tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : delete h[k]; return h; }, facts = x => [x?.age && `Age ${x.age}`, x?.bat && `${x.bat} bat`].filter(Boolean).join(", ");
 function addHit({ mph, up, side, src }, who) {
   const s = session(), before = of(who).filter(h => (sess(h.s) || {}).ball === s.ball);
   const h = { id: uid(), p: who, s: s.id, t: Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src };
@@ -863,7 +864,7 @@ let mover = null;
 act.movehome = () => {
   if (practice) return say("Turn pretend mode off first.");
   const d = theirs(); mover = { win: window.open(G.NEW + "/#move", "_blank") };
-  sheet(`<h2 style="margin-top:0">Take everything to the new address</h2><p id="moving">${mover.win ? `The new Cage Night just opened. Sign in there, and ${tally(d)} go over by themselves. Leave this page open until it says they made it.` : "This browser blocked the new page. Allow pop-ups for this page and try again."}</p><p class="dim small">Nothing goes online, and this one keeps its own copy. If nothing happens after you sign in, tap Save a backup here, then Load a backup in Setup on the new one.</p><div class="row"><button type="button" data-act="backup">Save a backup</button><button>Close</button></div>`, shut);
+  sheet(`<h2 style="margin-top:0">Take everything to the new address</h2><p id="moving">${mover.win ? `The new Cage Night just opened. Sign in there, and ${tally(d)} go over by themselves. Leave this page open until it says they made it.` : "This browser blocked the new page. Allow pop-ups for this page and try again."}</p><p class="dim small">Nothing goes online, and this one keeps its own copy. If nothing happens after you sign in, tap Save a backup here, then Load a backup on the Team screen of the new one.</p><div class="row"><button type="button" data-act="backup">Save a backup</button><button>Close</button></div>`, shut);
 };
 if (atOld) window.addEventListener("message", e => {
   if (!mover || !mover.win || e.origin !== G.NEW || e.source !== mover.win || !e.data) return;
@@ -878,7 +879,7 @@ if (atOld) window.addEventListener("message", e => {
 if (G.home && location.hash === "#move") {
   history.replaceState(null, "", location.href.split("#")[0]);
   const from = window.opener; let took = false;
-  if (!from) setTimeout(() => say("This phone didn't let the two pages talk. On the old one, tap Save a backup. Then come back here to Setup and tap Load a backup."), 0);
+  if (!from) setTimeout(() => say("This phone didn't let the two pages talk. On the old one, tap Save a backup. Then come back here to Team and tap Load a backup."), 0);
   else {
     const ask = () => { if (!took) from.postMessage({ cage: "ready" }, G.OLD); };
     window.addEventListener("message", e => {
