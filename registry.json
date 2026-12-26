@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -79,12 +79,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Nov 29, 2026",
-          "t": "Read 20: join with a short code, and iPhone sign-in that finishes",
-          "url": "https://github.com/natesteele888/apps/commit/42267d5280c264b88eef1b162723015b9c6698fa"
+          "d": "Dec 25, 2026",
+          "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items",
+          "url": "https://github.com/natesteele888/apps/commit/353fbe83fe770aa99e591d6125d0b33e84b8d53b"
         },
-        "version": "1.6.0",
+        "version": "1.6.1",
         "history": [
+          {
+            "v": "1.6.1",
+            "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items"
+          },
           {
             "v": "1.6.0",
             "t": "Read 20: join with a short code, and iPhone sign-in that finishes"
@@ -100,10 +104,6 @@
           {
             "v": "1.5.7",
             "t": "Toolbox rules: note that fg, fam and ps were published"
-          },
-          {
-            "v": "1.5.6",
-            "t": "Fairway rules: shared tournaments can be a front or back nine"
           }
         ]
       }
@@ -190,12 +190,20 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Nov 19, 2026",
-          "t": "Show the saved copy after 3 seconds on one weak bar in the App Store, Toolbox and Where Do I Go?",
-          "url": "https://github.com/natesteele888/apps/commit/5a1daf56f4af04880a8547c8a920b0defa1642a3"
+          "d": "Dec 25, 2026",
+          "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items",
+          "url": "https://github.com/natesteele888/apps/commit/353fbe83fe770aa99e591d6125d0b33e84b8d53b"
         },
-        "version": "1.5.5",
+        "version": "1.5.7",
         "history": [
+          {
+            "v": "1.5.7",
+            "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items"
+          },
+          {
+            "v": "1.5.6",
+            "t": "Situations: positions in the field drawing are always plain numbers"
+          },
           {
             "v": "1.5.5",
             "t": "Show the saved copy after 3 seconds on one weak bar in the App Store, Toolbox and Where Do I Go?"
@@ -207,14 +215,6 @@
           {
             "v": "1.5.3",
             "t": "Where Do I Go?: org in a box (any league's name, colors, logo and teams from settings)"
-          },
-          {
-            "v": "1.5.2",
-            "t": "Load the fonts without holding up six apps"
-          },
-          {
-            "v": "1.5.1",
-            "t": "Add a copyright notice and an all-rights-reserved LICENSE"
           }
         ],
         "caps": [
@@ -328,12 +328,16 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Nov 19, 2026",
-          "t": "Show the saved copy after 3 seconds on one weak bar in Photo Blueprint, Gameday Picks and Catch Log",
-          "url": "https://github.com/natesteele888/apps/commit/4d32cca5c1b41a39b1e154da72922f188df1906e"
+          "d": "Dec 25, 2026",
+          "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items",
+          "url": "https://github.com/natesteele888/apps/commit/353fbe83fe770aa99e591d6125d0b33e84b8d53b"
         },
-        "version": "1.2.1",
+        "version": "1.2.2",
         "history": [
+          {
+            "v": "1.2.2",
+            "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items"
+          },
           {
             "v": "1.2.1",
             "t": "Show the saved copy after 3 seconds on one weak bar in Photo Blueprint, Gameday Picks and Catch Log"
@@ -349,10 +353,6 @@
           {
             "v": "1.1.8",
             "t": "Gameday Picks: sign up with a player name and a 4-digit PIN"
-          },
-          {
-            "v": "1.1.7",
-            "t": "Gameday Picks: team records and a win-chance gauge on every matchup"
           }
         ],
         "caps": [
@@ -766,31 +766,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 24, 2026",
-          "t": "Schedule: My team and Field sides, team calendar, season list, Team page with roster",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/36fb3b7865e3ded7637e562f09fcb48fe6ab0666"
+          "d": "Dec 25, 2026",
+          "t": "Marshall Park and Powell Field: point the map at the park",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/a2441870403e38aaf469b571811238406542d4e5"
         },
-        "version": "1.37.7",
+        "version": "1.45.3",
         "history": [
           {
-            "v": "1.37.7",
-            "t": "Schedule: My team and Field sides, team calendar, season list, Team page with roster"
+            "v": "1.45.2",
+            "t": "Marshall Park and Powell Field: point the map at the park"
           },
           {
-            "v": "1.37.6",
-            "t": "Drill review: every drill checked against its source"
+            "v": "1.45.1",
+            "t": "Away games count in the two-places warning, no practice lengths on a game-only night, games rule text updated"
           },
           {
-            "v": "1.37.5",
-            "t": "Coaching go-live prep: database rules, development director role, private family sheets"
+            "v": "1.45.0",
+            "t": "Clearer words on the game screens, and version numbers"
           },
           {
-            "v": "1.37.4",
-            "t": "Coaching: 2027 winter clinic plans under Practices > Winter clinics"
+            "v": "1.44.9",
+            "t": "The database rules one home for games needs, written down and tried on the page's own writes"
           },
           {
-            "v": "1.37.3",
-            "t": "Coaching: drill filters as two dropdowns, home practice sent to a player's family, tournament rules by level"
+            "v": "1.44.8",
+            "t": "A lineup made for a game day goes with the game when it moves"
           }
         ],
         "caps": [
@@ -1191,11 +1191,15 @@
         "autoShots": [],
         "latest": {
           "d": "Dec 25, 2026",
-          "t": "Season sheet: pass sponsors' team asks to the jersey order",
-          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/35a46305d0688812e138faf5976d6684114d1628"
+          "t": "Apps Script: match the published version",
+          "url": "https://github.com/natesteele888/sponsor-banner-inventory/commit/acd033fb9efdc361ef712cbf885921e1e0f132e9"
         },
-        "version": "1.12.7",
+        "version": "1.12.8",
         "history": [
+          {
+            "v": "1.12.8",
+            "t": "Apps Script: match the published version"
+          },
           {
             "v": "1.12.7",
             "t": "Season sheet: pass sponsors' team asks to the jersey order"
@@ -1211,10 +1215,6 @@
           {
             "v": "1.12.4",
             "t": "Sponsor packet opens with the email and phone already on file"
-          },
-          {
-            "v": "1.12.3",
-            "t": "Sponsor pop-up: never show the sign-up form twice"
           }
         ],
         "caps": [
@@ -2786,12 +2786,16 @@
           "store/shots/photoblueprint-6.webp"
         ],
         "latest": {
-          "d": "Nov 19, 2026",
-          "t": "Show the saved copy after 3 seconds on one weak bar in Photo Blueprint, Gameday Picks and Catch Log",
-          "url": "https://github.com/natesteele888/apps/commit/4d32cca5c1b41a39b1e154da72922f188df1906e"
+          "d": "Dec 25, 2026",
+          "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items",
+          "url": "https://github.com/natesteele888/apps/commit/353fbe83fe770aa99e591d6125d0b33e84b8d53b"
         },
-        "version": "1.1.3",
+        "version": "1.1.4",
         "history": [
+          {
+            "v": "1.1.4",
+            "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items"
+          },
           {
             "v": "1.1.3",
             "t": "Show the saved copy after 3 seconds on one weak bar in Photo Blueprint, Gameday Picks and Catch Log"
@@ -2807,10 +2811,6 @@
           {
             "v": "1.1.0",
             "t": "Add a copyright notice and an all-rights-reserved LICENSE"
-          },
-          {
-            "v": "1.0.9",
-            "t": "Photo Blueprint: make the home link in the top bar easy to tap"
           }
         ],
         "caps": [
@@ -2914,12 +2914,16 @@
           "mock"
         ],
         "latest": {
-          "d": "Nov 19, 2026",
-          "t": "Show the saved copy after 3 seconds on one weak bar in Photo Blueprint, Gameday Picks and Catch Log",
-          "url": "https://github.com/natesteele888/apps/commit/4d32cca5c1b41a39b1e154da72922f188df1906e"
+          "d": "Dec 25, 2026",
+          "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items",
+          "url": "https://github.com/natesteele888/apps/commit/353fbe83fe770aa99e591d6125d0b33e84b8d53b"
         },
-        "version": "1.0.7",
+        "version": "1.0.8",
         "history": [
+          {
+            "v": "1.0.8",
+            "t": "Meeting Secretary, Photo Blueprint and Catch Log: stricter checks on links and shared items"
+          },
           {
             "v": "1.0.7",
             "t": "Show the saved copy after 3 seconds on one weak bar in Photo Blueprint, Gameday Picks and Catch Log"
@@ -2935,10 +2939,6 @@
           {
             "v": "1.0.4",
             "t": "Catch Log: every screen fits one phone screen, no page scrolling"
-          },
-          {
-            "v": "1.0.3",
-            "t": "Load the fonts without holding up six apps"
           }
         ]
       }
