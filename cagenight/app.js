@@ -30,19 +30,27 @@ const TS = typeof TeamSync === "undefined" ? { dead() {}, order(d) { d.sessions.
 /* ---------- shared teams: when to talk to the other phone ----------
    The work itself is in teams.js. A hit always saves here first, and goes over a few seconds later if there's a signal. */
 const link = { on: false, busy: false, again: false, quiet: false, state: "", last: 0, T: null, timer: 0 };   /* on: only once the app is up, at its own address */
-function touch(ms = 8000) { if (!link.on || link.quiet || practice || !(teams().some(t => t.on) || db.dead?.length || db.outs?.length)) return; if (link.busy) { link.again = true; return; } clearTimeout(link.timer); link.timer = setTimeout(() => round(), ms); }
+function touch(ms = 5000) { if (!link.on || link.quiet || practice || !(teams().some(t => t.on) || db.dead?.length || db.outs?.length)) return; if (link.busy) { link.again = true; return; } if (!link.timer) link.timer = setTimeout(() => round(), ms); }
 async function round(job) {
   if (!link.on || practice || link.busy) return false;
-  clearTimeout(link.timer); link.busy = true; link.again = false; let ok = false, r = null;
+  clearTimeout(link.timer); link.timer = 0; link.busy = true; link.again = false; let ok = false, r = null;
   try {
-    const c = await G.cloud(); link.T = TeamSync.make({ fs: c.fs, stamp: c.stamp, at: c.at, side: sideOf, db: () => { if (practice) throw new Error("pretend mode"); return db; }, keep: () => { link.quiet = true; save(); link.quiet = false; } }, link.calm = link.calm || new Map());
-    r = await (job ? job(link.T) : link.T.sync()); ok = true; link.state = "ok";
+    const c = await G.cloud(); link.T = TeamSync.make({ fs: c.fs, stamp: c.stamp, at: c.at, side: sideOf, day: s => new Date(s.start).toLocaleDateString("en-CA"), db: () => { if (practice) throw new Error("pretend mode"); return db; }, keep: () => { link.quiet = true; save(); link.quiet = false; } }, link.calm = link.calm || new Map());
+    r = await (job ? job(link.T) : link.T.sync()); ok = true; link.state = "ok"; if (!guest()) await linkPages(c.fs);
   } catch (e) { link.state = e && e.code === "permission-denied" ? "no" : "wait"; }
   link.busy = false; link.last = Date.now(); if (link.again) touch(2000);
   if (r?.changed) memo.clear();
   if (r?.said?.length && !tvOn && !live.on && $("#sheet").hidden) say(r.said.join(" "));
   if (!tvOn && $("#sheet").hidden && !$("#app").contains(document.activeElement?.closest?.("select,input"))) { if (r?.changed || tab === "team") { const y = window.scrollY; draw(); if (y) scrollTo(0, y); } }
   return ok;
+}
+/* A kid with a page (a parent said yes, and it's online) on a shared team: their page may read their own hits there as they come in, whichever
+   coach's phone is recording. Only the owner's phone sets this, once, and it goes away with the card or the sharing. */
+const liveFor = p => { const t = teamOf(p); return t?.on ? { t: t.id, p: p.id } : null; };
+async function linkPages(fs) {
+  for (const p of db.players) { const w = p.web, l = liveFor(p); if (!w || !w.sent || w.need || JSON.stringify(w.live || null) === JSON.stringify(l)) continue;
+    const b = fs.batch(); b.update(fs.collection("cards").doc(w.c), { t: l && l.t, p: l && l.p }); b.update(fs.collection("stats").doc(w.c), { live: l }); try { await b.commit(); } catch (e) { log("A kid's page didn't link: " + (e.code || e.message)); continue; }
+    w.live = l; link.quiet = true; save(); link.quiet = false; }
 }
 const linkLine = () => link.state === "ok" ? "Up to date." : link.state === "no" ? "This phone was turned away. Sign out and in again, on Setup." : link.state === "wait" ? "Waiting for a signal. Hits are saved on this phone." : "Checking for new hits.";
 /* A player leaves a shared team: what's online about them there is wiped the next time there's a signal. */
@@ -600,7 +608,7 @@ function cardsBox() {
   if (guest()) return "";   // the kids' online pages belong to the owner's account
   if (practice || framed) return `<h2>Kids' own pages</h2><p class="dim">Each kid gets a card and a PIN to see only their own hits. ${practice ? "Turn pretend mode off to set it up." : "Set it up in Cage Night itself."}</p>`;
   if (window.CageCards) return CageCards.html();
-  if (!cardsAt) { cardsAt = 1; const s = document.createElement("script"); s.src = "cards.js"; s.onload = () => { CageCards.start({ db: () => db, save, draw, sheet, shut, btns, say, copy, share, esc, $, log, of: pid => of(pid), date: h => new Date((sess(h.s) || {}).start || h.t).toLocaleDateString("en-CA"), side: dir, feet: h => h.up != null && real(h) ? fly(h).ft : null }); cardsAt = 2; if (tab === "setup") draw(); }; s.onerror = () => { cardsAt = 3; if (tab === "setup") draw(); }; document.head.appendChild(s); }
+  if (!cardsAt) { cardsAt = 1; const s = document.createElement("script"); s.src = "cards.js"; s.onload = () => { CageCards.start({ db: () => db, save, draw, sheet, shut, btns, say, copy, share, esc, $, log, of: pid => of(pid), date: h => new Date((sess(h.s) || {}).start || h.t).toLocaleDateString("en-CA"), side: dir, feet: h => h.up != null && real(h) ? fly(h).ft : null, live: liveFor }); cardsAt = 2; if (tab === "setup") draw(); }; s.onerror = () => { cardsAt = 3; if (tab === "setup") draw(); }; document.head.appendChild(s); }
   return `<h2>Kids' own pages</h2><p class="dim">${cardsAt === 3 ? "This part needs a signal the first time. Close Cage Night and open it again once you have one." : "Loading..."}</p>`;
 }
 const iSteps = () => `<h2>First time on an iPhone</h2><ol class="how">${isApple && canBT ? "" : `<li>Open Cage Night in Safari and sign in. It gets you Bluefy, a free browser, and opens itself there. Safari and Chrome on an iPhone don't let a page use Bluetooth.</li><li>Tap Allow when it asks for Bluetooth.</li>`}<li>In the iPhone's Settings, open Display & Brightness, Auto-Lock, and pick Never for the night, so the screen stays on.</li></ol><h2>Every time on an iPhone</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>With the R10 off, hold its button until the light is solid blue.</li><li>Tap Connect, pick Approach R10, and tap Pair if the iPhone asks.</li><li>Keep Bluefy on the screen. Going to another app can drop the R10.</li></ol><p class="dim">Nobody has tried a real R10 on an iPhone here yet, so keep the other app handy the first night.</p>`;

@@ -16,7 +16,7 @@ var TeamSync = (() => {
   const nightOf = s => ({ start: s.start, ball: s.ball, aim: +(s.aim || 0), ft: s.ft || null });
   const packed = (h, side) => ({ t: h.t, m: h.mph, u: h.up == null ? null : h.up, d: side(h) == null ? null : +side(h).toFixed(1), r: h.src === "typed" ? 0 : 1, b: h.bat || null, a: h.age || null });
 
-  /* H: { db(), side(hit), keep(), fs, stamp(), at(ms) }. db() may be swapped for another object at any time, so it is always asked for. */
+  /* H: { db(), side(hit), keep(), fs, stamp(), at(ms), day(session) }. db() may be swapped for another object at any time, so it is always asked for. */
   function make(H, calm = new Map()) {   /* calm: when each team last had news, kept between rounds */
     const root = () => H.fs.collection("teams"), team = t => root().doc(t);
     async function put(jobs) { for (let i = 0; i < jobs.length; i += 200) { const b = H.fs.batch(); for (const [ref, data, opt] of jobs.slice(i, i + 200)) opt ? b.set(ref, data, opt) : b.set(ref, data); await b.commit(); } }
@@ -30,7 +30,7 @@ var TeamSync = (() => {
       const nights = new Map(), night = (s, p) => { const k = s + "~" + p; if (!nights.has(k)) nights.set(k, { s, p, hits: {}, n: 0 }); return nights.get(k); };
       for (const d of db.dead || []) if (d.team === t.id) { night(d.s, d.p).hits[d.h] = null; night(d.s, d.p).n++; done.push(() => H.db().dead = (H.db().dead || []).filter(x => x !== d)); }
       for (const h of db.hits) if (on.has(h.p) && mine.has(h.s)) { const v = packed(h, H.side), z = sig([t.id, h.p, v]); const N = night(h.s, h.p); if (h.z !== z) { N.hits[h.id] = v; N.n++; done.push(() => { h.z = z; h.zt = t.id; }); } }
-      for (const [k, N] of nights) { const s = db.sessions.find(x => x.id === N.s), v = s && nightOf(s), z = v && sig([t.id, v]), was = s && s.z && s.z[N.p]; if (!N.n && was === z) continue; const data = { p: N.p, at: H.stamp(), gone: false, hits: N.hits }; if (v) data.s = v; jobs.push([T.collection("nights").doc(k), data, { merge: true }]); if (s) done.push(() => (s.z = s.z || {})[N.p] = z); }
+      for (const [k, N] of nights) { const s = db.sessions.find(x => x.id === N.s), v = s && nightOf(s), day = s && H.day(s), z = v && sig([t.id, v, day]), was = s && s.z && s.z[N.p]; if (!N.n && was === z) continue; const data = { p: N.p, at: H.stamp(), gone: false, hits: N.hits }; if (v) { data.s = v; data.day = day; } jobs.push([T.collection("nights").doc(k), data, { merge: true }]); if (s) done.push(() => (s.z = s.z || {})[N.p] = z); }
       if (jobs.length) { await put(jobs); for (const f of done) f(); H.keep(); }
       return jobs.length;
     }
