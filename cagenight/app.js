@@ -91,13 +91,14 @@ let r10 = null, fake = null, lock = null;
 const PH = { 0: "Waking it up", 1: "Checking the radar", 2: "Ready for a hit", 3: "Hit seen", 4: "Working it out", 5: "R10 has a problem" };
 function heard(e) {
   if (e.step) { live.step = e.step; live.attempt = e.attempt || 1; live.state = e.step === "live" ? "on" : "busy"; if (e.step === "live") { live.on = true; live.err = null; r10.setTee(db.cfg.ft); awake(); } }
-  if (e.phase != null) { live.phase = e.phase; if (e.phase === 3) live.swinger = db.up; if (e.phase === 2) live.fault = null; }
+  if (e.phase != null) { live.phase = e.phase; if (e.phase === 3) live.swinger = db.up; if (e.phase === 2) { live.fault = null; if (tvOn && db.up && !demo) tuck(); } }
   if (e.tilt) { live.tilt = e.tilt; const s = db.sessions.at(-1); if (s && !s.tilt && Date.now() - s.start < 3 * 36e5) { s.tilt = e.tilt; save(); } }
   if (e.fault) live.fault = e.fault;
   if (e.pairing) live.pairing = true; if (e.step) live.pairing = false;
   if (e.level) { live.level = e.level; if (e.level === "good") { live.fault = null; r10.ask("level"); } }
-  if (e.lost) { live.on = false; live.state = "busy"; live.step = "link"; }
-  if (e.off) { live.on = false; live.state = "off"; live.step = null; }
+  if (e.quiet) live.phase = null;
+  if (e.lost) { live.on = false; live.phase = null; live.state = "busy"; live.step = "link"; }
+  if (e.off) { live.on = false; live.phase = null; live.state = "off"; live.step = null; }
   if (e.failed) { live.on = false; live.state = "off"; live.err = why(e.failed); }
   if (e.hit) {
     const b = e.hit.ball, who = live.swinger || db.up; live.swinger = null;
@@ -444,7 +445,10 @@ function trend(p) {
 /* ---------- screens ---------- */
 let tab = "hit", tvOn = false, view3d = true, hot = null, look = null, sure = null;
 const TABS = [["hit", "Hit"], ["progress", "Progress"], ["team", "Team"], ["setup", "Setup"]];
-const status = () => live.on ? [live.phase === 5 || live.fault ? "bad" : live.phase === 2 ? "on" : "mid", live.fault ? FAULT[live.fault][0] : PH[live.phase] || "Connected"] : live.state === "busy" ? ["mid", "Connecting"] : ["", "R10 not connected"];
+/* The light people pitch by. Green only while the R10 itself says it's ready and the link is up, never from a timer. */
+const light = () => !live.on ? live.state === "busy" ? ["mid", "Wait", "Connecting to the R10"] : ["", "R10 is off", "Tap to connect"]
+  : live.fault ? ["bad", "Wait", FAULT[live.fault][0]] : live.phase === 2 ? ["on", "Ready", "Go ahead and pitch"]
+  : live.phase === 5 ? ["bad", "Wait", PH[5]] : ["mid", "Wait", { 0: "Waking up the R10", 1: "Checking the radar", 3: "Reading that hit", 4: "Reading that hit" }[live.phase] || "Checking the R10"];
 const FAULT = { level: ["R10 isn't level", "Set it back to its usual tilt, then tap Reset level while it sits still."], hot: ["R10 is too hot", "Turn it off and let it cool."], radar: ["Radar is getting noise", "Move fans, metal and phones away from in front of it."], unknown: ["R10 reported a problem", "Turn it off and on."] };
 const names = () => db.players.map(p => `<button data-up="${p.id}" class="${db.up === p.id ? "up" : ""}" aria-pressed="${db.up === p.id}">${esc(p.name)}</button>`).join("");
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
@@ -452,9 +456,9 @@ const callLine = h => `<p class="call ${show(h).call}">${show(h).text}</p>`;
 const left = t => SWINGS() ? (t.done ? "Turn over" : `${SWINGS() - t.n} left`) : `${t.n} taken`;
 const manual = `<button data-act="manual">Type a hit in</button>`;
 function S_hit() {
-  const [dot, txt] = status(), p = player(db.up), last = p && of(p.id).at(-1), s = db.sessions.at(-1), tonight = p && s ? of(p.id, s.id) : [], t = sum(tonight), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, freshLast = last && s && last.s === s.id ? last : null;
+  const p = player(db.up), last = p && of(p.id).at(-1), s = db.sessions.at(-1), tonight = p && s ? of(p.id, s.id) : [], t = sum(tonight), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, freshLast = last && s && last.s === s.id ? last : null;
   return `<header><h1>Cage <span>Night</span></h1><button class="go" data-act="tv">TV view</button></header>
-  <button class="stat" data-tab="setup"><span class="dot ${dot}"></span><b>${txt}</b><i>${live.on ? "" : "Connect"}</i></button>
+  <button class="light ${light()[0]}" data-tab="setup" role="status"><span class="lamp"></span><b>${light()[1]}</b><i>${light()[2]}</i></button>
   ${live.on && live.fault ? `<div class="msg"><b>${FAULT[live.fault][0]}</b>${FAULT[live.fault][1]}${live.fault === "level" ? `<p><button data-act="cal">Reset level</button></p>` : ""}</div>` : ""}${live.miss ? `<div class="msg">${esc(live.miss)}</div>` : ""}
   ${db.players.length ? `<h2>${p ? "Who's up" : "Tap who's up"}</h2><div class="names">${names()}</div>${p ? `<div class="row bats"><b>${esc(p.name)}'s bat${p.age ? `<span class="dim small">Age ${p.age}</span>` : ""}</b>${BATS.map(b => `<button data-bat="${b}" aria-pressed="${p.bat === b}">${b}</button>`).join("")}</div>` : ""}` : `<h2>Add your hitters first</h2><p class="dim">Names stay on this phone.</p><button class="go" data-act="add">Add a player</button>`}
   ${p ? `<!--card--><section class="last"><div class="who">${esc(p.name)}${freshLast?.pb ? ` <span style="color:var(--gold)">New best!</span>` : ""}</div>
@@ -556,20 +560,23 @@ function startReel(p, s, only) { if (!only && !reels(p, s).length) topBy = topBy
 function reelAt(i) { const x = reel?.list[i]; if (!x) return; reel.i = i; const { g, k, pts, pb, ...h } = x.h; demo = { ...h, id: "top-" + h.id, top: x.no }; view3d = true; shown(demo); tvOn ? draw() : act.tv(); }
 function S_tv() {
   const p = player(db.up), s = db.sessions.at(-1), hs = p && s ? of(p.id, s.id) : [], last = demo || hs.at(-1), t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
-  const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = status(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null;
+  const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = light(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null;
   $("#tv").classList.toggle("flat", !view3d);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
   <div class="tag">${top ? `<span>No. ${top}</span>` : ""}<b>${demo && !top ? "Sample hitter" : q ? esc(q.name) : ""}</b>${last ? `<span>${r1(last.mph)}<i>mph</i></span>` : ""}</div>
-  <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i>${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample hit" : "Pretend mode"}</i>` : `<span class="dot ${dot}" title="${txt}"></span>`}</div>
+  <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i>${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample hit" : "Pretend mode"}</i>` : ""}<button data-act="menu" aria-label="Buttons">Menu</button></div>
+  <div class="rdy ${dot}" role="status"><span class="lamp"></span>${txt}</div>
   <div class="me"><div class="eye">${top ? `No. ${top} of ${reel.of}${demo.bat ? `, ${demo.bat} bat` : ""}` : !demo && facts(p) || (p || demo) && "Now hitting" ? !demo && facts(p) || "Now hitting" : "Tap to pick"}</div><h2>${demo && !top ? "Sample hitter" : q ? esc(q.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
   <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
   ${db.cfg.lb === false ? "" : `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : b).slice(0, 6).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}</div>`}
   <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button>${top && reel.list.length > 1 ? reel.i < reel.list.length - 1 ? `<button data-act="next">Next</button>` : `<button data-act="reel">Play them all again</button>` : ""}<button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button>${top ? `${reels(reel.p, reel.s, reel.by === "far" ? "hard" : "far").length ? `<button data-act="flipreel">${BY[reel.by === "far" ? "hard" : "far"]}</button>` : ""}<button data-act="reeloff">${reel.live ? "Back to hitting" : "Close"}</button>` : `<button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button>`}</div>` : ""}</div>
   ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${p && s && anyReel(p.id, s.id) ? `<button data-act="reel">Top hits</button>` : ""}${p ? `<button data-act="batnext">Bat: ${p.bat || "not set"}</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Target derby"}</button><button data-act="men">${menOn() ? "Fielders off" : "Fielders"}</button><button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
 }
-/* The buttons get out of the way after a few seconds. A tap anywhere brings them back. */
+/* The buttons only come up when someone asks for them, or when nobody is picked yet. A tap on the park puts them away again,
+   and so does picking a hitter or the R10 getting ready. They never cover the light, which sits at the top. */
 let ctlT = 0;
-function peek() { clearTimeout(ctlT); $("#tv").classList.add("show"); ctlT = setTimeout(() => $("#tv").classList.remove("show"), 7000); }
+const tuck = () => { clearTimeout(ctlT); $("#tv").classList.remove("show"); };
+function peek(ms = 5000) { clearTimeout(ctlT); $("#tv").classList.add("show"); ctlT = setTimeout(tuck, ms); }
 /* Sizes come from the space there really is, since a phone's address bar and the Claude app both take some of the screen. */
 function fit() { const el = $("#tv"), w = el.clientWidth, h = el.clientHeight; if (!w || !h) return false; el.classList.toggle("tall", h >= w); el.style.setProperty("--u", Math.min(...(h >= w ? [w / 100, h / 165] : [h / 104, w / 196])).toFixed(3) + "px"); return true; }
 /* Every heading starts a card. */
@@ -775,12 +782,13 @@ const act = {
   move() { const h = of(db.up).at(-1); if (h) sheet(`<h2 style="margin-top:0">Whose hit was it?</h2><div class="names">${db.players.filter(p => p.id !== h.p).map(p => `<button type="button" data-mv="${h.id}|${p.id}">${esc(p.name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`, shut); },
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
   tv() {
-    tvOn = true; $("#tv").hidden = false; awake(); if (typeof Park3D !== "undefined") load3d(); draw(); peek(); openSound(); setTimeout(load3d, 60);
+    tvOn = true; $("#tv").hidden = false; awake(); if (typeof Park3D !== "undefined") load3d(); draw(); db.up || demo ? tuck() : peek(8000); openSound(); setTimeout(load3d, 60);
     if (!framed) try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation.lock("landscape")).catch(() => {}); } catch (e) {}
   },
   tvhelp() {
     sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
   },
+  menu() {},   /* the tap itself opens and closes it */
   sound() { db.cfg.sound = soundOn() ? "off" : "on"; save(); soundOn() ? openSound() : closeSound(); draw(); },
   tvoff() { tvOn = false; demo = null; cancelAnimationFrame(raf); partyT.forEach(clearTimeout); closeSound(); $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
   view() { view3d = !view3d; draw(); },
@@ -805,7 +813,7 @@ const act = {
   pickfile: () => $("#file").click()
 };
 document.addEventListener("click", e => {
-  if (tvOn && e.target.closest("#tv")) peek();
+  if (tvOn && e.target.closest("#tv")) { const b = e.target.closest("button"); if (b ? b.dataset.up || b.dataset.act === "menu" && $("#tv").classList.contains("show") : $("#tv").classList.contains("show")) tuck(); else peek(); }
   const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; sure = null; draw(); scrollTo(0, 0); }
   else if (d.up) { demo = null; db.up = d.up; live.miss = null; save(); draw(); }
@@ -829,6 +837,8 @@ document.addEventListener("change", async e => {
   else if (t.id === "file" && t.files[0]) { const f = t.files[0]; t.value = ""; loadBackup(await f.text()); }
 });
 document.addEventListener("fullscreenchange", () => { if (tvOn) field(); });
+
+setInterval(() => { if (!practice) r10?.check(); }, 5000);
 
 /* ---------- made-up players for practice ---------- */
 function sample() {

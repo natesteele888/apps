@@ -118,7 +118,7 @@ function decode(pb) {
   }
   if (e[38]) {
     const c = fields(e[38]);
-    if (c[2]) { const s = fields(c[2]); out.push({ kind: "phase", phase: s[1] ? fields(s[1])[1] || 0 : 0 }); }
+    if (c[2]) { const s = fields(c[2]); out.push({ kind: "phase", asked: true, phase: s[1] ? fields(s[1])[1] || 0 : 0 }); }
     if (c[4]) out.push({ kind: "woke", result: fields(c[4])[1] || 0 });
     if (c[6]) { const l = fields(c[6]); if (l[1]) out.push({ kind: "tilt", tilt: tilt(l[1]) }); }
     if (c[8]) out.push({ kind: "calibrating", progress: fields(c[8])[1] || 0 });
@@ -243,7 +243,15 @@ class R10 {
     }
     throw bad;
   }
+  /* Only a check that the R10 is still there when it says it's ready but has gone quiet. It asks the same question as on connecting,
+     and only believes silence means trouble if this R10 has answered that question before. */
+  check(quietMs = 45000, waitMs = 6000) {
+    if (!this.live || !this.answers || this.asking || this.phase !== 2 || Date.now() - this.heardAt < quietMs) return;
+    this.asking = true; const since = this.heardAt; this.ask("status");
+    setTimeout(() => { this.asking = false; if (!this.live || this.heardAt !== since) return; this.log("No answer, so it may not be ready"); this.phase = null; this.on({ quiet: true }); }, waitMs);
+  }
   receive(b) {
+    this.heardAt = Date.now();
     if (b.length >= 14 && b[0] === 0 && b[1] === 1) {
       this.log("in  register " + hex(b));
       if (b[12] === 0 && (this.stage === "register" || this.stage === "info")) { this.handle = b[13]; this.stage = "info"; }
@@ -299,10 +307,11 @@ class R10 {
         if (ev.result === 1) this.setPhase(2);
         break;
       case "phase":
+        if (ev.asked) this.answers = true;
         this.setPhase(ev.phase);
         if (ev.phase === 0 && this.live) this.request(REQ.wake, "wake up again");
         break;
-      case "fault": this.log(`Fault: ${ev.cause}${ev.tilt ? ` roll ${ev.tilt.roll.toFixed(1)} pitch ${ev.tilt.pitch.toFixed(1)}` : ""}`); this.on({ fault: ev.cause, tilt: ev.tilt }); break;
+      case "fault": this.log(`Fault: ${ev.cause}${ev.tilt ? ` roll ${ev.tilt.roll.toFixed(1)} pitch ${ev.tilt.pitch.toFixed(1)}` : ""}`); this.phase = null; this.on({ fault: ev.cause, tilt: ev.tilt }); break;   // so hearing "ready" again after this counts
       case "tilt": this.log(`Tilt: roll ${ev.tilt.roll.toFixed(1)} pitch ${ev.tilt.pitch.toFixed(1)}`); this.on({ tilt: ev.tilt }); break;
       case "calibrating": this.log("Level reset: " + ["started", "running", "failed"][ev.progress]); this.on({ level: ["started", "running", "failed"][ev.progress] }); break;
       case "levelCheck": this.log(`Level check: verdict ${ev.verdict}, attempt ${ev.attempt}`); this.on({ level: ev.attempt ? "failed" : ev.verdict === 1 ? "good" : "off" }); break;
