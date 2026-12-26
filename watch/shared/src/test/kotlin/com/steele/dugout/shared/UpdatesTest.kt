@@ -29,6 +29,9 @@ class UpdatesTest {
             .put(rel("dugout-v24", url = Updates.DOWNLOAD_PREFIX + "dugout-v1/dugout-phone.apk"))
         assertNull(Updates.newest(list, 1))
         assertEquals(22, Updates.newest(list, 1, apk = "dugout-watch.apk")?.version)
+        // a release without the family watch app is passed over for an older one that has it
+        val family = JSONArray().put(rel("dugout-v30")).put(rel("dugout-v29", apk = "steele-family-watch.apk"))
+        assertEquals(29, Updates.newest(family, 0, apk = "steele-family-watch.apk")?.version)
         assertNull(Updates.version("dugout-v"))
         assertEquals(7, Updates.version("dugout-v7"))
     }
