@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app"; import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, signInAnonymously } from "firebase/auth"; import { getFirestore } from "firebase/firestore/lite";
-import { look, tryPin, isCode } from "./client.js"; import { claim, nights, blend, today } from "./live.js"; import { note, pad, stats } from "./page.js"; import example from "./example.json";
+import { look, tryPin, isCode } from "./client.js"; import { claim, nights, blend, today, lastRound } from "./live.js"; import { note, pad, stats } from "./page.js"; import example from "./example.json";
 const app = initializeApp({ apiKey: "AIzaSyBUW4xdrFvCfzQE5Zh2CjoR2KzpWVo2bdc", authDomain: "cagenight-cards.firebaseapp.com", projectId: "cagenight-cards", appId: "1:194820824946:web:b994bbabcd7710c77947eb" });
 const db = getFirestore(app), auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence] }), box = document.querySelector("main"), KEY = "cage.card";
 const keep = v => { try { return v === undefined ? localStorage.getItem(KEY) : v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) { return null; } };
@@ -21,7 +21,7 @@ async function open() {
 }
 /* Reads what's new. The first time, every night; after that only tonight's, every 20 seconds while the page is on screen. */
 async function catchUp(my, all) {
-  try { if (all) await claim(db, uid, code); const got = await nights(db, data.live, all ? "" : today()); if (my !== turn) return false; for (const [id, v] of got) docs.set(id, v); const n = JSON.stringify(blend(sent, docs)); if (n === data.nights) return false; data.nights = n; return true; }
+  try { if (all) await claim(db, uid, code); const got = await nights(db, data.live, all ? "" : today()); if (my !== turn) return false; for (const [id, v] of got) docs.set(id, v); const n = JSON.stringify(blend(sent, docs)), r = lastRound(docs, sent), same = n === data.nights && r?.id === data.round?.id && r?.n === data.round?.n; if (same) return false; data.nights = n; data.round = r; return true; }
   catch (e) { return e && /permission-denied/.test(e.code || "") && !all ? "shut" : false; }   /* no signal, or the team isn't shared: what the coach sent still shows */
 }
 /* Opens on tonight once there's a hit tonight, unless they've picked a night themselves. */

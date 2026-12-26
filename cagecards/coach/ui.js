@@ -6,7 +6,7 @@ const NOTE = `Batting cage stats for your player
 
 We track swings at the cage with a radar: how hard the ball was hit, its angle, its direction and about how far it would go. With your OK, your player gets a card and a PIN to see their own numbers on a phone.
 
-What's kept online: first name and last initial (or a nickname), those numbers and the date. Nothing else about your child, and it isn't shown to other families, sold or used for ads. Here is a made-up example: ${HOME}#example
+What's kept online: first name and last initial (or a nickname), the level they play at if we add it, those numbers and the date. Nothing else about your child, and it isn't shown to other families, sold or used for ads. Here is a made-up example: ${HOME}#example
 
 Say the word any time and it's erased. Saying no is fine. Your player still hits like everyone else.`;
 let H, cloud = null, busy = "", bad = "", good = "", sure = null, extra = [];
@@ -35,7 +35,7 @@ function square(c) { const q = grid(c), n = q.getModuleCount(); let d = ""; for 
 
 function yesSheet(p) {
   const w = p.web, e = H.esc;
-  H.sheet(`<h2 style="margin-top:0">${w ? "Name on the page" : `Did a parent say yes for ${e(p.name)}?`}</h2>${w ? "" : `<p>Their hits, the dates and the name below go online, behind the card and its PIN. Nothing else does.</p>`}<label><span>Name to show: first name and last initial, or a nickname</span><input id="who" maxlength="20" required autocomplete="off" value="${e(w ? w.who : shortName(p.name))}"></label>${H.btns(w ? "Save" : "Yes, a parent agreed")}`, () => {
+  H.sheet(`<h2 style="margin-top:0">${w ? "Name on the page" : `Did a parent say yes for ${e(p.name)}?`}</h2>${w ? "" : `<p>Their hits, the dates and the name below go online, behind the card and its PIN${p.level ? `, with the level, ${e(p.level)}` : ""}. No age and no birth date.</p>`}<label><span>Name to show: first name and last initial, or a nickname</span><input id="who" maxlength="20" required autocomplete="off" value="${e(w ? w.who : shortName(p.name))}"></label>${H.btns(w ? "Save" : "Yes, a parent agreed")}`, () => {
     const who = shortName(H.$("#who").value); if (!who) return;
     if (w) { w.who = who; w.need = true; } else p.web = { yes: today(), who, c: newCode(), pin: newPin(), on: true, fresh: true, need: true };
     good = bad = ""; H.save(); H.draw(); cardSheet(p);
@@ -58,7 +58,7 @@ async function send(only) {
     cloud = cloud || online(); c = cloud; if (!c.who()) await c.in(); const base = H.db();
     for (const g of [...gone()]) { await eraseCard(c.db, g); base.gone = gone().filter(x => x !== g); H.save(); n++; }
     for (const p of kids().filter(p => p.web && (!only || p.id === only))) {
-      const w = p.web, h = hits(p), was = JSON.stringify([w.pin, w.on, w.who, w.c]); w.tried = true; w.live = H.live ? H.live(p) : null; H.save(); await sendCard(c.db, w, nightsOf(h, H)); n++;
+      const w = p.web, h = hits(p), was = JSON.stringify([w.pin, w.on, w.who, w.c]); w.tried = true; w.live = H.live ? H.live(p) : null; w.lvl = p.level || null; H.save(); await sendCard(c.db, w, nightsOf(h, H)); n++;
       if (p.web === w && JSON.stringify([w.pin, w.on, w.who, w.c]) === was) { w.fresh = w.need = false; w.sent = today(); w.sentN = h.length; H.save(); }
     }
     if (!only) extra = await strays(c.db, [...kids().map(p => p.web?.c), ...gone()].filter(Boolean));
