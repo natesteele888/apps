@@ -463,7 +463,7 @@ const manual = `<button data-act="manual">Type a hit in</button>`;
 function S_hit() {
   const p = player(db.up), last = p && of(p.id).at(-1), s = db.sessions.at(-1), tonight = p && s ? of(p.id, s.id) : [], t = sum(tonight), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, freshLast = last && s && last.s === s.id ? last : null;
   return `<header><h1>Cage <span>Night</span></h1><button class="go" data-act="tv">TV view</button></header>
-  <button class="light ${light()[0]}" data-tab="setup" role="status"><span class="lamp"></span><b>${light()[1]}</b><i>${light()[2]}</i></button>
+  <button class="light ${light()[0]}" ${live.state === "off" && !live.err && (practice || db.hits.some(h => h.src === "r10")) ? `data-act="quick"` : `data-tab="setup"`} role="status"><span class="lamp"></span><b>${light()[1]}</b><i>${light()[2]}</i></button>
   ${live.on && live.fault ? `<div class="msg"><b>${FAULT[live.fault][0]}</b>${FAULT[live.fault][1]}${live.fault === "level" ? `<p><button data-act="cal">Reset level</button></p>` : ""}</div>` : ""}${live.miss ? `<div class="msg">${esc(live.miss)}</div>` : ""}
   ${db.players.length ? `<h2>${p ? "Who's up" : "Tap who's up"}</h2><div class="names">${names()}</div>${p ? `<div class="row bats"><b>${esc(p.name)}'s bat${about(p) ? `<span class="dim small">${about(p).replace(/^a/, "A")}</span>` : ""}</b>${BATS.map(b => `<button data-bat="${b}" aria-pressed="${p.bat === b}">${b}</button>`).join("")}</div>` : ""}` : `<h2>Add your hitters first</h2><p class="dim">Names stay on this phone.</p><button class="go" data-act="add">Add a player</button>`}
   ${p ? `<!--card--><section class="last"><div class="who">${esc(p.name)}${freshLast?.pb ? ` <span style="color:var(--gold)">New best!</span>` : ""}</div>
@@ -474,13 +474,13 @@ function S_hit() {
   ${derbyOn() ? (() => { const g = turnOf(p.id), b = bestTurn(p.id); return `<h2>Target derby</h2><div class="trio"><div><b>${g.score}</b><span>this turn</span></div><div><b style="font-size:24px;line-height:30px">${left(g)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>`; })() : ""}
   ${menOn() ? (() => { const q = line(tonight); return `<h2>Against the fielders</h2><div class="trio"><div><b>${q.h} for ${q.ab}</b><span>tonight</span></div><div><b>${q.xb}</b><span>doubles and triples</span></div><div><b>${q.hr}</b><span>home runs</span></div></div><p class="dim small">Pretend fielders, not a real game.</p>`; })() : ""}
   ${t ? `<h2>Tonight</h2><div class="trio"><div><b>${r1(t.top)}</b><span>top tonight</span></div><div><b>${r1(t.half)}</b><span>best half average</span></div><div><b>${t.n}</b><span>hits</span></div></div>
-  ${anyReel(p.id, s.id) ? `<p><button data-top="all">Watch ${esc(p.name)}'s top hits</button></p>` : ""}${before && t.n >= 5 && before.n >= 5 ? `<p>Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:300px"></canvas>` : ""}` : ""}
+  ${anyReel(p.id, s.id) ? `<p><button data-top="all">Watch ${esc(p.name)}'s top hits</button></p>` : ""}<p><button data-look="${p.id}">${esc(p.name)}'s progress</button></p>${before && t.n >= 5 && before.n >= 5 ? `<p>Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:300px"></canvas>` : ""}` : ""}
   <div class="row" style="margin-top:12px">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End target derby" : "Start target derby"}</button><button data-act="men">${menOn() ? "Take the fielders off" : "Put fielders out"}</button><button data-act="sample">Watch a sample hit</button></div>`;
 }
 function S_progress() {
   look = player(look) ? look : db.up || db.players[0]?.id; const p = player(look); if (!p) return `<h1>Progress</h1><p class="dim">Add a player on the Team screen.</p>`;
   const { now, then } = pair(p.id), a = now && of(p.id, now.id), b = then && of(p.id, then.id), A = a && sum(a), B = b && sum(b);
-  return `<h1>Progress</h1><label><span>Player</span><select id="who">${db.players.map(q => `<option value="${q.id}" ${q.id === look ? "selected" : ""}>${esc(q.name)}</option>`).join("")}</select></label>
+  return `<h1>Progress</h1><div class="names pick" role="group" aria-label="Player">${db.players.map(q => `<button data-look="${q.id}" class="${q.id === look ? "up" : ""}" aria-pressed="${q.id === look}">${esc(q.name)}</button>`).join("")}</div>
   ${!A ? `<p class="dim">No hits yet.</p>` : `<h2>Exit velocity by session</h2>${trend(p.id)}
   ${topBox(p)}
   <h2>Same kind of hit, then and now</h2><table><tr><th>Average mph</th><th>${then ? day(then.start) : "Last time"}</th><th>${day(now.start)}</th><th>Change</th></tr>
@@ -503,10 +503,10 @@ function topBox(p) {
 }
 function S_team() {
   const b = board();
-  return `<h1>Team</h1><h2>Top exit velocity</h2><div class="row"><button data-board="ever" class="${db.cfg.board !== "night" ? "go" : ""}">All nights</button><button data-board="night" class="${db.cfg.board === "night" ? "go" : ""}">Tonight</button></div>
+  return `<h1>Team</h1><h2>Players</h2><p class="dim">Tap Edit to set a player's birth date and team.</p>${roster()}<p><button class="go" data-act="add">Add a player</button></p>
+  <h2>Top exit velocity</h2><div class="row"><button data-board="ever" class="${db.cfg.board !== "night" ? "go" : ""}">All nights</button><button data-board="night" class="${db.cfg.board === "night" ? "go" : ""}">Tonight</button></div>
   <table>${b.map((x, i) => `<tr><td>${i + 1}. ${esc(x.p.name)}</td><td class="n">${r1(x.top)}</td></tr>`).join("") || `<tr><td class="dim">No hits yet</td></tr>`}</table>
   <div class="row" style="margin-top:12px"><button data-act="tops">Copy tonight's bests</button><button data-act="lb">${db.cfg.lb === false ? "Show this on the TV" : "Hide this on the TV"}</button></div>
-  <h2>Players</h2><p class="dim">Tap Edit to set a player's birth date and team.</p>${roster()}<p><button class="go" data-act="add">Add a player</button></p>
   <h2>Backup</h2><p class="dim">Players and hits are only on this phone. ${isApple ? "Deleting Bluefy or clearing its data erases them, so save a backup after each night." : "Clearing Chrome's data erases them."}</p><div class="row"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button><button data-act="sheetall">Save a spreadsheet</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 }
 /* Kids' own pages live in cards.js, which loads the first time Setup opens. Nothing here waits on it. */
@@ -519,38 +519,41 @@ function cardsBox() {
   return `<h2>Kids' own pages</h2><p class="dim">${cardsAt === 3 ? "This part needs a signal the first time. Close Cage Night and open it again once you have one." : "Loading..."}</p>`;
 }
 const iSteps = () => `<h2>First time on an iPhone</h2><ol class="how"><li>Get Bluefy, a free browser, from the <a href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">App Store</a>. Safari and Chrome on an iPhone don't let a page use Bluetooth.</li><li>Open Cage Night in Bluefy, sign in, and allow Bluetooth when it asks.</li><li>In the iPhone's Settings, open Display & Brightness, Auto-Lock, and pick Never for the night, so the screen stays on.</li></ol><h2>Every time on an iPhone</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>With the R10 off, hold its button until the light is solid blue.</li><li>Tap Connect, pick Approach R10, and tap Pair if the iPhone asks.</li><li>Keep Bluefy on the screen. Going to another app can drop the R10.</li></ol><p class="dim">Nobody has tried a real R10 on an iPhone here yet, so keep the other app handy the first night.</p>`;
+/* Setup is long, so all but the everyday parts are folded. What's open stays open while the screen redraws itself. */
+const opened = new Set(), flat = t => t.replace(/<(\/?)h2>/g, "<$1h3>");
+const fold = (id, name, html, first) => `<!--card--><details data-fold="${id}" ${(opened.has(id) || first && !opened.has("-" + id)) ? "open" : ""}><summary>${name}</summary>${flat(html)}</details>`;
 function S_setup() {
   const at = STEPS.findIndex(s => s[0] === live.step), done = i => live.gotHit && live.on ? true : live.on ? i < 4 : i < at, s = db.sessions.at(-1), prev = db.sessions.filter(x => x.tilt && x !== s).at(-1), nowT = live.tilt, off = nowT && prev ? Math.max(Math.abs(nowT.pitch - prev.tilt.pitch), Math.abs(nowT.roll - prev.tilt.roll)) : null, aim = s?.aim || 0;
-  return `<h1>Setup</h1>${moveBox()}
-  ${!live.on && isApple ? iSteps() : !live.on ? `<h2>First time on this phone</h2><ol class="how"><li>With the R10 off, hold its button until the light is solid blue. If that doesn't work, turn it on first, then hold the button until it's solid blue.</li><li>Open Garmin Golf on this phone, add the R10 there, and check that it connects.</li><li>Force close Garmin Golf: hold its icon, tap the i, then Force stop. It can't be running while Cage Night connects.</li></ol><h2>Every time</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>Turn the R10 on with a press of its button.</li><li>Tap Connect, pick Approach R10, and tap Pair if your phone asks.</li></ol><details><summary>On an iPhone</summary>${iSteps().replace(/<(\/?)h2>/g, "<$1h3>")}</details>` : ""}
+  const knows = practice || db.hits.some(h => h.src === "r10");
+  return `<h1>Setup</h1>${moveBox()}<h2>The R10</h2>
   <div class="row">${live.on ? `<button data-act="off">Disconnect</button>` : `<button class="go" data-act="connect" ${live.state === "busy" ? "disabled" : ""}>${live.state === "busy" ? "Connecting, try " + live.attempt : "Connect to the R10"}</button>`}${live.state === "busy" ? `<button data-act="off">Stop</button>` : ""}</div>
   ${live.state === "busy" && !live.err && !practice ? `<p class="dim" role="status">${live.pairing ? "The R10 is waiting on your phone. " : ""}If your phone asks to pair, tap Pair. It may show at the top of the screen.</p>` : ""}
   ${live.err ? `<div class="msg" role="alert"><b>${live.err.t}</b>${live.err.d}${live.err.all ? `<p><button data-act="all">Show everything nearby</button></p>` : ""}</div>` : ""}
   ${live.on && live.gotHit ? `<div class="msg ok"><b>It works. ${live.read} ${live.read === 1 ? "hit" : "hits"} read.</b>Hit 5 to 10 more, then send the log below so the numbers can be checked.</div>` : ""}
-  <ol class="steps" aria-live="polite">${STEPS.map(([k, n], i) => `<li><span class="dot ${done(i) ? "on" : live.state === "busy" && i === Math.max(0, at) || live.on && i === 4 ? "mid" : ""}"></span>${n}${live.on && i === 4 && !live.gotHit ? `<span class="dim">: pick a hitter and hit one</span>` : ""}</li>`).join("")}</ol>
+  ${live.state !== "off" || live.err || live.on ? `<ol class="steps" aria-live="polite">${STEPS.map(([k, n], i) => `<li><span class="dot ${done(i) ? "on" : live.state === "busy" && i === Math.max(0, at) || live.on && i === 4 ? "mid" : ""}"></span>${n}${live.on && i === 4 && !live.gotHit ? `<span class="dim">: pick a hitter and hit one</span>` : ""}</li>`).join("")}</ol>` : ""}
   ${live.on && live.fault ? `<div class="msg"><b>${FAULT[live.fault][0]}</b>${FAULT[live.fault][1]}</div>` : ""}
+  ${live.on ? "" : fold("how", isApple ? "How to connect, on an iPhone" : "How to connect", isApple ? iSteps() : `<h3>First time on this phone</h3><ol class="how"><li>With the R10 off, hold its button until the light is solid blue. If that doesn't work, turn it on first, then hold the button until it's solid blue.</li><li>Open Garmin Golf on this phone, add the R10 there, and check that it connects.</li><li>Force close Garmin Golf: hold its icon, tap the i, then Force stop. It can't be running while Cage Night connects.</li></ol><h3>Every time</h3><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>Turn the R10 on with a press of its button.</li><li>Tap Connect, pick Approach R10, and tap Pair if your phone asks.</li></ol>`, !knows)}
   ${live.on ? `<h2>Same setup as last time?</h2><p>${nowT ? `Tilted back ${r1(nowT.pitch)}°, leaning sideways ${r1(nowT.roll)}°.` : "Reading the tilt."} ${off == null ? "" : off <= 2 ? `<b class="up2">Matches last time.</b>` : `<b class="dn">Last time it was ${r1(prev.tilt.pitch)}° and ${r1(prev.tilt.roll)}°.</b> Move it until they match.`}</p>
   <div class="row"><button data-act="level">Read tilt again</button><button data-act="cal">Reset level</button></div>
   <p><b>Aim:</b> hit one straight up the middle, then tap below. ${aim ? `Corrected by ${r1(aim)}°.` : ""}</p><button data-act="aim" ${s && db.hits.at(-1)?.s === s.id ? "" : "disabled"}>That last hit was up the middle</button>` : ""}
-  <h2>Left and right</h2><p>${db.cfg.flip ? "Swapped. " : ""}Hit one you know went left. If it shows up on the right, tap below.</p><button data-act="flip">${db.cfg.flip ? "Put left and right back" : "Swap left and right"}</button>
   <h2>Tonight</h2><label><span>Ball</span><select data-cfg="ball">${["Baseball", "Softball", "Plastic ball"].map(b => `<option ${db.cfg.ball === b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
   <label><span>R10 to the hitter</span><select data-cfg="ft">${[6, 7, 8].map(n => `<option value="${n}" ${db.cfg.ft === n ? "selected" : ""}>${n} feet</option>`).join("")}</select></label>
   <label><span>Park</span><select data-cfg="field">${[["Big league parks, shrunk to 200 ft at the deepest", ([k]) => k === "mini" || k.startsWith("c_")], ["Plain fields", ([k]) => k !== "mini" && !k.startsWith("c_")]].map(([t, f]) => `<optgroup label="${t}">${Object.entries(PARKS).filter(f).sort((a, b) => t[0] === "B" ? a[1][0].localeCompare(b[1][0]) : 0).map(([k, v]) => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${v[0]}</option>`).join("")}</optgroup>`).join("")}</select></label>${isMini() ? `<p class="dim small">${parkLine()}</p>` : ""}
   <label><span>Air</span><select data-cfg="air">${[[50, "Cold, 50 degrees"], [70, "Normal, 70 degrees"], [90, "Hot, 90 degrees"]].map(([v, n]) => `<option value="${v}" ${airF() === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-  <p class="dim small">Distances use physicist Alan Nathan's published baseball numbers. They are estimates: the R10 measures how the ball leaves the bat, not where it lands. Balls carry a little farther in hot air.</p>
-  <h2>Simulated fielders</h2><p class="dim">Nine pretend kids chase each hit, and the TV calls it an out, a single, a double, a triple or a home run. It's a guess at how an average team of 12 year olds would play it. With them off, it's just an open field.</p>
-  <button data-act="men" class="${menOn() ? "" : "go"}">${menOn() ? "Take the fielders off" : "Put fielders out"}</button>
-  <h2>Target derby</h2><p class="dim">Boards on the field with points on them. The first board the ball meets takes it, and a ball that rolls up the ramp keeps going. Set a target to 0 to take it off the field.</p>
+  <p class="dim small">Distances use physicist Alan Nathan's published baseball numbers. They are estimates: the R10 measures how the ball leaves the bat, not where it lands. Balls carry a little farther in hot air.</p><button data-act="newsession">Start a new session</button>
+  ${fold("lr", "Left and right", `<p>${db.cfg.flip ? "Swapped. " : ""}Hit one you know went left. If it shows up on the right, tap below.</p><button data-act="flip">${db.cfg.flip ? "Put left and right back" : "Swap left and right"}</button>`)}
+  ${fold("games", "Fielders and target derby", `<h3>Simulated fielders</h3><p class="dim">Nine pretend kids chase each hit, and the TV calls it an out, a single, a double, a triple or a home run. It's a guess at how an average team of 12 year olds would play it. With them off, it's just an open field.</p>
+  <button data-act="men" class="${menOn() ? "" : "go"}">${menOn() ? "Take the fielders off" : "Put fielders out"}</button><h3>Target derby</h3><p class="dim">Boards on the field with points on them. The first board the ball meets takes it, and a ball that rolls up the ramp keeps going. Set a target to 0 to take it off the field.</p>
   <button data-act="derby" class="${derbyOn() ? "" : "go"}">${derbyOn() ? "End target derby" : "Start target derby"}</button>
   <label><span>Swings in a turn</span><select data-derby="swings">${[[5, "5"], [8, "8"], [10, "10"], [15, "15"], [0, "No limit"]].map(([v, n]) => `<option value="${v}" ${SWINGS() === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-  <div class="pays">${[...TARGETS.map(t => [t.id, t.name, t.pts]), ...Object.entries(PAYS).map(([k, v]) => [k, ...v])].map(([id, n, v]) => `<label><span>${n}</span><input type="number" inputmode="numeric" min="0" max="999" step="5" data-derby="${id}" value="${worth(id, v)}"></label>`).join("")}</div>
-  <h2>TV and sound</h2><label><span>Park on the TV</span><select data-cfg="real"><option value="on">3D stadium</option><option value="off" ${park3() === "off" || store.get(SLOW, false) ? "selected" : ""}>Drawn park, easier on the phone</option></select></label>
-  <label><span>Crowd noise</span><select data-cfg="sound"><option value="on">On</option><option value="off" ${soundOn() ? "" : "selected"}>Off</option></select></label>
-  <button data-act="newsession">Start a new session</button>
-  <h2>If it won't connect</h2><p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>
-  ${cardsBox()}
-  <h2>Pretend mode</h2><p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>
-  ${window.cageGate ? `<h2>Sign-in</h2><p class="dim">Signing out locks Cage Night. ${guest() || G.home ? "" : "It signs this phone out of your other private apps too. "}Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>` : ""}`;
+  <div class="pays">${[...TARGETS.map(t => [t.id, t.name, t.pts]), ...Object.entries(PAYS).map(([k, v]) => [k, ...v])].map(([id, n, v]) => `<label><span>${n}</span><input type="number" inputmode="numeric" min="0" max="999" step="5" data-derby="${id}" value="${worth(id, v)}"></label>`).join("")}</div>`)}
+  ${fold("tv", "TV and sound", `<label><span>Park on the TV</span><select data-cfg="real"><option value="on">3D stadium</option><option value="off" ${park3() === "off" || store.get(SLOW, false) ? "selected" : ""}>Drawn park, easier on the phone</option></select></label>
+  <label><span>Crowd noise</span><select data-cfg="sound"><option value="on">On</option><option value="off" ${soundOn() ? "" : "selected"}>Off</option></select></label>`)}
+  ${fold("log", "If it won't connect", `<p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>`)}
+  ${guest() ? "" : fold("kids", "Kids' own pages", cardsBox().replace("<h2>Kids' own pages</h2>", ""))}
+  ${isApple ? "" : fold("iphone", "On an iPhone", iSteps())}
+  ${fold("pretend", "Pretend mode", `<p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>`)}
+  ${window.cageGate ? fold("sign", "Sign-in", `<p class="dim">Signing out locks Cage Night. ${guest() || G.home ? "" : "It signs this phone out of your other private apps too. "}Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>`) : ""}`;
 }
 /* A real reading from another app, to show what a hit looks like. It is never saved, so it can't count for anyone. */
 const SAMPLE = { id: "sample", s: null, mph: 64.2, up: 40, side: -12.1 };
@@ -569,19 +572,19 @@ function S_tv() {
   $("#tv").classList.toggle("flat", !view3d);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
   <div class="tag">${top ? `<span>No. ${top}</span>` : ""}<b>${demo && !top ? "Sample hitter" : q ? esc(q.name) : ""}</b>${last ? `<span>${r1(last.mph)}<i>mph</i></span>` : ""}</div>
-  <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i>${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample hit" : "Pretend mode"}</i>` : ""}<button data-act="menu" aria-label="Buttons">Menu</button></div>
+  <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i class="${top ? "long" : ""}">${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample<span> hit</span>" : "Pretend<span> mode</span>"}</i>` : ""}<button data-act="menu" aria-label="Buttons">Menu</button><button data-act="tvoff" aria-label="Leave the TV view">Exit</button></div>
   <div class="rdy ${dot}" role="status"><span class="lamp"></span>${txt}</div>
   <div class="me"><div class="eye">${top ? `No. ${top} of ${reel.of}${demo.bat ? `, ${demo.bat} bat` : ""}` : !demo && facts(p) || (p || demo) && "Now hitting" ? !demo && facts(p) || "Now hitting" : "Tap to pick"}</div><h2>${demo && !top ? "Sample hitter" : q ? esc(q.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
   <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
   ${db.cfg.lb === false ? "" : `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : b).slice(0, 6).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}</div>`}
   <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button>${top && reel.list.length > 1 ? reel.i < reel.list.length - 1 ? `<button data-act="next">Next</button>` : `<button data-act="reel">Play them all again</button>` : ""}<button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button>${top ? `${reels(reel.p, reel.s, reel.by === "far" ? "hard" : "far").length ? `<button data-act="flipreel">${BY[reel.by === "far" ? "hard" : "far"]}</button>` : ""}<button data-act="reeloff">${reel.live ? "Back to hitting" : "Close"}</button>` : `<button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button>`}</div>` : ""}</div>
-  ${demo ? "" : `<div class="ctl"><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${p && s && anyReel(p.id, s.id) ? `<button data-act="reel">Top hits</button>` : ""}${p ? `<button data-act="batnext">Bat: ${p.bat || "not set"}</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Target derby"}</button><button data-act="men">${menOn() ? "Fielders off" : "Fielders"}</button><button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button></div><div class="strip">${names()}</div></div>`}`;
+  ${demo ? "" : `<div class="ctl"><div class="strip" role="group" aria-label="Who's up">${names()}</div><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${p && s && anyReel(p.id, s.id) ? `<button data-act="reel">Top hits</button>` : ""}${p ? `<button data-act="batnext">Bat: ${p.bat || "not set"}</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Target derby"}</button><button data-act="men">${menOn() ? "Fielders off" : "Fielders"}</button><button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button></div></div>`}`;
 }
 /* The buttons only come up when someone asks for them, or when nobody is picked yet. A tap on the park puts them away again,
    and so does picking a hitter or the R10 getting ready. They never cover the light, which sits at the top. */
 let ctlT = 0;
 const tuck = () => { clearTimeout(ctlT); $("#tv").classList.remove("show"); };
-function peek(ms = 5000) { clearTimeout(ctlT); $("#tv").classList.add("show"); ctlT = setTimeout(tuck, ms); }
+function peek(ms = 8000) { clearTimeout(ctlT); $("#tv").classList.add("show"); ctlT = setTimeout(tuck, ms); }
 /* Sizes come from the space there really is, since a phone's address bar and the Claude app both take some of the screen. */
 function fit() { const el = $("#tv"), w = el.clientWidth, h = el.clientHeight; if (!w || !h) return false; el.classList.toggle("tall", h >= w); el.style.setProperty("--u", Math.min(...(h >= w ? [w / 100, h / 165] : [h / 104, w / 196])).toFixed(3) + "px"); return true; }
 /* Every heading starts a card. */
@@ -684,9 +687,25 @@ document.addEventListener("visibilitychange", () => { if (!SND.ac) return; docum
 document.fonts?.load?.("20px 'Bebas Neue'").catch(() => {});   /* the stadium paints its signs with it */
 setTimeout(() => load3d(true), 2500);
 
-let raf = 0;
+/* The phone's back button steps back through the app: a message closes, then the TV view, then any screen goes back to Hit.
+   It never drops the R10 by accident: with the R10 on, leaving asks first. One spare step is kept in the history for it to use up. */
+let spare = false, leaving = false;
+const deep = () => tvOn || tab !== "hit" || !$("#sheet").hidden || live.on && !practice;
+function keepBack() { if (framed || spare || leaving || !deep()) return; try { history.pushState({ cage: 1 }, ""); spare = true; } catch (e) {} }
+addEventListener("popstate", () => {
+  if (framed || leaving || !spare) return; spare = false;
+  if (!$("#sheet").hidden) shut();
+  else if (tvOn) act.tvoff();
+  else if (tab !== "hit") { tab = "hit"; sure = null; draw(); scrollTo(0, 0); }
+  else if (live.on && !practice) sheet(`<h2 style="margin-top:0">Leave Cage Night?</h2><p>The R10 is still connected, and leaving drops it. Your hits are saved.</p><div class="row" style="margin-top:14px"><button class="go">Stay</button><button type="button" data-act="leave">Leave</button></div>`, shut);
+  else { leaving = true; history.back(); setTimeout(() => leaving = false, 600); return; }
+  keepBack();
+});
+let raf = 0, quick = false, wasFull = false;
 function draw() {
+  if (quick && (live.on || live.err)) { quick = false; if (live.on) tab = "hit"; }
   const y = $("#tv .strip")?.scrollLeft;
+  keepBack();
   if (tvOn) { $("#tv").innerHTML = S_tv(); if (y && $("#tv .strip")) $("#tv .strip").scrollLeft = y; field(); return; }
   $("#app").innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + movedBar() + { hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]());
   $("#nav").innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${n}</button>`).join("");
@@ -719,7 +738,7 @@ if (typeof ResizeObserver === "function") { let was = ""; new ResizeObserver(() 
 
 /* ---------- small forms ---------- */
 let onSubmit = null;
-function sheet(html, submit) { const el = $("#sheet"); el.innerHTML = `<form>${html}</form>`; el.hidden = false; onSubmit = submit; $("input,button", el)?.focus(); }
+function sheet(html, submit) { const el = $("#sheet"); el.innerHTML = `<form>${html}</form>`; el.hidden = false; onSubmit = submit; keepBack(); $("input,button", el)?.focus(); }
 function shut() { $("#sheet").hidden = true; $("#sheet").innerHTML = ""; onSubmit = null; }
 const btns = (yes, extra = "") => `<div class="row" style="margin-top:14px"><button class="go">${yes}</button><button type="button" data-act="shut">Close</button>${extra}</div>`;
 /* Teams: he names them himself. A player is on one team, or none. db.teams holds { id, name }. */
@@ -736,7 +755,7 @@ function renameTeam(id) {
 }
 /* The Team screen's list, under each team's name. */
 function roster() {
-  const row = p => `<div class="row" style="margin:8px 0"><b style="flex:1 1 40%">${esc(p.name)} <span class="dim small">${p.age ? `age ${p.age}, ` : ""}${of(p.id).length} hits</span></b><button data-edit="${p.id}" style="flex:0 0 auto">Edit</button></div>`, off = db.players.filter(p => !teamOf(p));
+  const row = p => `<div class="row" style="margin:8px 0"><b style="flex:1 1 40%">${esc(p.name)} <span class="dim small">${p.age ? `age ${p.age}, ` : ""}${of(p.id).length} hits</span></b><button data-look="${p.id}" style="flex:0 0 auto">Progress</button><button data-edit="${p.id}" style="flex:0 0 auto">Edit</button></div>`, off = db.players.filter(p => !teamOf(p));
   return teams().map(t => `<div class="row" style="margin:16px 0 0"><h3 style="flex:1 1 40%;color:var(--gold);font-size:21px">${esc(t.name)}</h3><button data-team="${t.id}" style="flex:0 0 auto">Rename</button></div>${db.players.filter(p => p.team === t.id).map(row).join("") || `<p class="dim">Nobody yet.</p>`}`).join("") + (off.length ? `${teams().length ? `<h3 style="margin:18px 0 0;font-size:21px">No team yet</h3>` : ""}${off.map(row).join("")}` : "");
 }
 const localDay = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
@@ -818,9 +837,12 @@ const act = {
   tvhelp() {
     sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
   },
+  leave() { leaving = true; r10?.disconnect(); shut(); history.back(); setTimeout(() => leaving = false, 600); },
+  /* From the Hit screen: straight to connecting, and back to Hit by itself once the R10 is on. */
+  quick() { tab = "setup"; quick = true; connect(); draw(); scrollTo(0, 0); },
   menu() {},   /* the tap itself opens and closes it */
   sound() { db.cfg.sound = soundOn() ? "off" : "on"; save(); soundOn() ? openSound() : closeSound(); draw(); },
-  tvoff() { tvOn = false; demo = null; cancelAnimationFrame(raf); partyT.forEach(clearTimeout); closeSound(); $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
+  tvoff() { tvOn = false; wasFull = false; demo = null; cancelAnimationFrame(raf); partyT.forEach(clearTimeout); closeSound(); $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
   view() { view3d = !view3d; draw(); },
   reel() { const s = db.sessions.at(-1); demo?.top ? reelAt(0) : db.up && s && startReel(db.up, s.id); },
   flipreel() { if (demo?.top) { topBy = reel.by === "far" ? "hard" : "far"; startReel(reel.p, reel.s); } },
@@ -845,8 +867,9 @@ const act = {
 document.addEventListener("click", e => {
   if (tvOn && e.target.closest("#tv")) { const b = e.target.closest("button"); if (b ? b.dataset.up || b.dataset.act === "menu" && $("#tv").classList.contains("show") : $("#tv").classList.contains("show")) tuck(); else peek(); }
   const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
-  if (d.tab) { tab = d.tab; sure = null; draw(); scrollTo(0, 0); }
+  if (d.tab) { tab = d.tab; quick = false; sure = null; draw(); scrollTo(0, 0); }
   else if (d.up) { demo = null; db.up = d.up; live.miss = null; save(); draw(); }
+  else if (d.look) { const same = tab === "progress"; look = d.look; topAt = null; tab = "progress"; draw(); if (!same) scrollTo(0, 0); }
   else if (d.act) act[d.act] && act[d.act]();
   else if (d.bat) { const p = player(db.up); if (p) { p.bat = p.bat === d.bat ? null : d.bat; save(); draw(); } }
   else if (d.by) { topBy = d.by; draw(); }
@@ -862,14 +885,15 @@ document.addEventListener("click", e => {
 document.addEventListener("submit", e => { e.preventDefault(); onSubmit && onSubmit(); });
 document.addEventListener("change", async e => {
   const t = e.target;
-  if (t.id === "who") { look = t.value; topAt = null; draw(); }
-  else if (t.id === "topnight") { topAt = t.value; draw(); }
+  if (t.id === "topnight") { topAt = t.value; draw(); }
   else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings") d.swings = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
   else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); }
   else if (t.id === "pteam") { $("#pnew").hidden = t.value !== "new"; if (t.value === "new") $("#pnew").focus(); }
   else if (t.id === "file" && t.files[0]) { const f = t.files[0]; t.value = ""; loadBackup(await f.text()); }
 });
-document.addEventListener("fullscreenchange", () => { if (tvOn) field(); });
+/* A phone's back button leaves full screen first and tells the page nothing else, so take that as leaving the TV view. */
+document.addEventListener("fullscreenchange", () => { if (!tvOn) return; if (!document.fullscreenElement && document.visibilityState === "visible" && !document.hidden && wasFull) { wasFull = false; act.tvoff(); } else { wasFull = !!document.fullscreenElement; field(); } });
+document.addEventListener("toggle", e => { const id = e.target.dataset?.fold; if (!id) return; opened.delete(id); opened.delete("-" + id); opened.add(e.target.open ? id : "-" + id); }, true);
 
 setInterval(() => { if (!practice) r10?.check(); }, 5000);
 
