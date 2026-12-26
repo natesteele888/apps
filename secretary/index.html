@@ -302,6 +302,15 @@ details.howto li b{color:var(--text)}
 .rsec .hd{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap}
 .rsec .hd b{font:21px/1.1 var(--head);letter-spacing:.5px;font-weight:400}
 .rsec .hd span{color:var(--text-3);font-size:12px}
+/* Tap-open parts of the setup screen: shut on a phone, open on a laptop. */
+details.sfold{border-top:1px solid var(--line);margin-top:14px;padding-top:4px}
+details.sfold>summary{display:flex;align-items:baseline;gap:8px;cursor:pointer;list-style:none;position:relative;padding:10px 30px 10px 0}
+details.sfold>summary::-webkit-details-marker{display:none}
+details.sfold>summary h2{margin:0}
+details.sfold>summary span{font-size:13px;color:var(--text-3)}
+details.sfold>summary::after{content:'';position:absolute;right:6px;top:50%;width:8px;height:8px;margin-top:-7px;border:solid var(--text-3);border-width:0 2px 2px 0;transform:rotate(45deg)}
+details.sfold[open]>summary::after{margin-top:-2px;transform:rotate(-135deg)}
+.card>details.sfold:first-child{border-top:0;margin-top:0;padding-top:0}
 details.tx{margin-top:8px}
 details.tx summary{cursor:pointer;color:var(--text-3);font-size:13px}
 details.tx div{font-size:13px;color:var(--text-2);max-height:260px;overflow:auto;padding:8px 0}
@@ -427,8 +436,9 @@ html.locked body > *:not(#lockScreen){visibility:hidden}
   /* one slim row while a meeting runs */
   body:has(#agLive) .topbar{flex-direction:row;justify-content:space-between;padding:6px 10px;gap:8px}
   body:has(#agLive) .brand{flex-direction:row;gap:8px}
-  body:has(#agLive) .topbar .logo{height:26px}
-  body:has(#agLive) .topbar h1{font-size:17px}
+  body:has(#agLive) .topbar .logo{height:24px}
+  body:has(#agLive) .topbar h1{font-size:15px;letter-spacing:.4px}
+  body:has(#agLive) .topbar .tb-nav{gap:4px}
 }
 @media (max-width:600px){
   main{padding:12px 12px 40px}
@@ -436,6 +446,7 @@ html.locked body > *:not(#lockScreen){visibility:hidden}
   .toolsrow .end{flex:1 1 100%;margin-left:0}
   .toolsrow .end .btn{flex:1 1 0;min-height:40px}
   body:has(#agLive) .topbar .tb-nav .btn,body:has(#agLive) .toolsrow .end .btn{min-height:36px}
+  body:has(#agLive) .topbar .tb-nav .btn{min-height:32px;padding:0 8px;font-size:11.5px}
   h1{font-size:29px}
   h2{font-size:21px}
   .sub{margin-bottom:16px}
@@ -1047,6 +1058,7 @@ async function renderHome(){
 /* ---------- SETUP ---------- */
 function renderSetup(){
   const pres = presentNames().length, total = M.roster.length;
+  const wide = !window.matchMedia || !matchMedia('(max-width:860px)').matches ? ' open' : '';
   app.innerHTML = `
     <h1>Set up the meeting</h1>
     <p class="sub">Do this before people arrive. You can still add agenda items and change attendance during the meeting.</p>
@@ -1069,20 +1081,20 @@ function renderSetup(){
             <label class="f">Recorded by<select id="fRec">${M.roster.map(p => `<option ${p.name===M.recorder?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
           </div>
         </div>
-        <h2 style="margin-top:22px">Agenda</h2>
+        <details class="sfold" id="agFold"${wide}><summary><h2>Agenda</h2><span id="agCount"></span></summary>
         <div class="agenda-edit" id="agEdit"></div>
-        <div class="row"><button class="btn sm" id="agAdd">+ Add item</button><button class="btn sm ghost" id="agReset">Reset to standard agenda</button></div>
+        <div class="row"><button class="btn sm" id="agAdd">+ Add item</button><button class="btn sm ghost" id="agReset">Reset to standard agenda</button></div></details>
         <div id="betweenBox"></div>
       </div>
       <div class="card">
-        <h2>Attendance <span style="color:var(--text-3);font-family:var(--body);letter-spacing:0;text-transform:none;font-size:13px">— tap to mark absent</span></h2>
+        <details class="sfold" id="attFold"${wide}><summary><h2>Attendance</h2><span>tap to mark absent</span></summary>
         <div class="att" id="attList"></div>
-        <label class="f" style="margin-top:14px">Guests (one per line or comma-separated)<textarea id="fGuests" rows="2" placeholder="e.g. Chris Ruth (Parks Dept.)">${esc(M.guests)}</textarea></label>
+        <label class="f" style="margin-top:14px">Guests (one per line or comma-separated)<textarea id="fGuests" rows="2" placeholder="e.g. Chris Ruth (Parks Dept.)">${esc(M.guests)}</textarea></label></details>
         <div id="quorumBox"></div>
-        <h2 style="margin-top:22px">Microphone check</h2>
+        <details class="sfold" id="micFold"${wide}><summary><h2>Microphone check</h2></summary>
         <p style="margin:0 0 10px;color:var(--text-2);font-size:14px">Put the laptop in the middle of the table, or plug in a USB conference mic. Talk at normal volume from across the room and watch the bar.</p>
         <div class="row"><button class="btn sm" id="micTest">Test microphone</button><div class="meter"><i id="micLevel"></i></div></div>
-        <p id="micMsg" style="font-size:13px;color:var(--text-3);margin:8px 0 0"></p>
+        <p id="micMsg" style="font-size:13px;color:var(--text-3);margin:8px 0 0"></p></details>
       </div>
     </div>
     <div class="row" style="justify-content:flex-end;margin-top:22px;gap:12px">
@@ -1097,7 +1109,10 @@ function renderSetup(){
 
   const openDetail = new Set();   // items whose text box stays open even while it is empty
   const growText = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  // Text boxes size themselves to what's in them, which only works once they show.
+  $('#agFold').addEventListener('toggle', () => { if ($('#agFold').open) $('#agEdit').querySelectorAll('[data-detail]').forEach(growText); });
   const drawAgenda = redrawSetupAgenda = () => {
+    $('#agCount').textContent = `${M.agenda.length} item${M.agenda.length === 1 ? '' : 's'}`;
     $('#agEdit').innerHTML = M.agenda.map((a,i) => `
       <div class="ag-item">
       <div class="ag-row" data-i="${i}">
