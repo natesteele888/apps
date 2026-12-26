@@ -767,30 +767,30 @@
         "autoShots": [],
         "latest": {
           "d": "Dec 26, 2026",
-          "t": "A team with all its home games booked can still move one",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/dce23741a253f732b67081b1354369bedbe2734c"
+          "t": "Event sheet lines wrap; the buttons beside a month stay inside the list's edge; versions 20261226p",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/f3e21b1e728d71f114ed0528099651bc51502172"
         },
-        "version": "1.52.2",
+        "version": "1.54.2",
         "history": [
           {
-            "v": "1.51.7",
-            "t": "A team with all its home games booked can still move one"
+            "v": "1.54.2",
+            "t": "Event sheet lines wrap; the buttons beside a month stay inside the list's edge; versions 20261226p"
           },
           {
-            "v": "1.51.5",
-            "t": "Weekly focus: a post with no headline names the skill in each coach's sport"
+            "v": "1.54.1",
+            "t": "The picked look: rows grow with bigger text, a double tap never reaches the page under a closing sheet; versions 20261226o"
           },
           {
-            "v": "1.51.4",
-            "t": "Remove the temporary layout pictures"
+            "v": "1.54.0",
+            "t": "The picked look: family, fan and public pages, tablet header, month and week taps open the sheet; tests for the sheet and the tabs"
           },
           {
-            "v": "1.51.3",
-            "t": "Layout check: sample screens (temporary, made-up teams)"
+            "v": "1.53.9",
+            "t": "The picked look, continued: Requests, Coaching, Roster, Rules and the pages under More"
           },
           {
-            "v": "1.51.2",
-            "t": "Two teams can't share a name, whichever fields they're on"
+            "v": "1.53.8",
+            "t": "The picked look: bottom tabs, pills, one-line rows and an event sheet (drawn screens)"
           }
         ],
         "caps": [
