@@ -30,7 +30,7 @@
   --hdr:#0a1628; --hdr2:#16294f;
   --text:#141A2B; --text-2:#4a5068; --text-3:#6b7088;
   --line:#E3E6EE; --line2:#EEF0F5; --bg:#F4F6FA; --panel:#ffffff; --panel-2:#F6F7FB; --inset:#F6F7FB; --field:#ffffff;
-  --blue:#2E52E8; --on-blue:#fff; --blue-soft:#2E52E8; --blue-bg:#EAF0FF;
+  --blue:#2E52E8; --fill:#2E52E8; --fill-hover:#2546CC; --on-blue:#fff; --blue-soft:#2E52E8; --blue-bg:#EAF0FF;
   --red:#C62F25; --red-bg:#FDECEA; --green:#1B7A4E; --green-bg:#E3F4EA; --amber:#B97A06; --amber-bg:#FFF7E3; --amber-line:#F1D9A3;
   --grey:#5F6680; --grey-bg:#EEF0F4; --steel:#9AA1B5;
   --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);
@@ -45,7 +45,7 @@
     --hdr:#0d1830; --hdr2:#1b2d55;
     --text:#E9EDF6; --text-2:#B3BBCE; --text-3:#8A93AA;
     --line:#283350; --line2:#222B44; --bg:#0B1120; --panel:#131B2E; --panel-2:#19223A; --inset:#0F1628; --field:#0F1628;
-    --blue:#7C9BFF; --on-blue:#0B1730; --blue-soft:#86A6FF; --blue-bg:rgba(124,155,255,.14);
+    --blue:#7C9BFF; --blue-soft:#7C9BFF; --blue-bg:rgba(124,155,255,.14);
     --red:#FF8A80; --red-bg:rgba(255,99,88,.15); --green:#5BD49A; --green-bg:rgba(76,208,142,.15); --amber:#F2B544; --amber-bg:rgba(242,181,68,.10); --amber-line:rgba(242,181,68,.35);
     --grey:#A3ABC0; --grey-bg:rgba(163,171,192,.14); --steel:#5d6680;
     --shadow:0 1px 2px rgba(0,0,0,.4);
@@ -57,7 +57,7 @@
   --hdr:#0d1830; --hdr2:#1b2d55;
   --text:#E9EDF6; --text-2:#B3BBCE; --text-3:#8A93AA;
   --line:#283350; --line2:#222B44; --bg:#0B1120; --panel:#131B2E; --panel-2:#19223A; --inset:#0F1628; --field:#0F1628;
-  --blue:#7C9BFF; --on-blue:#0B1730; --blue-soft:#86A6FF; --blue-bg:rgba(124,155,255,.14);
+  --blue:#7C9BFF; --blue-soft:#7C9BFF; --blue-bg:rgba(124,155,255,.14);
   --red:#FF8A80; --red-bg:rgba(255,99,88,.15); --green:#5BD49A; --green-bg:rgba(76,208,142,.15); --amber:#F2B544; --amber-bg:rgba(242,181,68,.10); --amber-line:rgba(242,181,68,.35);
   --grey:#A3ABC0; --grey-bg:rgba(163,171,192,.14); --steel:#5d6680;
   --shadow:0 1px 2px rgba(0,0,0,.4);
@@ -82,7 +82,7 @@ a{color:var(--blue-soft)}
 /* the league's transparent logo straight on the navy: screen blending drops its black outline */
 .topbar .logo{height:40px;width:auto;max-width:98px;flex:0 0 auto;mix-blend-mode:screen;filter:drop-shadow(0 2px 8px rgba(26,86,219,.45))}
 .brand .bt{min-width:0}
-.topbar h1{margin:0;font:600 24px/1.1 var(--label);letter-spacing:.2px;color:#fff;text-transform:none}
+.topbar h1{margin:0;font:400 30px/1 var(--head);letter-spacing:.5px;color:#fff;text-transform:none}
 .topbar h1 span{color:#9FB3E6}
 .topbar .bt p{margin:3px 0 0;font-size:13px;line-height:1.35;color:#C9D2E8}
 .topbar .tb-nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -110,13 +110,13 @@ body:has(#agLive) .toolsrow{margin-top:8px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:600 14px var(--label);text-decoration:none;transition:background .15s,border-color .15s,transform .05s}
 .btn:hover{background:var(--panel-2)}
 .btn:active{transform:translateY(1px)}
-.btn.primary{background:var(--blue);border-color:var(--blue);color:var(--on-blue)}
-.btn.primary:hover{filter:brightness(1.07);background:var(--blue)}
+.btn.primary{background:var(--fill);border-color:var(--fill);color:var(--on-blue)}
+.btn.primary:hover{background:var(--fill-hover);border-color:var(--fill-hover)}
 .btn.danger{background:var(--panel);border-color:color-mix(in srgb,var(--red) 45%,transparent);color:var(--red)}
 .btn.danger:hover{background:var(--red-bg)}
 .btn.ghost{background:transparent}
 .btn.ghost:hover{background:var(--panel-2)}
-.btn.sm{min-height:32px;padding:0 12px;font-size:13px;border-radius:8px}
+.btn.sm{min-height:32px;padding:0 12px;font-size:13px;border-radius:9px}
 .btn.big{min-height:48px;padding:0 24px;font-size:16px;border-radius:10px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .btn:focus-visible,.icon-btn:focus-visible,.capbtn:focus-visible,.agi:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
@@ -284,7 +284,7 @@ details.howto li b{color:var(--text)}
 .between .bw{color:var(--text-3);font-size:12px}
 
 /* ---------- modal ---------- */
-.modal-back{position:fixed;inset:0;background:rgba(4,8,20,.6);display:grid;place-items:center;z-index:50;padding:16px}
+.modal-back{position:fixed;inset:0;background:rgba(4,8,20,.7);display:grid;place-items:center;z-index:50;padding:16px}
 .modal{width:min(560px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 30px 80px rgba(0,0,0,.35);max-height:92vh;overflow:auto}
 .modal h3{font:26px/1.05 var(--head);letter-spacing:.5px;font-weight:400;margin:0 0 4px}
 .modal .ctx{background:var(--inset);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:13px;color:var(--text-2);margin:10px 0 14px;max-height:110px;overflow:auto}
@@ -418,7 +418,7 @@ html.locked body > *:not(#lockScreen){visibility:hidden}
   .toolsrow .end{flex:1 1 100%;margin-left:0}
   .toolsrow .end .btn{flex:1 1 0;min-height:40px}
   .topbar .logo{height:34px;max-width:84px}
-  .topbar h1{font-size:20px}
+  .topbar h1{font-size:24px}
   .topbar .bt p{font-size:12.5px}
   .topbar .tb-nav{width:100%}
   .topbar .tb-nav .btn{flex:1 1 0;padding:0 10px;font-size:13.5px}
