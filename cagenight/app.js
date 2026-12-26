@@ -664,26 +664,59 @@ function recapBox(p) {
   const at = recapNight(p.id), c = at && recap(p.id, at); if (!c) return "";
   const pick = pickNight("recapnight", p.id, at);
   const facts = `<div class="trio"><div><b>${c.n}</b><span>${c.n === 1 ? "hit" : "hits"}</span></div><div><b>${r1(c.top)}</b><span>hardest, mph</span></div><div><b>${c.far == null ? "--" : r0(c.far) + " ft"}</b><span>farthest, est.</span></div></div>`;
-  const most = Math.max(1, ...c.kinds.map(k => k[1])), bars = c.angles ? `<div class="kinds">${c.kinds.map(([k, q]) => `<span>${k}</span><i><em style="width:${q / most * 100}%"></em></i><b>${q}</b>`).join("")}</div>` : "";
+  const most = Math.max(1, ...c.kinds.map(k => k[1])), bars = c.angles && profile(p.id).n !== c.n ? `<div class="kinds">${c.kinds.map(([k, q]) => `<span>${k}</span><i><em style="width:${q / most * 100}%"></em></i><b>${q}</b>`).join("")}</div>` : "";
   return `<h2>How ${esc(p.name)} did</h2>${pick}${facts}${c.early ? `<p>${plural(FEW - c.n, "more hit", "more hits")} and this says how it went.</p>` : `${bars}<h3>What went well</h3><ul class="well">${c.well.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Against ${esc(p.name)}'s own past ${at.includes("#") ? "rounds" : "nights"}</h3><p>${esc(c.past)}</p><h3>One thing to work on</h3><p>${esc(c.work)}</p>${c.goal ? `<p class="goal"><b>Goal for next time</b>${esc(c.goal)}</p>` : ""}<div class="row"><button data-act="recapcopy">Copy this recap</button></div>`}`;
+}
+/* ---------- the kind of hitter ----------
+   Every hit a kid has with one ball, read together. It says how many hits it rests on, and calls itself a first look until there are
+   LOTS over two nights. A pattern is only named when it's well past luck: 20 hits or more, and a gap of 2 standard errors.
+   Speeds with a USA bat and a USSSA bat are never mixed: with both, each gets its own line, and speed by kind of hit waits. */
+const LOTS = 40, SOME = 20;
+function profile(pid) {
+  const now = turns(pid).at(-1), p = player(pid); if (!now || !p) return null;
+  const hs = of(pid).filter(h => (sess(h.s) || {}).ball === now.ball), n = hs.length, nights = new Set(hs.map(h => h.s)).size, v = hs.map(h => h.mph);
+  const bats = [...BATS, null].map(b => [b, hs.filter(h => (h.bat || null) === b).map(h => h.mph)]).filter(x => x[1].length), one = bats.length === 1;
+  const ang = hs.filter(h => h.up != null), aimed = hs.filter(h => dir(h) != null), fair = aimed.filter(h => Math.abs(dir(h)) <= 45);
+  const kinds = BANDS.map(([k, lo, hi]) => { const l = ang.filter(h => h.up >= lo && h.up < hi).map(h => h.mph); return { k, n: l.length, v: l }; });
+  const zones = [["left", h => dir(h) < -15], ["middle", h => Math.abs(dir(h)) <= 15], ["right", h => dir(h) > 15]].map(([k, f]) => ({ k, n: fair.filter(f).length }));
+  const clear = l => { const [a, b] = [...l].sort((x, y) => y.n - x.n); return a.n - b.n >= 2 * Math.sqrt(a.n + b.n) ? a : null; }, says = [];
+  if (ang.length >= SOME) { const a = clear(kinds); says.push(a ? `More ${a.k.toLowerCase()} than anything else: ${nOf(a.n, ang.length)}.` : "A mix of grounders, line drives and fly balls. No one kind stands out."); }
+  if (fair.length >= SOME) { const a = clear(zones); says.push(a ? `Most fair balls go ${a.k === "middle" ? "up the middle" : `to the ${a.k} side`}: ${nOf(a.n, fair.length)}.` : "Fair balls go all over the field, with no one favorite side."); }
+  if (one && ang.length >= SOME) { const l = kinds.slice(0, 3).filter(x => x.n >= FEW).sort((a, b) => avg(b.v) - avg(a.v)), a = l[0], b = l.at(-1); if (l.length > 1 && apart(a.v, b.v) >= 2.5) says.push(`${a.k} come off the bat harder than ${b.k.toLowerCase()}: ${r1(avg(a.v))} mph on average, against ${r1(avg(b.v))}.`); }
+  return { name: p.name, n, nights, ball: now.ball, other: of(pid).length - n, first: n < LOTS || nights < 2, early: n < FEW, bats, one, top: Math.max(...v), avg: avg(v), angles: ang.length, good: ang.filter(GOOD).length, kinds, zones, fair: fair.length, foul: aimed.length - fair.length, says, age: p.age };
+}
+/* A rough guide, only for the ages it was measured at: 51 kids, 9 to 17 and 11 and a half on average, best of three swings off a tee,
+   56.1 mph give or take 8.0 (Western Kentucky University, International Journal of Exercise Science abstracts, vol. 16 no. 2). */
+const guide = c => c.ball === "Baseball" && c.age >= 10 && c.age <= 13 ? `<p class="dim small"><b>A rough guide:</b> in one study of 51 kids, 11 and a half on average, the best of three swings off a tee averaged 56 mph, and most were between 48 and 64. A whole night's best runs higher than three swings, and the bat matters.</p>` : "";
+function fan(c) {
+  const at = (a, r) => { const t = a * Math.PI / 180; return `${(100 + r * Math.sin(t)).toFixed(1)} ${(104 - r * Math.cos(t)).toFixed(1)}`; }, most = Math.max(1, ...c.zones.map(z => z.n));
+  return `<svg class="fan" viewBox="0 0 200 112" role="img" aria-label="Fair balls: ${c.zones.map(z => `${z.n} ${z.k}`).join(", ")}">${c.zones.map((z, i) => { const a = -45 + i * 30; return `<path d="M${at(a + 1, 6)}L${at(a + 1, 100)}A100 100 0 0 1 ${at(a + 29, 100)}L${at(a + 29, 6)}Z" style="fill-opacity:${(.1 + .75 * z.n / most).toFixed(2)}"/>`; }).join("")}${c.zones.map((z, i) => { const [x, y] = at(-30 + i * 30, 68).split(" "); return `<text x="${x}" y="${+y + 2}" class="q">${z.n}</text><text x="${x}" y="${+y + 14}">${z.k}</text>`; }).join("")}</svg>`;
+}
+function profileBox(p) {
+  const c = profile(p.id); if (!c) return ""; const head = `<h2>${esc(p.name)}'s hitting profile</h2>`; if (c.early) return `${head}<p class="dim">${plural(FEW - c.n, "more hit", "more hits")} and this starts.</p>`;
+  const none = c.bats.find(b => !b[0]), nb = none ? none[1].length : 0, most = Math.max(1, ...c.kinds.map(k => k.n));
+  const from = `${c.first ? "A first look, from" : "From"} ${plural(c.n, "hit", "hits")} ${c.nights === 1 ? "on one night" : `over ${c.nights} nights`}${c.other ? `, ${c.ball.toLowerCase()} only` : ""}.`;
+  return `${head}<p class="dim">${from} ${nb === c.n ? "None of them has a bat marked, so this can't say USA or USSSA." : nb ? `${nb} of them ${nb === 1 ? "has" : "have"} no bat marked.` : c.one ? `All with a ${c.bats[0][0]} bat.` : ""}</p>
+  ${c.one ? `<div class="trio"><div><b>${r1(c.top)}</b><span>hardest, mph</span></div><div><b>${r1(c.avg)}</b><span>average, mph</span></div><div><b>${c.angles ? `${c.good} of ${c.angles}` : "--"}</b><span>at a good angle</span></div></div>`
+    : `<table class="batbox"><tr><th>Bat</th><th>Hardest</th><th>Average</th><th>Hits</th></tr>${c.bats.map(([k, l]) => `<tr><td>${k || "Not marked"}</td><td class="n">${r1(Math.max(...l))}</td><td class="n">${l.length >= FEW ? r1(avg(l)) : "--"}</td><td class="n">${l.length}</td></tr>`).join("")}</table>`}${guide(c)}
+  ${c.angles ? `<h3>Off the bat</h3><div class="kinds${c.one ? " four" : ""}">${c.one ? `<u></u><u></u><u>hits</u><u>avg mph</u>` : ""}${c.kinds.map(x => `<span>${x.k}</span><i><em style="width:${x.n / most * 100}%"></em></i><b>${x.n}</b>${c.one ? `<b class="v">${x.n >= 3 ? r1(avg(x.v)) : "--"}</b>` : ""}`).join("")}</div>` : ""}
+  ${c.fair >= FEW ? `<h3>Where it goes</h3>${fan(c)}${c.foul ? `<p class="dim small" style="text-align:center">Fair balls only. ${c.foul} more ${c.foul === 1 ? "was" : "were"} foul.</p>` : ""}` : ""}
+  ${c.says.length ? `<h3>What stands out</h3><ul class="well">${c.says.map(t => `<li>${esc(t)}</li>`).join("")}</ul>${c.first ? `<p class="dim small">Still early. This can change over the next few nights.</p>` : ""}` : `<p class="dim">Patterns get named at ${SOME} hits with an angle and a direction. Until then these are just the numbers.</p>`}`;
 }
 function S_progress() {
   look = player(look) ? look : db.up || db.players[0]?.id; const p = player(look); if (!p) return `<h1>Progress</h1><p class="dim">Add a player on the Team screen.</p>`;
   const { now, then } = pair(p.id), a = now && of(p.id, now.id), b = then && of(p.id, then.id), A = a && sum(a), B = b && sum(b);
   return `<h1>Progress</h1><div class="names pick" role="group" aria-label="Player">${db.players.map(q => `<button data-look="${q.id}" class="${q.id === look ? "up" : ""}" aria-pressed="${q.id === look}">${esc(q.name)}</button>`).join("")}</div>
-  ${!A ? `<p class="dim">No hits yet.</p>` : `${recapBox(p)}<h2>Exit velocity by session</h2>${trend(p.id)}
+  ${!A ? `<p class="dim">No hits yet.</p>` : `${profileBox(p)}${recapBox(p)}<h2>Exit velocity by session</h2>${trend(p.id)}
   ${topBox(p)}
   <h2>Same kind of hit, then and now</h2><table><tr><th>Average mph</th><th>${then ? day(then.start) : "Last time"}</th><th>${day(now.start)}</th><th>Change</th></tr>
   ${BANDS.map(([n, lo, hi]) => { const f = l => (l || []).filter(h => h.up != null && h.up >= lo && h.up < hi).map(h => h.mph), x = f(b), y = f(a); return `<tr><td>${n}</td><td class="n">${x.length ? r1(avg(x)) : "--"}</td><td class="n">${y.length ? r1(avg(y)) : "--"}</td><td>${x.length >= 3 && y.length >= 3 ? delta(avg(y), avg(x), "") : `<span class="dim small">need 3 each</span>`}</td></tr>`; }).join("")}
   <tr><td>Best half</td><td class="n">${B ? r1(B.half) : "--"}</td><td class="n">${r1(A.half)}</td><td>${B ? delta(A.half, B.half, "") : ""}</td></tr>
   <tr><td>At a good angle</td><td class="n">${B && B.good != null ? r0(B.good) + "%" : "--"}</td><td class="n">${A.good != null ? r0(A.good) + "%" : "--"}</td><td></td></tr></table>
-  ${batBox(p.id, now)}
   <p class="dim small">Grounders are only compared with grounders, and so on, so one low rocket doesn't hide a better night. A good angle is 8 to 32 degrees.</p>
   ${then && now.tilt && then.tilt && Math.abs(now.tilt.pitch - then.tilt.pitch) > 2 ? `<div class="msg"><b>The R10 sat differently</b>It was tilted ${r0(Math.abs(now.tilt.pitch - then.tilt.pitch))} degrees off last time, so don't read much into launch angle changes.</div>` : ""}
   <h2>Hit chart, ${day(now.start)}</h2><canvas data-chart="${p.id}" style="height:320px"></canvas><h2>Take it with you</h2><p class="dim">Every hit ${esc(p.name)} has, as a file that opens in Sheets or Excel.</p><button data-act="sheetone">Save ${esc(p.name)}'s hits</button>`}`;
 }
-/* Only shows once a session has a marked bat, and never guesses for the rest. */
-function batBox(p, s) { const b = BATS.map(k => [k, sum(of(p, s.id).filter(h => h.bat === k))]).filter(x => x[1]); return b.length ? `<table class="batbox"><tr><th>Bat, ${day(s.start)}</th><th>Top</th><th>Best half</th><th>Hits</th></tr>${b.map(([k, t]) => `<tr><td>${k}</td><td class="n">${r1(t.top)}</td><td class="n">${r1(t.half)}</td><td class="n">${t.n}</td></tr>`).join("")}</table>` : ""; }
 const topNight = p => nightAt(p, topAt);
 function topBox(p) {
   const at = topNight(p.id), t = turns(p.id), b = best(p.id, at), n = reels(p.id, at).length, hard = topBy === "hard";
@@ -1214,5 +1247,5 @@ if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ profile, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
