@@ -657,7 +657,7 @@ const recapNight = p => nightAt(p, recapAt);
 /* Every session, and under it each round when there's more to it than one round. */
 function pickNight(id, p, at) {
   const t = turns(p), o = [...t].reverse().flatMap(x => { const n = day(x.start) + (t.filter(y => day(y.start) === day(x.start)).length > 1 ? ", " + new Date(x.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""), R = roundsOf(p, x.id); return [[x.id, n], ...(R.length > 1 || R.length && R[0].hs.length < of(p, x.id).length ? R.map(r => [x.id + "#" + r.id, `${n}, round ${r.no} (${plural(r.hs.length, "hit", "hits")})`]).reverse() : [])]; });
-  return o.length > 1 ? `<label><span>Session or round</span><select id="${id}">${o.map(([v, n]) => `<option value="${v}" ${v === at ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : "";
+  return o.length > 1 ? `<label><span>Session</span><select id="${id}">${o.map(([v, n]) => `<option value="${v}" ${v === at ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : "";
 }
 const recapText = (c, s) => [`${c.name}, ${day(s.start)}: ${plural(c.n, "hit", "hits")}, hardest ${r1(c.top)} mph${c.far == null ? "" : `, farthest about ${r0(c.far)} ft`}.`, c.early ? "" : "What went well:\n" + c.well.map(t => "- " + t).join("\n"), c.past, c.work && !c.early ? "To work on: " + c.work : "", c.goal ? "Goal for next time: " + c.goal : ""].filter(Boolean).join("\n\n");
 function recapBox(p) {
