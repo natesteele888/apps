@@ -142,16 +142,19 @@ function readHit(s) {
 const wait = ms => new Promise(r => setTimeout(r, ms));
 class R10 {
   /* on(event) gets: {step}, {phase}, {hit}, {fault}, {tilt}, {lost}, {level}; log(line) gets plain text */
-  constructor({ bluetooth, on, log, handshakeMs = 12000, retryMs = 1200, helloMs = 4000, pairMs = 30000 }) {
-    Object.assign(this, { bt: bluetooth, on, log: log || (() => {}), handshakeMs, retryMs, helloMs, pairMs });
+  constructor({ bluetooth, on, log, handshakeMs = 12000, retryMs = 1200, helloMs = 4000, pairMs = 30000, iphone = false }) {
+    Object.assign(this, { bt: bluetooth, on, log: log || (() => {}), handshakeMs, retryMs, helloMs, pairMs, iphone });
     this.device = null; this.live = false; this.stop = false; this.seen = new Map(); this.run = 0;
     this.lostCb = () => this.lost();
   }
   async choose(showAll) {
     const optionalServices = [SERVICE];
     this.log("Asking for a device" + (showAll ? " (showing everything nearby)" : ""));
-    const d = await this.bt.requestDevice(showAll ? { acceptAllDevices: true, optionalServices }
-      : { filters: [{ namePrefix: "Approach" }, { manufacturerData: [{ companyIdentifier: GARMIN }] }], optionalServices });
+    // The iPhone browser with Bluetooth in it has trouble with a filter on the maker, so there it goes by name alone.
+    const filters = [{ namePrefix: "Approach" }, { manufacturerData: [{ companyIdentifier: GARMIN }] }].slice(0, this.iphone ? 1 : 2);
+    let d;
+    try { d = await this.bt.requestDevice(showAll ? { acceptAllDevices: true, optionalServices } : { filters, optionalServices }); }
+    catch (e) { throw e && e.message !== undefined ? e : Object.assign(new Error("the browser gave code " + e), { name: "NotFoundError" }); }   // that browser can give a bare number
     if (this.device && this.device !== d) this.device.removeEventListener("gattserverdisconnected", this.lostCb);
     this.device = d;
     d.addEventListener("gattserverdisconnected", this.lostCb);
@@ -165,7 +168,8 @@ class R10 {
       if (this.stop || run !== this.run) return false;
       try { this.log(`Try ${n} of ${tries}`); await this.once(n); return true; }
       catch (e) {
-        last = e; this.log(`Try ${n} failed at "${this.at}": ${e.name || "Error"} ${e.message}`);
+        last = e; if (!e || e.message === undefined) e = last = new Error("the browser gave code " + e);
+        this.log(`Try ${n} failed at "${this.at}": ${e.name || "Error"} ${e.message}`);
         // Hanging up closes the phone's pair question, so leave time to tap it when the refusal came from the phone.
         if (n < tries && !this.stop && (this.at === "hello" || this.at === "service") && this.device.gatt.connected && !/already in use|rejected|refused|quiet|no answer/.test(e.message)) {
           this.log("Leaving the link open in case the phone is asking to pair"); this.on({ pairing: true }); await wait(this.helloMs * 2);
@@ -204,11 +208,14 @@ class R10 {
     this.on({ step: "live" });
     this.ask("level"); this.ask("status");
   }
+  /* An iPhone can fail when two things are sent at once, so there everything waits its turn. Android stays as it was. */
+  turn(f) { if (!this.iphone) return f(); const p = this.queue.then(f); this.queue = p.catch(() => {}); return p; }
   /* Says hello. 10over, which is known to work with an R10, says it on 2810. Garmin watches take it on 2820,
      so that is the backup, tried once if 2810 refuses or stays quiet. */
   async register(limit, done) {
     const hello = new Uint8Array([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
-    const say = ch => ch.writeValueWithResponse && (!ch.properties || ch.properties.write !== false) ? ch.writeValueWithResponse(hello) : ch.writeValueWithoutResponse(hello);
+    const put = ch => ch.writeValueWithResponse && (!ch.properties || ch.properties.write !== false) ? ch.writeValueWithResponse(hello) : ch.writeValueWithoutResponse ? ch.writeValueWithoutResponse(hello) : ch.writeValue(hello);
+    const say = ch => this.turn(() => put(ch));
     const answer = ms => Promise.race([new Promise(r => { this.onHello = r; }), done, wait(ms).then(() => "quiet")]);
     let bad = null;
     for (const [name, ch] of [["2810", this.cn], ["2820", this.cw]]) {
@@ -229,7 +236,7 @@ class R10 {
         throw new Error(a === "quiet" ? "it went quiet during hello" : ["", "service refused", "", "already in use", "rejected"][a] || "refused");
       } catch (e) {
         if (this.stage !== "register") return;
-        this.log(`Hello on ${name} failed: ${e.message}`);
+        this.log(`Hello on ${name} failed: ${e.message}`); this.queue = Promise.resolve();   // a hello that never came back must not hold up the next one
         if (!this.device.gatt.connected) throw e;
         if (!bad || /already in use|rejected|pairing/.test(e.message)) bad = e;
       }
@@ -321,9 +328,10 @@ class R10 {
       for (let i = 0; i < w.length; i += 19) {
         const part = new Uint8Array([h, ...w.slice(i, i + 19)]);
         if (ch.writeValueWithoutResponse && (!ch.properties || ch.properties.writeWithoutResponse)) await ch.writeValueWithoutResponse(part);
-        else await ch.writeValueWithResponse(part);
+        else if (ch.writeValueWithResponse) await ch.writeValueWithResponse(part);
+        else await ch.writeValue(part);
       }
-    }).catch(e => { this.log("Send failed: " + e.message); if (!this.live && run === this.run) this.no(e); });
+    }).catch(e => { this.log("Send failed: " + (e && e.message !== undefined ? e.message : "code " + e)); if (!this.live && run === this.run) this.no(e); });
   }
   lost() {
     this.log("Bluetooth link dropped"); this.phase = null;

@@ -5,6 +5,7 @@ const $ = (s, e = document) => e.querySelector(s), esc = s => String(s).replace(
 const framed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
 const canBT = !framed && !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
 const isApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 || /iPhone|iPad/.test(navigator.userAgent);
+const guest = () => !!(window.cageGate && window.cageGate.guest);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const avg = a => a.reduce((x, y) => x + y, 0) / a.length, r1 = n => n.toFixed(1), r0 = n => String(Math.round(n));
 
@@ -111,6 +112,7 @@ const HOLD = "Only one phone or tablet can hold the R10. Close Drop N Launch and
 function why(e) {
   const at = e.at || live.step;
   if (e.name === "NotFoundError") return { t: "Nothing was picked", d: "If the R10 wasn't in the list, turn it off, hold its button until the light is solid blue, then try again. " + HOLD, all: true };
+  if (isApple && (e.name === "NotAllowedError" || e.name === "SecurityError")) return { t: "Bluefy isn't allowed to use Bluetooth", d: "On your iPhone open Settings, Privacy & Security, Bluetooth, and turn Bluefy on. Then try again." };
   if (e.name === "NotAllowedError" || e.name === "SecurityError") return { t: "Chrome isn't allowed to use Bluetooth", d: "In your phone's Settings, open Apps, Chrome, Permissions, and allow Nearby devices. Then try again." };
   if (/already in use|rejected/.test(e.message)) return { t: "Something else is using the R10", d: HOLD + " Then turn the R10 off and on." };
   if (at === "link") return { t: "Your phone couldn't reach the R10", d: HOLD + " Turn the R10 off and on, stand within 10 feet, and try again." };
@@ -123,15 +125,16 @@ async function connect(all) {
   if (practice) { fake = fake || new FakeR10({ delay: 60 }); bt = fake.bluetooth; }
   else if (!canBT) { live.err = noBT(); return draw(); }
   if (r10) { r10.disconnect(); }
-  r10 = new R10Lib.R10({ bluetooth: bt, on: heard, log, handshakeMs: practice ? 3000 : 12000, helloMs: practice ? 800 : 4000 });
+  r10 = new R10Lib.R10({ bluetooth: bt, on: heard, log, handshakeMs: practice ? 3000 : 12000, helloMs: practice ? 800 : 4000, iphone: isApple });
   live.step = null; live.state = "busy"; live.phase = null; draw();
   try { await r10.choose(all); await r10.connect(); }
   catch (e) { log("Gave up: " + (e.name || "") + " " + e.message); live.state = "off"; live.on = false; live.err = why(e); }
   draw();
 }
-const noBT = () => isApple ? { t: "Safari and Chrome can't use Bluetooth on an iPhone", d: "Open this page in Bluefy, a free browser from the App Store that can. That has not been tried with an R10 yet." }
+const noBT = () => isApple ? { t: "This browser can't use Bluetooth on an iPhone", d: "Open this page in Bluefy, a free browser from the App Store that can. The steps are at the top of Setup." }
   : framed ? { t: "This preview can't use Bluetooth", d: "Turn pretend mode on to see it work with a pretend R10." } : { t: "This browser can't use Bluetooth", d: "Open the page in Chrome on an Android phone." };
-async function awake() { try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => lock = null); } } catch (e) {} }
+/* Bluefy says no to the usual way of keeping the screen on and has its own switch for it. Setup also has the iPhone's own setting. */
+async function awake() { try { if (isApple && navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) Promise.resolve(navigator.bluetooth.setScreenDimEnabled(false)).catch(() => {}); } catch (e) {} try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => lock = null); } } catch (e) {} }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (live.on || tvOn)) awake(); });
 
 /* ---------- pictures ---------- */
@@ -495,20 +498,22 @@ function S_team() {
   <table>${b.map((x, i) => `<tr><td>${i + 1}. ${esc(x.p.name)}</td><td class="n">${r1(x.top)}</td></tr>`).join("") || `<tr><td class="dim">No hits yet</td></tr>`}</table>
   <div class="row" style="margin-top:12px"><button data-act="tops">Copy tonight's bests</button><button data-act="lb">${db.cfg.lb === false ? "Show this on the TV" : "Hide this on the TV"}</button></div>
   <h2>Players</h2>${db.players.map(p => `<div class="row" style="margin:8px 0"><b style="flex:1 1 40%">${esc(p.name)} <span class="dim small">${p.age ? `age ${p.age}, ` : ""}${of(p.id).length} hits</span></b><button data-edit="${p.id}" style="flex:0 0 auto">Edit</button></div>`).join("")}<p><button class="go" data-act="add">Add a player</button></p>
-  <h2>Backup</h2><p class="dim">Players and hits are only on this phone. Clearing Chrome's data erases them.</p><div class="row"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button><button data-act="sheetall">Save a spreadsheet</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
+  <h2>Backup</h2><p class="dim">Players and hits are only on this phone. ${isApple ? "Deleting Bluefy or clearing its data erases them, so save a backup after each night." : "Clearing Chrome's data erases them."}</p><div class="row"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button><button data-act="sheetall">Save a spreadsheet</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 }
 /* Kids' own pages live in cards.js, which loads the first time Setup opens. Nothing here waits on it. */
 let cardsAt = 0;
 function cardsBox() {
+  if (guest()) return "";   // the kids' online pages belong to the owner's account
   if (practice || framed) return `<h2>Kids' own pages</h2><p class="dim">Each kid gets a card and a PIN to see only their own hits. ${practice ? "Turn pretend mode off to set it up." : "Set it up in Cage Night itself."}</p>`;
   if (window.CageCards) return CageCards.html();
   if (!cardsAt) { cardsAt = 1; const s = document.createElement("script"); s.src = "cards.js"; s.onload = () => { CageCards.start({ db: () => db, save, draw, sheet, shut, btns, say, copy, share, esc, $, log, of: pid => of(pid), date: h => new Date((sess(h.s) || {}).start || h.t).toLocaleDateString("en-CA"), side: dir, feet: h => h.up != null && real(h) ? fly(h).ft : null }); cardsAt = 2; if (tab === "setup") draw(); }; s.onerror = () => { cardsAt = 3; if (tab === "setup") draw(); }; document.head.appendChild(s); }
   return `<h2>Kids' own pages</h2><p class="dim">${cardsAt === 3 ? "This part needs a signal the first time. Close Cage Night and open it again once you have one." : "Loading..."}</p>`;
 }
+const iSteps = () => `<h2>First time on an iPhone</h2><ol class="how"><li>Get Bluefy, a free browser, from the <a href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">App Store</a>. Safari and Chrome on an iPhone don't let a page use Bluetooth.</li><li>Open Cage Night in Bluefy, sign in, and allow Bluetooth when it asks.</li><li>In the iPhone's Settings, open Display & Brightness, Auto-Lock, and pick Never for the night, so the screen stays on.</li></ol><h2>Every time on an iPhone</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>With the R10 off, hold its button until the light is solid blue.</li><li>Tap Connect, pick Approach R10, and tap Pair if the iPhone asks.</li><li>Keep Bluefy on the screen. Going to another app can drop the R10.</li></ol><p class="dim">Nobody has tried a real R10 on an iPhone here yet, so keep the other app handy the first night.</p>`;
 function S_setup() {
   const at = STEPS.findIndex(s => s[0] === live.step), done = i => live.gotHit && live.on ? true : live.on ? i < 4 : i < at, s = db.sessions.at(-1), prev = db.sessions.filter(x => x.tilt && x !== s).at(-1), nowT = live.tilt, off = nowT && prev ? Math.max(Math.abs(nowT.pitch - prev.tilt.pitch), Math.abs(nowT.roll - prev.tilt.roll)) : null, aim = s?.aim || 0;
   return `<h1>Setup</h1>
-  ${!live.on ? `<h2>First time on this phone</h2><ol class="how"><li>With the R10 off, hold its button until the light is solid blue. If that doesn't work, turn it on first, then hold the button until it's solid blue.</li><li>Open Garmin Golf on this phone, add the R10 there, and check that it connects.</li><li>Force close Garmin Golf: hold its icon, tap the i, then Force stop. It can't be running while Cage Night connects.</li></ol><h2>Every time</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>Turn the R10 on with a press of its button.</li><li>Tap Connect, pick Approach R10, and tap Pair if your phone asks.</li></ol>` : ""}
+  ${!live.on && isApple ? iSteps() : !live.on ? `<h2>First time on this phone</h2><ol class="how"><li>With the R10 off, hold its button until the light is solid blue. If that doesn't work, turn it on first, then hold the button until it's solid blue.</li><li>Open Garmin Golf on this phone, add the R10 there, and check that it connects.</li><li>Force close Garmin Golf: hold its icon, tap the i, then Force stop. It can't be running while Cage Night connects.</li></ol><h2>Every time</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>Turn the R10 on with a press of its button.</li><li>Tap Connect, pick Approach R10, and tap Pair if your phone asks.</li></ol><details><summary>On an iPhone</summary>${iSteps()}</details>` : ""}
   <div class="row">${live.on ? `<button data-act="off">Disconnect</button>` : `<button class="go" data-act="connect" ${live.state === "busy" ? "disabled" : ""}>${live.state === "busy" ? "Connecting, try " + live.attempt : "Connect to the R10"}</button>`}${live.state === "busy" ? `<button data-act="off">Stop</button>` : ""}</div>
   ${live.state === "busy" && !live.err && !practice ? `<p class="dim" role="status">${live.pairing ? "The R10 is waiting on your phone. " : ""}If your phone asks to pair, tap Pair. It may show at the top of the screen.</p>` : ""}
   ${live.err ? `<div class="msg" role="alert"><b>${live.err.t}</b>${live.err.d}${live.err.all ? `<p><button data-act="all">Show everything nearby</button></p>` : ""}</div>` : ""}
@@ -536,7 +541,7 @@ function S_setup() {
   <h2>If it won't connect</h2><p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>
   ${cardsBox()}
   <h2>Pretend mode</h2><p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>
-  ${window.cageGate ? `<h2>Sign-in</h2><p class="dim">Signing out locks Cage Night. It signs this phone out of your other private apps too. Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>` : ""}`;
+  ${window.cageGate ? `<h2>Sign-in</h2><p class="dim">Signing out locks Cage Night. ${guest() ? "" : "It signs this phone out of your other private apps too. "}Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>` : ""}`;
 }
 /* A real reading from another app, to show what a hit looks like. It is never saved, so it can't count for anyone. */
 const SAMPLE = { id: "sample", s: null, mph: 64.2, up: 40, side: -12.1 };
@@ -639,15 +644,20 @@ function sparks(cv, s) {
 /* Real crowd recordings, the same two the owner's football app plays in its two minute drill, trimmed by sound/real.py. */
 const SND = { ac: null, bed: null, roar: null, buf: {} };
 const soundOn = () => db.cfg.sound !== "off";
+/* Older iPhones can't play the first kind of file, so there's a second. */
+async function clip(n) {
+  let bad; for (const kind of isApple ? ["m4a", "webm"] : ["webm", "m4a"]) try { const f = await fetch(n + "." + kind); if (!f.ok) throw new Error("no " + n); return await SND.ac.decodeAudioData(await f.arrayBuffer()); } catch (e) { bad = e; }
+  throw bad || new Error("no " + n);
+}
 async function openSound() {
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC || !soundOn()) return;
   try {
     if (!SND.ac) { SND.ac = new AC(); SND.out = SND.ac.createDynamicsCompressor(); SND.out.connect(SND.ac.destination); }
     SND.ac.resume().catch(() => {});
-    if (!SND.buf.crowd) { SND.buf.crowd = SND.buf.roar = 1; for (const n of ["crowd", "roar"]) { const f = await fetch(n + ".webm"); if (!f.ok) throw new Error("no " + n); SND.buf[n] = await SND.ac.decodeAudioData(await f.arrayBuffer()); } }
+    if (!SND.buf.crowd) { SND.buf.crowd = SND.buf.roar = 1; for (const n of ["crowd", "roar"]) SND.buf[n] = await clip(n); }
     if (SND.bed || !SND.buf.crowd.duration || !tvOn || !soundOn()) return;
     const src = SND.ac.createBufferSource(), g = SND.ac.createGain(); src.buffer = SND.buf.crowd; src.loop = true; src.loopStart = 1; src.loopEnd = 19; g.gain.value = 0; g.gain.linearRampToValueAtTime(.22, SND.ac.currentTime + 1.5); src.connect(g).connect(SND.out); src.start(0, 1); SND.bed = { src, g };
-  } catch (e) { SND.buf = {}; log("No crowd noise: " + e.message); }
+  } catch (e) { SND.buf = {}; log("No crowd noise: " + (e && e.message)); }
 }
 function hush(secs = .3) { if (!SND.roar) return; const { src, g } = SND.roar, n = SND.ac.currentTime; g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, secs / 3); try { src.stop(n + secs * 2); } catch (e) {} SND.roar = null; }
 function closeSound() { if (!SND.ac) return; hush(.1); if (SND.bed) { try { SND.bed.src.stop(); } catch (e) {} SND.bed = null; } SND.ac.suspend().catch(() => {}); }
@@ -721,6 +731,7 @@ async function share(name, text, type) {
   const f = new File([text], name, { type });
   try { if (navigator.canShare && navigator.canShare({ files: [f] })) return await navigator.share({ files: [f], title: name }); } catch (e) { if (e.name === "AbortError") return; }
   if (framed) return copy(text, "Copied.");
+  if (isApple) return copy(text, "This browser can't save a file, so it's copied instead. Paste it into Notes or an email to yourself to keep it.");
   const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 /* One line a hit, for Sheets or Excel. A name can't start a formula. */
@@ -728,6 +739,10 @@ const cell = v => { let t = v == null ? "" : String(v); if (typeof v === "string
 const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "Launch angle", "Direction", "Degrees right of center", "Estimated distance ft", "From", "Bat", "Age"], ...hs.map(h => { const s = sess(h.s) || {}, d = new Date(h.t), a = dir(h); return [player(h.p)?.name, d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), s.ball, +h.mph.toFixed(1), h.up == null ? null : +h.up.toFixed(1), a == null ? null : where(h), a == null ? null : +a.toFixed(1), h.up != null && real(h) ? Math.round(fly(h).ft) : null, h.src === "typed" ? "Typed in" : "R10", h.bat || null, h.age || null]; })].map(l => l.map(cell).join(",")).join("\r\n");
 const saveTable = (hs, who) => hs.length ? share(`cage-night-${who}-${stamp()}.csv`, "\ufeff" + table(hs), "text/csv") : say("No hits to save yet.");
 const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
+
+function loadBackup(text) {
+  try { const d = JSON.parse(text.trim()); if (d.v !== 1 || !Array.isArray(d.players) || !Array.isArray(d.hits) || !Array.isArray(d.sessions)) throw 0; sheet(`<h2 style="margin-top:0">Replace what's here?</h2><p>The backup has ${d.players.length} players and ${d.hits.length} hits. It replaces the ${db.hits.length} hits on this phone.</p>${btns("Replace")}`, () => { db = { ...blank(), ...d }; memo.clear(); save(); shut(); draw(); }); } catch (x) { say("That isn't a Cage Night backup."); }
+}
 
 /* ---------- taps ---------- */
 const act = {
@@ -750,7 +765,7 @@ const act = {
     if (!framed) try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation.lock("landscape")).catch(() => {}); } catch (e) {}
   },
   tvhelp() {
-    sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol><p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
+    sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
   },
   sound() { db.cfg.sound = soundOn() ? "off" : "on"; save(); soundOn() ? openSound() : closeSound(); draw(); },
   tvoff() { tvOn = false; demo = null; cancelAnimationFrame(raf); partyT.forEach(clearTimeout); closeSound(); $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
@@ -769,7 +784,11 @@ const act = {
   sheetone() { const p = player(look); if (p) saveTable(of(p.id), p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "player"); },
   sharelog: () => share(`cage-night-log-${stamp()}.txt`, logText(), "text/plain"), copylog: () => copy(logText(), "Log copied."),
   tops() { const s = db.sessions.at(-1); if (!s) return; const t = db.players.map(p => { const h = of(p.id, s.id); return h.length ? `${p.name}: ${r1(Math.max(...h.map(x => x.mph)))} mph${real(h[0]) && h.some(x => x.up != null) ? `, ${r0(Math.max(...h.filter(x => x.up != null).map(x => fly(x).ft)))} ft` : ""}` : null; }).filter(Boolean).join("\n"); copy(t, "Copied, ready to type into Hit Night."); },
-  backup: () => share(`cage-night-backup-${stamp()}.json`, JSON.stringify(db), "application/json"), restore: () => $("#file").click()
+  backup: () => share(`cage-night-backup-${stamp()}.json`, JSON.stringify(db), "application/json"), restore() {
+    if (!isApple) return $("#file").click();
+    sheet(`<h2 style="margin-top:0">Load a backup</h2><button type="button" data-act="pickfile">Choose the file</button><label><span>Or paste a backup you copied</span><textarea id="paste" rows="5" style="width:100%;background:var(--navy2);color:inherit"></textarea></label>${btns("Load what I pasted")}`, () => loadBackup($("#paste").value));
+  },
+  pickfile: () => $("#file").click()
 };
 document.addEventListener("click", e => {
   if (tvOn && e.target.closest("#tv")) peek();
@@ -793,7 +812,7 @@ document.addEventListener("change", async e => {
   else if (t.id === "topnight") { topAt = t.value; draw(); }
   else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings") d.swings = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
   else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); }
-  else if (t.id === "file" && t.files[0]) { try { const d = JSON.parse(await t.files[0].text()); if (d.v !== 1 || !Array.isArray(d.players) || !Array.isArray(d.hits) || !Array.isArray(d.sessions)) throw 0; sheet(`<h2 style="margin-top:0">Replace what's here?</h2><p>The backup has ${d.players.length} players and ${d.hits.length} hits. It replaces the ${db.hits.length} hits on this phone.</p>${btns("Replace")}`, () => { db = { ...blank(), ...d }; memo.clear(); save(); shut(); draw(); }); } catch (x) { say("That file isn't a Cage Night backup."); } }
+  else if (t.id === "file" && t.files[0]) { const f = t.files[0]; t.value = ""; loadBackup(await f.text()); }
 });
 document.addEventListener("fullscreenchange", () => { if (tvOn) field(); });
 
