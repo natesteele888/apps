@@ -767,30 +767,30 @@
         "autoShots": [],
         "latest": {
           "d": "Dec 26, 2026",
-          "t": "Rules: the test alert line, and the rules tests run on the real rules",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/611707bc757d7248de7fddabf2df650794b22a3e"
+          "t": "A team with all its home games booked can still move one",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/dce23741a253f732b67081b1354369bedbe2734c"
         },
-        "version": "1.46.0",
+        "version": "1.52.2",
         "history": [
           {
-            "v": "1.45.9",
-            "t": "Rules: the test alert line, and the rules tests run on the real rules"
+            "v": "1.51.7",
+            "t": "A team with all its home games booked can still move one"
           },
           {
-            "v": "1.45.8",
-            "t": "The rules file matches the rules live since Dec 25"
+            "v": "1.51.5",
+            "t": "Weekly focus: a post with no headline names the skill in each coach's sport"
           },
           {
-            "v": "1.45.7",
-            "t": "Version numbers after the phone alert merge"
+            "v": "1.51.4",
+            "t": "Remove the temporary layout pictures"
           },
           {
-            "v": "1.45.6",
-            "t": "Phone alerts: a test alert that goes the whole way, and the phone says if it arrived"
+            "v": "1.51.3",
+            "t": "Layout check: sample screens (temporary, made-up teams)"
           },
           {
-            "v": "1.45.5",
-            "t": "Alerts go out as urgent, the run log says what Google took, and a team is told its practice's own end time"
+            "v": "1.51.2",
+            "t": "Two teams can't share a name, whichever fields they're on"
           }
         ],
         "caps": [
