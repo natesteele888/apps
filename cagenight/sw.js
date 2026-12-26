@@ -1,14 +1,14 @@
 // Cage Night: network first, so updates show up right away; falls back to the last saved copy when offline.
 // Only the app's own files, its fonts, park and crowd sounds, and Google's sign-in scripts are cached, so it opens at a cage with no signal
 // (players and hits live in localStorage, never here).
-const CACHE = "cagenight-v37";
+const CACHE = "cagenight-v38";
 // Cage Night's own address (cagenight.web.app) runs this same file and gets every app file from here, so one update reaches both.
 // There, FROM is this folder's address; its own files are only a spare for when this folder can't be reached.
 const FROM = self.FROM || "";
 const real = r => { const u = new URL(r.url); return !FROM || u.origin !== self.location.origin || u.pathname.startsWith("/__/") ? "" : (u.pathname.startsWith("/apps/") ? new URL(FROM).origin + u.pathname : FROM + u.pathname.slice(1)); };
 const reach = (r, cache) => { const u = real(r); return !u ? fetch(r, {cache}) : fetch(u, {cache, credentials: "omit"}).then(x => { if (!x.ok) throw new Error("not there"); return new Response(x.body, {status: 200, headers: {"content-type": x.headers.get("content-type") || "application/octet-stream"}}); }); };
 const FB = "https://www.gstatic.com/firebasejs/11.6.0/firebase-";
-const SHELL = ["./", "gate.js", "r10.js", "fake-r10.js", "app.js", "cards.js", "park3d.js", "crowd.webm", "roar.webm", "crowd.m4a", "roar.m4a", "bebas-neue.woff2", "dm-sans.woff2", "manifest.json", "/apps/icons/cagenight-swing-192.png", "/apps/icons/cagenight-swing-512.png", "/apps/icons/cagenight-swing-180.png", "/apps/icons/cagenight-swing-48.png"];
+const SHELL = ["./", "gate.js", "r10.js", "fake-r10.js", "teams.js", "app.js", "cards.js", "park3d.js", "crowd.webm", "roar.webm", "crowd.m4a", "roar.m4a", "bebas-neue.woff2", "dm-sans.woff2", "manifest.json", "/apps/icons/cagenight-swing-192.png", "/apps/icons/cagenight-swing-512.png", "/apps/icons/cagenight-swing-180.png", "/apps/icons/cagenight-swing-48.png"];
 self.addEventListener("install", e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => { const r = new Request(u); return reach(r, "reload").then(x => x.ok && c.put(r, x)).catch(() => {}); })

@@ -3,7 +3,7 @@
    the same check the App Store's owner view uses, so nothing here names anyone.
    A guest comes in by a second door, on a separate project whose rules open one empty line, door/cage, and nothing else
    for them. So a guest never signs in to the Toolbox, and no other private app knows that account.
-   Players and hits stay in this phone's own storage. They are never sent anywhere. */
+   Players and hits stay in this phone's own storage. Only a team someone shares goes online, to that same second project. */
 (() => {
   const get = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }, put = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
   const OWN = { app: "[DEFAULT]", key: "cagenight.gate", line: "profile/me", cfg: { apiKey: "AIzaSyDT_wGN93U4oM70orIU8flSAnvXHApqW2A", authDomain: "nates-toolbox.firebaseapp.com", projectId: "nates-toolbox", storageBucket: "nates-toolbox.firebasestorage.app", messagingSenderId: "567737923830", appId: "1:567737923830:web:b597b5d71e7c7a73c4d4d7" } };
@@ -44,7 +44,7 @@
   }
   function open() {
     if (!opening) opening = (async () => {
-      for (const f of ["r10.js", "fake-r10.js", "app.js"]) await script(f);
+      for (const f of ["r10.js", "fake-r10.js", "teams.js", "app.js"]) await script(f);
       inside = true; $("#gate").remove();
     })().catch(() => { opening = null; gate("The app didn't finish loading. Close it and open it again."); });
     return opening;
@@ -157,7 +157,12 @@
       auth(f).onAuthStateChanged(check);
     } catch (e) { saved() && !(guest && apple && !hasBT()) ? open() : gate(FAR); }   // sign-in can't load without signal: an account that got in before still gets in
   }
-  window.cageGate = { NEW, OLD, home, get guest() { return home ? get(ROLE) !== "owner" : guest; }, out: async () => { saved(""); put(ROLE, ""); try { await auth(await fb()).signOut(); } catch (e) {} location.reload(); } };
+  /* For shared teams, at the new address only: the storage, as whoever is signed in. The storage's own rules decide what they can see. */
+  const cloud = async () => {
+    const f = await fb(), a = auth(f); if (!a.currentUser) await new Promise(ok => { const off = a.onAuthStateChanged(() => { setTimeout(() => off && off(), 0); ok(); }); });
+    if (!a.currentUser) throw new Error("not signed in"); return { fs: store(f), stamp: () => f.firestore.FieldValue.serverTimestamp(), at: ms => f.firestore.Timestamp.fromMillis(ms) };
+  };
+  window.cageGate = { NEW, OLD, home, cloud: home ? cloud : null, get guest() { return home ? get(ROLE) !== "owner" : guest; }, out: async () => { saved(""); put(ROLE, ""); try { await auth(await fb()).signOut(); } catch (e) {} location.reload(); } };
   $("#signin").onclick = signIn;
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   start();
