@@ -734,8 +734,10 @@ function startReel(p, s, only) { if (!only && !reels(p, s).length) topBy = topBy
 function reelAt(i) { const x = reel?.list[i]; if (!x) return; reel.i = i; const { g, k, pts, pb, ...h } = x.h; demo = { ...h, id: "top-" + h.id, top: x.no }; view3d = true; shown(demo); tvOn ? draw() : act.tv(); }
 /* On the wall: which round this is, or who's next. */
 function roundLine(p) { const r = openRound(); if (r && r.p === p.id) { const n = hitsIn(r).length, x = tonight() && nextUp(p.id); return x && x !== p.id ? `${plural(n, "hit", "hits")}. Next: ${esc(player(x).name)}` : `Round ${roundsOf(p.id, r.s || cur()?.id || "-").filter(y => y.id !== r.id).length + 1}, ${plural(n, "hit", "hits")}`; } return tonight() && db.rounds?.some(y => y.e && y.t >= db.tonight.at) ? "Up next" : ""; }
+/* A hitter who's just come up starts with a clean screen, not their last hit from earlier or anybody else's. */
+const newUp = p => { const r = openRound(); return !!p && (r?.p === p.id ? !hitsIn(r).length : roundLine(p) === "Up next"); };
 function S_tv() {
-  const p = player(db.up), s = cur(), hs = p && s ? of(p.id, s.id) : [], fresh = p && (r => r?.p === p.id ? !hitsIn(r).length : roundLine(p) === "Up next")(openRound()), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
+  const p = player(db.up), s = cur(), hs = p && s ? of(p.id, s.id) : [], fresh = newUp(p), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
   const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = light(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null;
   $("#tv").classList.toggle("flat", !view3d); $("#tv").classList.toggle("game", !!G);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
@@ -883,7 +885,7 @@ function draw() {
 function charts() { for (const cv of document.querySelectorAll("canvas[data-chart]")) { const s = pair(cv.dataset.chart).now; if (s) chart(cv, of(cv.dataset.chart, s.id), tab === "hit" ? of(cv.dataset.chart, s.id).at(-1) : null); } }
 function field() {
   cancelAnimationFrame(raf); clearTimeout(again); const cv = $("#tvfield"), s = cur(); if (!cv || !fit()) return;
-  const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], last = hs.at(-1), flying = hot && last && hot.id === last.id;
+  const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], last = !demo && newUp(player(db.up)) ? undefined : hs.at(-1), flying = hot && last && hot.id === last.id;
   const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = show(last).text; el.className = "call " + show(last).call; } };
   plan(); if (P3.state === "ready" && P3.built !== parkKey()) load3d(); const real3 = in3d(); $("#tv").classList.toggle("real", real3); if (P3.cv && !real3) P3.cv.remove();
   if (!view3d) { tell(); return chart(cv, hs, last); }
