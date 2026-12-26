@@ -563,7 +563,7 @@ const seg = (key, on, list, name) => `<div class="seg" role="group" aria-label="
 function upBox(p) {
   const r = openRound(), L = lap(), mine = r && r.p === p?.id, n = mine ? hitsIn(r).length : 0, u = mayUndo(), done = u && player(u.p), hs = u ? hitsIn(u) : [], g = mine ? r.g : null, d = derbyOn() && p ? turnOf(p.id) : null, b = d && bestTurn(p.id);
   return `<div class="lab"><b>Who's up</b><span>${L ? `${L.no > 1 ? `Time ${L.no}, ` : ""}${L.gone.length} of ${L.gone.length + L.left.length} gone` : ""}</span><button class="txt" data-act="lineup">Edit</button></div>
-  <div class="names">${names()}</div>
+  <div class="names${(tonight() || db.players).length > 6 ? " many" : ""}">${names()}</div>
   ${g ? `<div class="count" role="status"><b>${g.b}-${g.s}</b><span>${g.ask ? "Where did that go?" : g.last ? esc(g.last) : "The count"}<small>${g.ask ? "The R10 couldn't tell. Pick one." : gameLine(g)}</small></span>${g.was.length ? `<button class="txt" data-act="gameback">Undo</button>` : ""}</div><div class="keys">${gameKeys(g)}</div>` : ""}
   ${d ? `<div class="trio"><div><b>${d.score}</b><span>this turn</span></div><div><b>${left(d)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>` : ""}
   ${!p ? `<p class="dim">Tap who's up.</p>` : mine ? `<button class="rnd end" data-act="roundend">End ${esc(p.name)}'s round<small>${g ? gameLine(g) : plural(n, "hit", "hits")}</small></button>`
@@ -596,9 +596,9 @@ function S_hit() {
   return `<header><button class="back" data-tab="home">Home</button><h1>${MODES[mode()][0]}</h1><button data-act="tv">TV view</button></header>${lightBar()}${troubles()}
   <!--card-->${upBox(p)}
   ${p ? `<!--card--><section class="last"><div class="lab"><b>${esc(p.name)}'s last hit</b>${h?.pb ? `<span class="best">New best!</span>` : h ? "" : `<span>Waiting for the first one</span>`}</div>
-  <div class="hit1"><div class="big">${h ? r1(h.mph) : "--"}<small>mph</small></div>${h && drawn(h) ? callLine(h) : ""}</div>
-  <div class="trio">${stat(h?.up == null ? "--" : r0(h.up) + "°", h && kind(h.up) || "launch angle")}${stat(h && h.up != null && real(h) ? r0(fly(h).ft) + " ft" : "--", "est. carry")}${stat(h ? where(h) : "--", "direction")}</div>
-  ${h ? `<div class="row sm"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button>${p.bat && p.bat !== h.bat ? `<button data-act="batfix">It was the ${p.bat} bat</button>` : ""}</div>` : ""}</section>
+  ${h ? `<div class="hit1"><div class="big">${r1(h.mph)}<small>mph</small></div>${drawn(h) ? callLine(h) : ""}</div>
+  <div class="trio">${stat(h.up == null ? "--" : r0(h.up) + "°", kind(h.up) || "launch angle")}${stat(h.up != null && real(h) ? r0(fly(h).ft) + " ft" : "--", "est. carry")}${stat(where(h), "direction")}</div>
+  <div class="row sm"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button>${p.bat && p.bat !== h.bat ? `<button data-act="batfix">It was the ${p.bat} bat</button>` : ""}</div>` : ""}</section>
   ${menOn() && !db.cfg.game ? (q => `<!--card--><div class="lab"><b>Against the fielders</b></div><div class="trio">${stat(`${q.h} for ${q.ab}`, "tonight")}${stat(q.xb, "doubles, triples")}${stat(q.hr, "home runs")}</div><p class="dim small">Pretend fielders, not a real game.</p>`)(line(mine)) : ""}
   ${t ? `<!--card--><div class="lab"><b>${esc(p.name)} tonight</b></div><div class="trio">${stat(r1(t.top), "top tonight")}${stat(r1(t.half), "best half avg")}${stat(t.n, "hits")}</div>
   <div class="row"><button data-look="${p.id}">How ${esc(p.name)} did</button>${anyReel(p.id, s.id) ? `<button data-top="all">Top hits</button>` : ""}</div>${before && t.n >= 5 && before.n >= 5 ? `<p class="dim">Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:260px"></canvas>` : ""}` : ""}
@@ -905,6 +905,7 @@ function draw() {
   if (tvOn) { $("#tv").innerHTML = S_tv(); if (y && $("#tv .strip")) $("#tv .strip").scrollLeft = y; field(); return; }
   $("#app").innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + movedBar() + { home: S_home, hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]());
   $("#nav").innerHTML = TABS().map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${n}</button>`).join("");
+  const up = $("#app .many .up"); if (up) up.parentNode.scrollLeft = up.offsetLeft - up.parentNode.offsetLeft - 40;
   charts();
 }
 function charts() { for (const cv of document.querySelectorAll("canvas[data-chart]")) { const s = pair(cv.dataset.chart).now; if (s) chart(cv, of(cv.dataset.chart, s.id), tab === "hit" ? of(cv.dataset.chart, s.id).at(-1) : null); } }
