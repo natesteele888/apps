@@ -30,7 +30,7 @@
   --hdr:#0a1628; --hdr2:#16294f;
   --text:#141A2B; --text-2:#4a5068; --text-3:#6b7088;
   --line:#E3E6EE; --line2:#EEF0F5; --bg:#F4F6FA; --panel:#ffffff; --panel-2:#F6F7FB; --inset:#F6F7FB; --field:#ffffff;
-  --blue:#2E52E8; --blue-soft:#2E52E8; --blue-bg:#EAF0FF;
+  --blue:#2E52E8; --on-blue:#fff; --blue-soft:#2E52E8; --blue-bg:#EAF0FF;
   --red:#C62F25; --red-bg:#FDECEA; --green:#1B7A4E; --green-bg:#E3F4EA; --amber:#B97A06; --amber-bg:#FFF7E3; --amber-line:#F1D9A3;
   --grey:#5F6680; --grey-bg:#EEF0F4; --steel:#9AA1B5;
   --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);
@@ -45,7 +45,7 @@
     --hdr:#0d1830; --hdr2:#1b2d55;
     --text:#E9EDF6; --text-2:#B3BBCE; --text-3:#8A93AA;
     --line:#283350; --line2:#222B44; --bg:#0B1120; --panel:#131B2E; --panel-2:#19223A; --inset:#0F1628; --field:#0F1628;
-    --blue:#7C9BFF; --blue-soft:#86A6FF; --blue-bg:rgba(124,155,255,.14);
+    --blue:#7C9BFF; --on-blue:#0B1730; --blue-soft:#86A6FF; --blue-bg:rgba(124,155,255,.14);
     --red:#FF8A80; --red-bg:rgba(255,99,88,.15); --green:#5BD49A; --green-bg:rgba(76,208,142,.15); --amber:#F2B544; --amber-bg:rgba(242,181,68,.10); --amber-line:rgba(242,181,68,.35);
     --grey:#A3ABC0; --grey-bg:rgba(163,171,192,.14); --steel:#5d6680;
     --shadow:0 1px 2px rgba(0,0,0,.4);
@@ -57,7 +57,7 @@
   --hdr:#0d1830; --hdr2:#1b2d55;
   --text:#E9EDF6; --text-2:#B3BBCE; --text-3:#8A93AA;
   --line:#283350; --line2:#222B44; --bg:#0B1120; --panel:#131B2E; --panel-2:#19223A; --inset:#0F1628; --field:#0F1628;
-  --blue:#7C9BFF; --blue-soft:#86A6FF; --blue-bg:rgba(124,155,255,.14);
+  --blue:#7C9BFF; --on-blue:#0B1730; --blue-soft:#86A6FF; --blue-bg:rgba(124,155,255,.14);
   --red:#FF8A80; --red-bg:rgba(255,99,88,.15); --green:#5BD49A; --green-bg:rgba(76,208,142,.15); --amber:#F2B544; --amber-bg:rgba(242,181,68,.10); --amber-line:rgba(242,181,68,.35);
   --grey:#A3ABC0; --grey-bg:rgba(163,171,192,.14); --steel:#5d6680;
   --shadow:0 1px 2px rgba(0,0,0,.4);
@@ -110,7 +110,7 @@ body:has(#agLive) .toolsrow{margin-top:8px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:600 14px var(--label);text-decoration:none;transition:background .15s,border-color .15s,transform .05s}
 .btn:hover{background:var(--panel-2)}
 .btn:active{transform:translateY(1px)}
-.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:var(--on-blue)}
 .btn.primary:hover{filter:brightness(1.07);background:var(--blue)}
 .btn.danger{background:var(--panel);border-color:color-mix(in srgb,var(--red) 45%,transparent);color:var(--red)}
 .btn.danger:hover{background:var(--red-bg)}
@@ -1327,7 +1327,7 @@ function renderLive(){
         <div class="clk"><span>Recorded</span><b id="clock">0:00</b></div>
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;flex:1;min-width:220px;max-width:420px">
-        <div class="row" style="gap:12px;flex-wrap:nowrap"><span class="recstate" id="recState">—</span><div class="meter" style="max-width:160px"><i id="lvl"></i></div></div>
+        <div class="row" style="gap:12px;flex-wrap:nowrap"><span class="recstate" id="recState">—</span><div class="meter" style="max-width:160px;min-width:32px"><i id="lvl"></i></div></div>
         <div class="health" id="health"></div>
       </div>
       <div class="spacer" style="flex:1"></div>
