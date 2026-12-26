@@ -76,7 +76,7 @@ abstract class FamilyActivity(private val every: Long = 20_000) : ComponentActiv
 
 /** until this watch is linked: the code to type on the phone */
 @Composable
-fun LinkGate(appName: String, phoneApp: String, content: @Composable () -> Unit) {
+fun LinkGate(appName: String, phoneApp: String, extra: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     val st by Link.state.collectAsState()
     if (st.linked) { content(); return }
     Column(
@@ -94,6 +94,7 @@ fun LinkGate(appName: String, phoneApp: String, content: @Composable () -> Unit)
             },
             fontSize = 12.sp, color = Muted, textAlign = TextAlign.Center,
         )
+        extra()
     }
 }
 
