@@ -740,8 +740,22 @@ const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "La
 const saveTable = (hs, who) => hs.length ? share(`cage-night-${who}-${stamp()}.csv`, "\ufeff" + table(hs), "text/csv") : say("No hits to save yet.");
 const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
 
+/* A backup only ever adds. Anything this phone already has stays as it is, so nothing doubles and nothing newer is lost. */
+function merge(d) {
+  const add = (k, ok = () => true) => { const have = new Set(db[k].map(x => x.id)), more = d[k].filter(x => x && x.id != null && !have.has(x.id) && have.add(x.id) && ok(x)); db[k].push(...more); return more.length; };
+  const fresh = !db.players.length && !db.hits.length, open = db.sessions.at(-1), n = { players: add("players"), sessions: add("sessions"), hits: add("hits", h => db.players.some(p => p.id === h.p)) };
+  for (const q of d.players) { const p = player(q.id); if (p && !p.web && q.web) p.web = q.web; }
+  if (d.gone) db.gone = [...new Set([...(db.gone || []), ...d.gone])];
+  if (n.sessions) { db.sessions.sort((a, b) => a.start - b.start); if (!fresh && open && db.sessions.at(-1) !== open) db.sessions.at(-1).closed = true; }
+  if (n.hits) db.hits.sort((a, b) => a.t - b.t);
+  if (fresh) db.cfg = { ...db.cfg, ...d.cfg }; if (!player(db.up)) db.up = player(d.up) ? d.up : db.players[0]?.id || null;
+  memo.clear(); save(); return n;
+}
+const many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 function loadBackup(text) {
-  try { const d = JSON.parse(text.trim()); if (d.v !== 1 || !Array.isArray(d.players) || !Array.isArray(d.hits) || !Array.isArray(d.sessions)) throw 0; sheet(`<h2 style="margin-top:0">Replace what's here?</h2><p>The backup has ${d.players.length} players and ${d.hits.length} hits. It replaces the ${db.hits.length} hits on this phone.</p>${btns("Replace")}`, () => { db = { ...blank(), ...d }; memo.clear(); save(); shut(); draw(); }); } catch (x) { say("That isn't a Cage Night backup."); }
+  let d; try { d = JSON.parse(text.trim()); if (d.v !== 1 || ![d.players, d.hits, d.sessions].every(Array.isArray)) throw 0; } catch (x) { return say("That isn't a Cage Night backup."); }
+  const have = new Set(db.hits.map(h => h.id)), more = d.hits.filter(h => !have.has(h.id)).length;
+  sheet(`<h2 style="margin-top:0">Add this backup?</h2><p>It has ${many(d.players.length, "player")} and ${many(d.hits.length, "hit")}. ${more ? `${more === d.hits.length ? (more === 1 ? "It isn't" : "None of them are") : `${more} of them ${more === 1 ? "isn't" : "aren't"}`} on this phone yet, so ${more === 1 ? "it gets" : "they get"} added.` : "This phone already has every one of them."} Everything already here stays.</p>${btns(more ? "Add them" : "OK")}`, () => { const n = merge(d); shut(); draw(); if (saveBad) say("This phone is out of room, so the backup didn't save. Your hits from before are still here."); else say(n.hits ? `Added ${many(n.hits, "hit")}. This phone has ${many(db.hits.length, "hit")} now.` : `Nothing was missing. This phone has ${many(db.hits.length, "hit")}.`); });
 }
 
 /* ---------- taps ---------- */
