@@ -68,7 +68,7 @@ function session() {
   return s;
 }
 /* What each hit was hit with, and how old they were. Both come from the player at the time, so an old hit keeps its own; a hit with neither says nothing. */
-, tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : delete h[k]; return h; }, facts = x => [x?.age && `Age ${x.age}`, x?.bat && `${x.bat} bat`].filter(Boolean).join(", ");
+const tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : delete h[k]; return h; }, facts = x => [x?.age && `Age ${x.age}`, x?.bat && `${x.bat} bat`].filter(Boolean).join(", ");
 function addHit({ mph, up, side, src }, who) {
   const s = session(), before = of(who).filter(h => (sess(h.s) || {}).ball === s.ball);
   const h = { id: uid(), p: who, s: s.id, t: Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src };
