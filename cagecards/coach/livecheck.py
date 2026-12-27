@@ -27,7 +27,10 @@ if c=="in": put(f"cards/{C}/phones/{sys.argv[2]}",{"at":now})
 if c=="hit":
     h=dict(R1);h.update(hits([58.1,59.2,60.3,61.4,60.5,59.6],"r2",60000));h["e_r2"]={"t":ms,"m":0,"n":"r2","e":1};put(N+"n1~madeup1",night("madeup1",h))
 if c=="off": put("cards/"+C,{"pin":"none","on":False,"since":now-D.timedelta(days=1),"t":"MadeUpTeam","p":"madeup1"})
+bells=lambda:[d["name"].split("/")[-1] for d in q("GET","teams/MadeUpTeam/bells").get("documents",[])]
+if c=="bell": print("phones asking for alerts:",len(bells()))
 if c=="clean":
     u=sys.argv[2]
+    for b in bells(): print("gone bell",q("DELETE","teams/MadeUpTeam/bells/"+b).get("error","ok"))
     for p in [f"cards/{C}/phones/{u}","me/"+u,"cards/"+C,"stats/"+C,"counts/"+C,"tries/"+C,N+"n1~madeup1",N+"n1~madeup2","teams/MadeUpTeam"]: print("gone",p,q("DELETE",p).get("error","ok"))
-    print("left:",[k for p in ["cards","stats","teams/MadeUpTeam/nights","teams","me"] for k in [d["name"].split("/")[-1] for d in q("GET",p+"?mask.fieldPaths=on").get("documents",[])] if "MadeUp" in k or "madeup" in k])
+    print("left:",[k for p in ["cards","stats","teams/MadeUpTeam/nights","teams/MadeUpTeam/bells","teams","me"] for k in [d["name"].split("/")[-1] for d in q("GET",p+"?mask.fieldPaths=on").get("documents",[])] if "MadeUp" in k or "madeup" in k or "bells" in p])

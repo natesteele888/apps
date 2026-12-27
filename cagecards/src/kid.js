@@ -1,9 +1,11 @@
-import { initializeApp } from "firebase/app"; import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, signInAnonymously } from "firebase/auth"; import { getFirestore } from "firebase/firestore/lite";
-import { look, tryPin, isCode } from "./client.js"; import { claim, nights, blend, today, lastRound } from "./live.js"; import { note, pad, stats } from "./page.js"; import example from "./example.json";
-const app = initializeApp({ apiKey: "AIzaSyBUW4xdrFvCfzQE5Zh2CjoR2KzpWVo2bdc", authDomain: "cagenight-cards.firebaseapp.com", projectId: "cagenight-cards", appId: "1:194820824946:web:b994bbabcd7710c77947eb" });
+import { initializeApp } from "firebase/app"; import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, signInAnonymously } from "firebase/auth"; import { getFirestore } from "firebase/firestore/lite"; import { getMessaging, getToken, deleteToken } from "firebase/messaging";
+import { look, tryPin, isCode } from "./client.js"; import { claim, nights, blend, today, lastRound } from "./live.js"; import { note, pad, stats } from "./page.js"; import * as ring from "./ring.js"; import example from "./example.json";
+const app = initializeApp({ apiKey: "AIzaSyBUW4xdrFvCfzQE5Zh2CjoR2KzpWVo2bdc", authDomain: "cagenight-cards.firebaseapp.com", projectId: "cagenight-cards", messagingSenderId: "194820824946", appId: "1:194820824946:web:b994bbabcd7710c77947eb" });
 const db = getFirestore(app), auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence] }), box = document.querySelector("main"), KEY = "cage.card";
 const keep = v => { try { return v === undefined ? localStorage.getItem(KEY) : v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) { return null; } };
 let docs = new Map(), sent = [], touched = false, tick = 0, code = "", uid = "", typed = "", busy = false, pick = -1, data = null, turn = 0;
+const push = { token: reg => getToken(getMessaging(app), { serviceWorkerRegistration: reg }), drop: () => deleteToken(getMessaging(app)) }; let bellSays = "", ringing = false;
+const page = () => stats(data, pick, data?.live && !data.example ? { is: ring.state(), says: bellSays, busy: ringing } : null);
 const put = h => { box.innerHTML = h; }, FAR = "Can't get through right now. Check your signal and try again.", again = '<button class="go" data-again="1">Try again</button>';
 const pin = (msg = "", shut) => put(pad(typed, msg, shut));
 const SHUT = { off: () => put(note("This card is off", "Ask your coach about it. If you got a new card, scan that one.")), locked: () => pin("Too many wrong tries. Ask your coach for a new PIN.", true) };
@@ -16,7 +18,7 @@ async function open() {
   if (!isCode(code)) return put(note(tag ? "That link isn't a card" : "Scan your card", tag ? "Try scanning the card again." : "Point your phone's camera at the square on your card."));
   keep(code); if (!tag) history.replaceState(null, "", "#" + code);   /* so a home screen icon remembers which card it is */
   put(note("One second", "Getting your swings."));
-  try { await auth.authStateReady(); uid = (auth.currentUser || (await signInAnonymously(auth)).user).uid; const r = await look(db, code); if (my !== turn) return; if (r.is === "stats") { data = r.data; try { sent = JSON.parse(data?.nights || "[]"); } catch (e) { sent = []; } if (data?.live) await catchUp(my, true); if (my !== turn) return; tonight(); put(stats(data, pick)); if (data?.live) soon(my); } else r.is === "pin" ? pin() : SHUT.off(); }
+  try { await auth.authStateReady(); uid = (auth.currentUser || (await signInAnonymously(auth)).user).uid; const r = await look(db, code); if (my !== turn) return; if (r.is !== "stats") ring.turnOff(db, push).catch(() => {});   /* a card that is off, or has a new PIN: no more alerts either */ if (r.is === "stats") { data = r.data; try { sent = JSON.parse(data?.nights || "[]"); } catch (e) { sent = []; } if (data?.live) await catchUp(my, true); if (my !== turn) return; tonight(); put(page()); if (data?.live) { soon(my); if (ring.state() === "on") ring.save(db, uid, data.live, push).catch(() => {}); } else ring.turnOff(db, push).catch(() => {}); } else r.is === "pin" ? pin() : SHUT.off(); }
   catch (e) { if (my === turn) put(note("No luck yet", FAR, again)); }
 }
 /* Reads what's new. The first time, every night; after that only tonight's, every 20 seconds while the page is on screen. */
@@ -26,7 +28,7 @@ async function catchUp(my, all) {
 }
 /* Opens on tonight once there's a hit tonight, unless they've picked a night themselves. */
 function tonight() { if (touched) return; let N = []; try { N = JSON.parse(data.nights).filter(n => n.h?.length); } catch (e) {} if (N.at(-1)?.d === today()) pick = N.length - 1; }
-function redraw() { const y = scrollY, x = box.querySelector(".chips")?.scrollLeft; put(stats(data, pick)); scrollTo(0, y); const c = box.querySelector(".chips"); if (c && x) c.scrollLeft = x; }
+function redraw() { const y = scrollY, x = box.querySelector(".chips")?.scrollLeft; put(page()); scrollTo(0, y); const c = box.querySelector(".chips"); if (c && x) c.scrollLeft = x; }
 function soon(my) { clearTimeout(tick); tick = setTimeout(async () => { if (my !== turn) return; if (!document.hidden) { const r = await catchUp(my); if (my !== turn) return; if (r === "shut") return open(); if (r) { tonight(); redraw(); } } soon(my); }, window.TICK || 20000); }
 async function enter() {
   const my = turn, p = typed; busy = true; pin("Checking...", true);
@@ -37,7 +39,19 @@ const key = n => { if (busy) return; if (n === "Del") typed = typed.slice(0, -1)
 addEventListener("click", e => { const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
   if (d.n) key(d.n); else if (d.again) open();
   else if (d.night) { touched = true; pick = +d.night; redraw(); box.querySelector(`[data-night="${d.night}"]`)?.focus({ preventScroll: true }); }
-  else if (d.out) { turn++; clearTimeout(tick); keep(""); data = null; history.replaceState(null, "", location.pathname); auth.signOut().catch(() => {}); put(note("Signed out", "Scan your card to come back.")); } });
+  else if (d.bell) bell(d.bell);
+  else if (d.out) { turn++; ring.turnOff(db, push).finally(() => auth.signOut().catch(() => {})); clearTimeout(tick); keep(""); data = null; history.replaceState(null, "", location.pathname); put(note("Signed out", "Scan your card to come back.")); } });
+/* The alert's own buttons, and what the phone says back when one comes in. */
+async function bell(what) {
+  if (ringing || !data?.live) return; const my = turn; ringing = true; bellSays = what === "on" ? "Tap Allow when your phone asks." : ""; redraw();
+  try {
+    if (what === "on") { const r = await ring.turnOn(db, uid, data.live, push); bellSays = r === "on" ? "You're set. Tap Send a test to try it." : ""; }
+    else if (what === "try") { await ring.tryIt(); bellSays = "Sent. It pops up in a few seconds. It can send once a minute."; }
+    else { await ring.turnOff(db, push); bellSays = "Alerts are off."; }
+  } catch (e) { bellSays = "That didn't go through. Check your signal and try again."; }
+  ringing = false; if (my === turn) redraw();
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async e => { if (!data?.live) return; if (e.data?.bell === "look") { await open(); scrollTo(0, 0); } else if (e.data?.bell === "rang") { const my = turn; bellSays = "It came through."; await catchUp(my); if (my === turn) { tonight(); redraw(); } } });
 addEventListener("keydown", e => { if (box.querySelector(".pad") && !e.metaKey && !e.ctrlKey) { if (/^\d$/.test(e.key)) key(e.key); else if (e.key === "Backspace") key("Del"); } });
 addEventListener("hashchange", open);
 let left = 0; document.addEventListener("visibilitychange", () => { if (document.hidden) left = Date.now(); else if (data && !data.example && left && Date.now() - left > 6e4) open(); });   /* back after a while: fresh numbers, and a card turned off closes */
