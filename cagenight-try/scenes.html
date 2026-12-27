@@ -14,6 +14,9 @@ const game=async o=>{start(o,"game",5);go(o);const{T,click}=o;ready(o);/* two tu
 const tv=(o,b)=>{o.T.act.tv();bg(o,b)};
 const bucket=async(o,n=3,fresh)=>{start(o,"bucket",n);if(fresh){}go(o);ready(o);o.click('[data-act="roundstart"]');return o.T.db.up};
 const TV={
+ mbefore:["Batter's view, waiting on the pitch",async o=>{o.T.db.cfg.field="c_marshall";await game(o);tv(o,"m-plate");o.T.draw()}],
+ mfly:["A home run into the woods",async o=>{o.T.db.cfg.field="c_marshall";const p=await game(o);tv(o,"m-fly");const h=hit(o,p,72,33,-16,/Over/);await freeze(o,h,2)}],
+ mdrawn:["drawn",async o=>{o.T.db.cfg.field="c_marshall";const p=await game(o);o.T.act.tv();o.T.draw()}],
  before:["Batter's view, before the swing",async o=>{await game(o);tv(o,"plate");o.T.draw()}],
  fly:["The ball in the air",async o=>{const p=await game(o);tv(o,"fly");await freeze(o,hit(o,p,43,11,-25,/^Single/),1.6)}],
  after:["Right after the hit",async o=>{const p=await game(o);o.T.db.rounds.at(-1).g.ab=["1B","2B"];tv(o,"land");const h=hit(o,p,43,11,-25,/^Single/);h.pb=false;for(const x of o.T.db.hits)if(x.s===h.s&&x!==h)x.mph=70;await freeze(o,h,7.5)}],
@@ -32,6 +35,7 @@ const PH={
  player:["Edit a player",async o=>{o.click('[data-tab="team"]');o.click('[data-edit="s0"]')}],
  bat:["Add a bat: four things to pick",async o=>{o.click('[data-tab="team"]');o.click('[data-edit="s0"]');o.click('[data-editbat=""]');const{q,w}=o,set=(s,v)=>{const e=q(s);e.value=v;e.dispatchEvent(new w.Event("change",{bubbles:true}))};o.click('[data-sheetdo="kind"][data-v="USSSA"]');set("#bbrand","Easton");set("#bmodel","Hype Fire");set("#binch","30");set("#boz","20")}],
  other:["A bat that isn't on the list",async o=>{o.click('[data-tab="team"]');o.click('[data-edit="s0"]');o.click('[data-editbat=""]');const{q,w}=o,set=(s,v)=>{const e=q(s);e.value=v;e.dispatchEvent(new w.Event("change",{bubbles:true}))};o.click('[data-sheetdo="kind"][data-v="USA"]');set("#bbrand","*");q("#bown").value="Backyard Thumper"}],
+ psetup:["Picking it, in Setup",async o=>{o.T.db.cfg.field="c_marshall";o.click('[data-tab="setup"]');for(const f of o.d.querySelectorAll("#app details"))f.open=!!f.querySelector('[data-cfg="field"]');await wait(200);o.q('[data-cfg="field"]').scrollIntoView({block:"center"})}],
  setup:["Setup and connecting",async o=>o.click('[data-tab="setup"]')],
  progress:["Progress",async o=>o.click('[data-tab="progress"]')]};
 const HW={hit:["The Hit screen on your phone",async o=>{await game(o);o.T.draw()}],done:["The end of a kid's round",async o=>{const p=await game(o);hit(o,p,58,11,-25,/^Single/);o.click('[data-act="roundend"]')}]};
