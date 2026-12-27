@@ -14,7 +14,7 @@ const game=async o=>{start(o,"game",5);go(o);const{T,click}=o;ready(o);/* two tu
 const tv=(o,b)=>{o.T.act.tv();bg(o,b)};
 const bucket=async(o,n=3,fresh)=>{start(o,"bucket",n);if(fresh){}go(o);ready(o);o.click('[data-act="roundstart"]');return o.T.db.up};
 const TV={
- mbefore:["Batter's view, waiting on the pitch",async o=>{o.T.db.cfg.field="c_marshall";await game(o);tv(o,"m-plate");o.T.draw()}],
+ mbefore:["Batter's view, waiting on the pitch",async o=>{o.T.db.cfg.field="c_marshall";await game(o);tv(o,"m-plate2");o.T.draw()}],
  mfly:["A home run into the woods",async o=>{o.T.db.cfg.field="c_marshall";const p=await game(o);tv(o,"m-fly");const h=hit(o,p,72,33,-16,/Over/);await freeze(o,h,2)}],
  mdrawn:["drawn",async o=>{o.T.db.cfg.field="c_marshall";const p=await game(o);o.T.act.tv();o.T.draw()}],
  before:["Batter's view, before the swing",async o=>{await game(o);tv(o,"plate");o.T.draw()}],
