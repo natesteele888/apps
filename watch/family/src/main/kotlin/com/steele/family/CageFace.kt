@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,6 +38,7 @@ import androidx.wear.compose.material.Text
 import com.steele.family.core.CageCore
 import com.steele.family.core.CageCore.Radar
 import com.steele.family.core.CageCore.View
+import com.steele.family.core.WatchLog
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -112,6 +114,34 @@ private fun Waiting(n: CageCore.Night, light: Radar, lightText: String, k: Float
             Light(light, lightText, k, onGold = false)
             Line(n.up ?: "Cage Night", 32 * k, Color.White, FontWeight.Bold, Modifier.padding(top = (8 * k).dp))
             Line(if (n.up == null) "Hits show here" else "is up", 15 * k, CageColors.Pale, FontWeight.Bold)
+        }
+    }
+}
+
+/** the letters to type on the phone, once */
+@Composable
+internal fun CagePairing(code: String?, offline: Boolean, more: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(CageColors.Navy, CageColors.Blue))).padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Line("Cage Night", 14f, CageColors.Pale, FontWeight.Bold)
+        // every letter has to show, and M and W are half again as wide as the rest
+        Line(code?.let { WatchLog.showCode(it) } ?: "…", if (code.orEmpty().count { it in "mw" } > 2) 24f else 31f, CageColors.Gold, FontWeight.Bold)
+        if (offline) { Line("No connection", 15f, Color.White, FontWeight.Bold); Line("Keep your phone close", 13f, CageColors.Pale, FontWeight.Medium) }
+        else { Line("On your phone: Setup", 13f, Color.White, FontWeight.Medium); Line("Hits on a watch", 15f, Color.White, FontWeight.Bold); Line("Add a watch", 15f, Color.White, FontWeight.Bold) }
+        more()
+    }
+}
+
+/** nothing to show right now, said calmly */
+@Composable
+internal fun CageQuiet(title: String, line: String, side: Dp, modifier: Modifier, more: @Composable () -> Unit) {
+    val k = side.value / 195f
+    Box(modifier.background(Brush.verticalGradient(listOf(CageColors.Navy, CageColors.Blue))), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) { ring(1f, k, CageColors.Blue, CageColors.Blue) }
+        Column(Modifier.padding(horizontal = (24 * k).dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Line("Cage Night", 14 * k, CageColors.Gold, FontWeight.Bold)
+            Line(title, 17 * k, Color.White, FontWeight.Bold, Modifier.padding(vertical = (4 * k).dp))
+            Text(line, style = type(14 * k, CageColors.Pale, FontWeight.Medium).copy(textAlign = TextAlign.Center), maxLines = 3)
+            more()
         }
     }
 }

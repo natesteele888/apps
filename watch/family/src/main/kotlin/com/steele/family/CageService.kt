@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.steele.family.core.CageCore
 import com.steele.family.core.CageFeed
+import com.steele.family.core.CageLink
 import com.steele.family.core.DemoFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,31 +26,58 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 
-/**
- * Cage Night's hits from the phone by the R10: one document for this watch, live/<watch>, in Cage Night's own storage
- * (not the old watch link's). Reading and parsing it is done; how the watch gets its document and its sign-in (typing
- * its code on the phone) isn't settled yet, so [LIVE] is false and the watch offers pretend hits. To connect it: fill in
- * [pass] and set [LIVE] to true. Nothing else on the watch changes.
- */
+/** Cage Night's line to the phone by the R10 (CageLink has the whole story), kept on this watch */
 object PhoneFeed : CageFeed {
-    val LIVE = false
-    /** Cage Night's storage, the one the kids' pages use; the only place its address is */
-    private const val PROJECT = "cagenight-cards"
-    private const val BASE = "https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/"
+    /** [code] is what to type on the phone while this watch isn't paired */
+    data class State(val paired: Boolean = false, val code: String? = null, val offline: Boolean = false)
+    private val flow = MutableStateFlow(State())
+    val state: StateFlow<State> = flow
 
-    /** this watch's document and its sign-in, once the phone has let it in */
-    private data class Pass(val watch: String, val token: String)
-    private fun pass(): Pass? = null
+    private var link: CageLink? = null
+    private val lock = Mutex()
 
-    override fun read(now: Long): CageCore.Feed? {
-        val p = pass() ?: return null
-        val (status, body) = Link.http("GET", BASE + "live/" + p.watch, token = p.token)
-        return when (status) {
-            200 -> CageCore.parse(body)
-            401, 403, 404 -> null // no session for this watch right now
-            else -> throw IllegalStateException("HTTP $status")
+    fun load(ctx: Context) {
+        if (link != null) return
+        val prefs = ctx.applicationContext.getSharedPreferences("cage", Context.MODE_PRIVATE)
+        link = CageLink(object : CageLink.Store {
+            override fun get(k: String): String? = prefs.getString(k, null)
+            override fun set(k: String, v: String?) { prefs.edit().putString(k, v).apply() }
+        }, ::http)
+        tell(false)
+    }
+    private fun tell(offline: Boolean) { link?.let { flow.value = State(it.paired, it.code, offline) } }
+
+    /** one round of pairing, while the letters show */
+    suspend fun pair() = round { it.pair(System.currentTimeMillis()) }
+    /** back to the letters: for a phone that forgot this watch, or to change who it's for */
+    suspend fun again() = round { it.again(System.currentTimeMillis()) }
+    private suspend fun round(go: (CageLink) -> Unit) = lock.withLock {
+        withContext(Dispatchers.IO) { val l = link ?: return@withContext; try { go(l); tell(false) } catch (e: Exception) { tell(true) } }
+    }
+
+    override fun read(now: Long): CageCore.Feed? = link?.let { l -> l.read(now).also { if (!l.paired) tell(false) } }
+
+    /** like Link.http, but it leaves the line open between reads: a new one every second would cost an old watch more than the read itself */
+    private fun http(method: String, url: String, body: String?, type: String?, token: String?): Pair<Int, String> {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 10_000
+        c.readTimeout = 10_000
+        c.useCaches = false
+        if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
+        if (body != null) {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", type ?: "application/json")
+            c.outputStream.use { it.write(body.toByteArray()) }
         }
+        val code = c.responseCode
+        return code to ((if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: "")
     }
 }
 
@@ -60,15 +88,18 @@ object CageLive {
 
     internal val flow = MutableStateFlow(State())
     val state: StateFlow<State> = flow
+    /** goes up when what's playing changes, so a read still on its way can't bring the old hits back */
+    @Volatile internal var turn = 0
 
     /** starts (or carries on) listening, once there is something to listen to. Call it with the app on screen. */
     fun start(ctx: Context) {
         val s = flow.value
-        if (s.running || !(s.demo || (PhoneFeed.LIVE && Link.state.value.linked))) return
+        if (s.running || !(s.demo || PhoneFeed.state.value.paired)) return
         ContextCompat.startForegroundService(ctx, Intent(ctx, CageService::class.java))
     }
-    fun demo(ctx: Context) { flow.value = State(demo = true); start(ctx) }
+    fun demo(ctx: Context) { stop(ctx); flow.value = State(demo = true); start(ctx) }
     fun stop(ctx: Context) {
+        turn++
         ctx.stopService(Intent(ctx, CageService::class.java))
         flow.value = State()
     }
@@ -90,6 +121,7 @@ class CageService : Service() {
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         if (!going) {
             going = true
+            PhoneFeed.load(this)
             wake = (getSystemService(Context.POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "steele:cage").apply { setReferenceCounted(false); acquire(MAX_MS) }
             CageLive.flow.value = CageLive.flow.value.copy(running = true)
@@ -102,20 +134,22 @@ class CageService : Service() {
         val began = System.currentTimeMillis()
         val demo = if (CageLive.flow.value.demo) DemoFeed(began) else null
         val feed: CageFeed = demo ?: PhoneFeed
+        val turn = CageLive.turn
         val arrivals = CageCore.Arrivals()
         val session = CageCore.Session()
         var night = CageLive.flow.value.night // hits from before a break in listening
         var last: Any? = null
         var moved = began
-        var open = false
+        var tonight: CageCore.Night? = null
         while (scope.isActive) {
             val now = System.currentTimeMillis()
             try {
                 val f = feed.read(now)?.takeIf { it.open(now) }
-                open = f != null
+                if (turn != CageLive.turn) return
                 val n = f?.let { CageCore.forWatch(session.take(it)) }
+                tonight = n
                 night = n ?: night?.takeIf { !CageCore.over(it, now) }
-                CageLive.flow.value = CageLive.flow.value.copy(night = night, open = open, offline = false)
+                CageLive.flow.value = CageLive.flow.value.copy(night = night, open = n != null, offline = false)
                 val fresh = arrivals.take(n, now)
                 if (fresh.isNotEmpty()) {
                     if (fresh.any { it.best }) Buzz.pattern(this, 120, 80, 120, 80, 350) else Buzz.pattern(this, 220)
@@ -128,7 +162,10 @@ class CageService : Service() {
                 CageLive.flow.value = CageLive.flow.value.copy(offline = true)
             }
             if (demo?.over(now) == true || now - moved > IDLE_MS || now - began > MAX_MS) { stopSelf(); return }
-            delay(if (demo != null) DEMO_MS else CageCore.wait(open))
+            // unpaired while listening (the sign-in was erased): the letters are back on the screen
+            if (demo == null && !PhoneFeed.state.value.paired) { stopSelf(); return }
+            val every = if (demo != null) DEMO_MS else CageCore.wait(tonight, now)
+            delay((every - (System.currentTimeMillis() - now)).coerceAtLeast(150))
         }
     }
 

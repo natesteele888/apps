@@ -23,7 +23,7 @@ class CageCoreTest {
         """{"n":{"integerValue":"$n"},"t":{"integerValue":"$t"},"who":{"stringValue":"$who"},"mph":$mph,"deg":$deg,"ft":$ft,"bat":{"stringValue":"USA"},"best":$best}"""
 
     private fun feed(n: Int, t: Long, who: String = "Rocket", sid: String = "s1", view: View = View.Coach, up: String? = "Lefty") =
-        Feed(true, Long.MAX_VALUE, t, view, sid, Radar.READY, up, Hit("$sid-$n", n, t, who, 60.0 + n))
+        Feed(true, Long.MAX_VALUE, t, view, sid, Radar.READY, up, n, Hit("$sid-$n", n, t, who, 60.0 + n))
 
     @Test fun reads_the_phones_document() {
         val f = assertNotNull(CageCore.parse(doc()))
@@ -39,7 +39,7 @@ class CageCoreTest {
         val none = """{"nullValue":null}"""
         val f = CageCore.parse(doc(up = null, hit = hit(mph = """{"integerValue":"61"}""", deg = none, ft = none, best = none)))!!
         assertNull(f.up); assertEquals(Hit("s1-3", 3, 99_000, "Rocket", 61.0), f.hit)
-        assertNull(CageCore.parse(doc(hit = null))!!.hit)
+        assertNull(CageCore.parse(doc(hit = null))!!.hit); assertEquals(3, f.n)
         assertNull(CageCore.parse(doc(hit = hit(mph = none)))!!.hit)
         val best = { b: String -> CageCore.parse(doc(hit = hit(best = """{"stringValue":"$b"}""")))!!.hit!!.let { it.bestMph to it.bestFt } }
         assertEquals(true to false, best("mph")); assertEquals(false to true, best("ft"))
@@ -59,13 +59,14 @@ class CageCoreTest {
         val s = CageCore.Session()
         s.take(feed(1, 100)); s.take(feed(1, 100)); s.take(feed(2, 200, "Lefty"))
         assertEquals(listOf(4, 2, 1), s.take(feed(4, 400)).hits.map { it.n })  // hit 3 came while the watch was away
-        assertEquals(listOf(4, 2, 1), s.take(feed(4, 400).copy(hit = null)).hits.map { it.n })
-        // undo on the phone: hit 2 is the latest again
+        // deleted on the phone: hit 2 is the latest again
         assertEquals(listOf(2, 1), s.take(feed(2, 200, "Lefty")).hits.map { it.n })
         // the same number again, for a different swing
         assertEquals(listOf(500L, 200L, 100L), s.take(feed(4, 500)).hits.map { it.at })
         // the phone moved the last hit to another hitter
         assertEquals(listOf("Lefty", "Lefty", "Rocket"), s.take(feed(4, 500, "Lefty")).hits.map { it.who })
+        // everything deleted
+        assertTrue(s.take(feed(4, 500).copy(n = 0, hit = null)).hits.isEmpty())
         // a new session, even with the same hit number
         assertEquals(listOf("s2-4"), s.take(feed(4, 900, sid = "s2")).hits.map { it.id })
         repeat(100) { s.take(feed(5 + it, 1_000L + it, sid = "s2")) }
@@ -91,7 +92,8 @@ class CageCoreTest {
         assertFalse(CageCore.over(n, 1_000 + CageCore.CLEAR_MS))
         assertTrue(CageCore.over(n, 1_001 + CageCore.CLEAR_MS))
         assertTrue(CageCore.over(n.copy(hits = emptyList()), 1_000))
-        assertEquals(3_000, CageCore.wait(true)); assertEquals(30_000, CageCore.wait(false))
+        assertEquals(listOf(1_000L, 1_000L, 3_000L, 3_000L), listOf(Radar.READY, Radar.BUSY, Radar.TROUBLE, Radar.OFF).map { CageCore.wait(n.copy(radar = it), 2_000) })
+        assertEquals(3_000, CageCore.wait(n, 200_000)); assertEquals(30_000, CageCore.wait(null, 2_000))
     }
 
     @Test fun each_hit_buzzes_once() {
@@ -102,7 +104,10 @@ class CageCoreTest {
         assertTrue(a.take(two, 2_200).isEmpty())
         assertTrue(a.take(null, 2_300).isEmpty())
         assertTrue(a.take(two, 2_400).isEmpty()) // back again after a gap: not new
+        assertTrue(a.take(s.take(feed(2, 2_000, "Lefty")), 2_500).isEmpty()) // given to the right hitter: no buzz
+        s.take(feed(1, 1_000)); assertEquals(1, a.take(s.take(feed(2, 2_800)), 2_900).size) // hit 2 deleted, then a real new hit 2
         assertEquals(1, a.take(s.take(feed(1, 3_000, sid = "s2")), 3_100).size) // hit 1 of a new session is new
+        assertTrue(a.take(s.take(feed(7, 4_000, sid = "s3")), 34_100).isEmpty()) // joined late: the hit is over 30 seconds old
     }
 
     @Test fun the_first_hit_of_the_night_buzzes_but_an_old_one_doesnt() {
