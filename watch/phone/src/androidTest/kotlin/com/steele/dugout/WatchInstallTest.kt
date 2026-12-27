@@ -8,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -36,12 +35,15 @@ class WatchInstallTest {
             val sdk = d.shell("getprop ro.build.version.sdk").output.trim()
             Log.i("WatchInstallTest", "connected, sdk=$sdk")
             assertEquals(Build.VERSION.SDK_INT.toString(), sdk)
-            assertEquals(BuildConfig.VERSION_CODE.toLong(), WatchInstaller.installedVersion(d, ctx.packageName))
-            assertEquals(0L, WatchInstaller.installedVersion(d, "com.steele.nothere"))
+            assertEquals(BuildConfig.VERSION_CODE.toLong(), WatchPush.version(d, ctx.packageName))
+            assertEquals(0L, WatchPush.version(d, "com.steele.nothere"))
             // a file that isn't an APK goes all the way to the installer, which says why it said no
             val junk = File(ctx.cacheDir, "junk.apk").apply { writeBytes(ByteArray(4096) { (it * 31).toByte() }) }
-            try { WatchInstaller.install(d, junk); fail("the installer took a junk file") }
-            catch (e: WatchInstaller.Problem) { Log.i("WatchInstallTest", "installer said: ${e.message}"); assertTrue(e.message!!.contains("INSTALL_") || e.message!!.contains("Failure")) }
+            try {
+                val said = WatchPush.explain("Dugout", WatchPush.about(d), WatchPush.install(d, junk, "com.steele.nothere", 1, Build.VERSION.SDK_INT))
+                Log.i("WatchInstallTest", "installer said: $said")
+                assertTrue(said, said.contains("INSTALL_") || said.contains("Failure"))
+            }
             finally { junk.delete() }
         }
     }

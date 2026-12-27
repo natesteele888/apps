@@ -32,6 +32,7 @@ android {
         debug { if (dugoutKey != null) signingConfig = signingConfigs.getByName("dugout") }
     }
     buildFeatures { buildConfig = true }
+    testOptions { unitTests.all { it.testLogging.showStandardStreams = true } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -48,6 +49,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     // Installs the watch app on the watch over Wi-Fi, the way `adb install` does from a computer (WatchInstaller.kt)
     implementation("dev.mobile:dadb:2.0.0")
+    testImplementation("junit:junit:4.13.2")
     // On-screen checks run on an Android emulator by .github/workflows/dugout-screen.yml
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

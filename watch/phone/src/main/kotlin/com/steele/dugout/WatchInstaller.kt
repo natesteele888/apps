@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import com.steele.dugout.shared.Updates
 import dadb.AdbKeyPair
 import dadb.Dadb
-import dadb.InstallResult
 import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
@@ -61,17 +60,13 @@ object WatchInstaller {
 
     /** connects to the watch; the first time, the watch asks to allow this phone, so there is a minute to answer */
     fun connect(c: Context, host: String, port: Int): Dadb = Dadb.create(host, port, keyPair(c), 8_000, 90_000)
+    /** the same, with time for an old watch to install: it can go quiet for minutes while it gets an app ready */
+    fun connectToInstall(c: Context, host: String, port: Int): Dadb = Dadb.create(host, port, keyPair(c), 8_000, 8 * 60_000)
 
     /** the newest published watch build */
     fun newest(app: WatchApp): Updates.Release {
         val list = JSONArray(get(Updates.LIST_URL))
         return Updates.newest(list, 0, app.apk) ?: throw Problem("There's no watch build published yet.")
-    }
-
-    /** an app's version on the watch, or 0 when it isn't there */
-    fun installedVersion(d: Dadb, pkg: String): Long {
-        val out = d.shell("dumpsys package $pkg").allOutput
-        return Regex("versionCode=(\\d+)").find(out)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
     }
 
     /** downloads the watch build into Dugout's cache and checks it is that watch app at that version */
@@ -111,12 +106,6 @@ object WatchInstaller {
         val info = c.packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_CONFIGURATIONS) ?: return false
         val watch = info.reqFeatures?.any { it.name == PackageManager.FEATURE_WATCH } == true
         return info.packageName == app.pkg && info.longVersionCode == version && watch
-    }
-
-    /** installs over the copy on the watch; throws [Problem] with the watch's own reason when it says no */
-    fun install(d: Dadb, apk: File) {
-        val r = d.install(apk, "-r")
-        if (r is InstallResult.Failure) throw Problem("The watch said no: " + r.reason.trim().take(200))
     }
 
     private fun open(url: String): HttpURLConnection {

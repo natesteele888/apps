@@ -3,6 +3,8 @@ name: Dugout phone screen check
 # and the page ends above the navigation bar (watch/phone/src/androidTest). Each run also prints a small screenshot of
 # the app to the log, between "SCREENSHOT BEGIN" and "SCREENSHOT END", as base64 PNG. With the Dugout signing key, it
 # also installs a build numbered 1 and checks that Dugout's own updater installs the newest published release over it.
+# The old-watch job puts the Steele Family watch app on emulated Wear OS watches, Android 8 included (what the Huawei
+# Watch 2 runs), with the same code Dugout uses, opens Cage Night on them and prints a screenshot.
 on:
   push:
     paths:
@@ -72,3 +74,38 @@ jobs:
           script: |
             bash watch/phone/screen-check.sh
             if [ -f "$RUNNER_TEMP/old.apk" ]; then bash watch/phone/update-check.sh "$RUNNER_TEMP/old.apk"; fi
+
+  old-watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 28]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the watch app and the install test
+        working-directory: watch
+        env:
+          DUGOUT_VERSION: "777"
+        run: ./gradlew --no-daemon :family:assembleDebug :phone:compileDebugUnitTestKotlin
+      - name: Install it on an old watch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: android-wear
+          arch: x86
+          profile: wearos_small_round
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash watch/phone/old-watch-check.sh
