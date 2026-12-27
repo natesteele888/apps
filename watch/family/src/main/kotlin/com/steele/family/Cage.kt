@@ -4,20 +4,29 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,19 +37,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.wear.compose.material.Chip
-import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.material.Text
 import com.steele.family.core.CageCore
 import com.steele.family.core.CageCore.Radar
 import kotlinx.coroutines.delay
@@ -103,15 +109,10 @@ fun CageApp(bright: (Boolean) -> Unit) {
         when {
             saved -> SavedHits(pretend = s.demo || !phone.paired, onBack = { saved = false })
             n != null -> Night(n, s, onSaved = look, onStop = { val pretend = s.demo; CageLive.stop(ctx); if (pretend) CageLive.start(ctx) }, onAgain = again)
-            pairing -> CagePairing(phone.code, phone.offline) { Small("Try pretend hits") { CageLive.demo(ctx) } }
+            pairing -> BoxWithConstraints { CagePairing(phone.code, phone.offline, min(maxWidth, maxHeight)) { CageButton("Try pretend hits") { CageLive.demo(ctx) } } }
             else -> Quiet(s, onSaved = look, onStart = { CageLive.start(ctx) }, onStop = { CageLive.stop(ctx) }, onDemo = { CageLive.demo(ctx) }, onAgain = again)
         }
     }
-}
-
-@Composable
-internal fun Small(label: String, onClick: () -> Unit) {
-    Chip(onClick = onClick, label = { Text(label, maxLines = 1, fontSize = 13.sp) }, colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.padding(top = 6.dp).height(34.dp))
 }
 
 /** paired, and nothing on right now: it starts by itself */
@@ -125,27 +126,37 @@ private fun Quiet(s: CageLive.State, onSaved: () -> Unit, onStart: () -> Unit, o
                 title = if (s.offline) "No connection" else if (s.running) "No session right now" else "Not listening",
                 line = if (s.offline) "Keep your phone close." else if (s.running) "Hits show here as soon as Cage Night is on." else "Tap Start to get hits.",
                 side = side, modifier = Modifier.fillMaxWidth().height(tall),
-            ) { if (s.running) Small("Saved hits", onSaved) else Small("Start", onStart) }
-            if (!s.running) Small("Saved hits", onSaved)
-            if (s.running) Small("Stop", onStop)
-            Small("Try pretend hits", onDemo)
-            Small("Pair again", onAgain)
+            ) { if (s.running) CageButton("Saved hits", main = true, onClick = onSaved) else CageButton("Start", main = true, onClick = onStart) }
+            if (!s.running) CageButton("Saved hits", onClick = onSaved)
+            if (s.running) CageButton("Stop", onClick = onStop)
+            CageButton("Try pretend hits", onClick = onDemo)
+            CageButton("Pair again", onClick = onAgain)
             Box(Modifier.height(44.dp))
         }
     }
 }
 
-/** the newest hit fills the screen; scroll down for the ones before it */
+/** the newest hit fills the screen; scroll down for the ones before it, and swipe left (or tap) to see where it went on the field */
 @Composable
 private fun Night(n: CageCore.Night, s: CageLive.State, onSaved: () -> Unit, onStop: () -> Unit, onAgain: () -> Unit) {
     val t = now(1_000)
     val scroll = rememberScrollState()
-    // a new hit always comes to the top, wherever the list was
-    LaunchedEffect(n.newest?.id) { scroll.animateScrollTo(0) }
+    val pages = rememberPagerState { 2 }
+    val scope = rememberCoroutineScope()
+    val newest = n.newest
+    // a new hit always comes to the top, wherever the list was; whichever page is up stays up
+    LaunchedEffect(newest?.id) { scroll.animateScrollTo(0) }
     val grow = remember { Animatable(1f) }
-    var shown by remember { mutableStateOf(n.newest?.id) }
-    LaunchedEffect(n.newest?.id) {
-        if (n.newest != null && n.newest?.id != shown) { shown = n.newest?.id; grow.snapTo(0f); grow.animateTo(1f, tween(900)) }
+    var shown by remember { mutableStateOf(newest?.id) }
+    LaunchedEffect(newest?.id) {
+        if (newest != null && newest.id != shown) { shown = newest.id; grow.snapTo(0f); grow.animateTo(1f, tween(900)) }
+    }
+    // the ball flies each time the field comes up, and for each new hit while it's up
+    val fly = remember { Animatable(0f) }
+    val onField = pages.currentPage == 1
+    LaunchedEffect(onField, newest?.id, newest?.at, newest?.dir, newest?.ft) {
+        fly.snapTo(0f)
+        if (onField && newest?.dir != null) { delay(150); fly.animateTo(1f, tween(500 + (newest.ft ?: 100).coerceAtMost(300) * 4, easing = LinearOutSlowInEasing)) }
     }
     val light = if (s.running && s.open && !s.offline) CageCore.radar(n, t) else Radar.OFF
     val lightText = when {
@@ -157,14 +168,20 @@ private fun Night(n: CageCore.Night, s: CageLive.State, onSaved: () -> Unit, onS
     BoxWithConstraints(Modifier.fillMaxSize().background(CageColors.Navy)) {
         val tall = maxHeight
         val side = min(maxWidth, tall)
-        Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-            CageFace(n, light, lightText, side, grow.value, Modifier.fillMaxWidth().height(tall))
-            n.hits.drop(1).take(30).forEach { CageRow(it) }
-            Small("Saved hits", onSaved)
-            Chip(onClick = onStop, label = { Text(if (s.demo) "Stop pretending" else "Stop", maxLines = 1) }, colors = ChipDefaults.secondaryChipColors(),
-                modifier = Modifier.padding(top = 10.dp))
-            if (!s.demo) Small("Pair again", onAgain)
-            Box(Modifier.height(44.dp))
+        HorizontalPager(state = pages, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            if (page == 1) FieldFace(newest, n.park, side, { fly.value }, Modifier.fillMaxSize())
+            else Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+                CageFace(n, light, lightText, side, { grow.value }, Modifier.fillMaxWidth().height(tall).clickable(remember { MutableInteractionSource() }, null) { scope.launch { pages.animateScrollToPage(1) } })
+                n.hits.drop(1).take(30).forEach { CageRow(it) }
+                CageButton("Saved hits", main = true, onClick = onSaved)
+                CageButton(if (s.demo) "Stop pretending" else "Stop", onClick = onStop)
+                if (!s.demo) CageButton("Pair again", onClick = onAgain)
+                Box(Modifier.height(44.dp))
+            }
+        }
+        // two dots, one for each page, while the hit or the field is what's on screen
+        if (onField || scroll.value == 0) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(2) { Box(Modifier.size(5.dp).background(if (pages.currentPage == it) Color.White else Color.White.copy(alpha = 0.35f), CircleShape)) }
         }
     }
 }
