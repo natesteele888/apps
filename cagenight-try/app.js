@@ -1088,7 +1088,10 @@ function twoUp(el) {
   el.append(A, B); A.append(...all);
   if (tab === "home") { B.append(...all.filter(x => !x.classList.contains("hero"))); return; }
   const at = all.findIndex(x => x.classList.contains("card")); if (at < 0) return;
-  if (tab === "hit") { B.append(...all.slice(at + 1)); return; }
+  if (tab === "hit") {   /* who's up on the left; the count and the buttons on the right, where a thumb is */
+    const act2 = [...all[at].children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask")), box = document.createElement("section"); box.className = "card do"; box.append(...act2); if (act2.length) B.append(box);
+    B.append(...all.slice(at + 1)); return;
+  }
   const h = all.map(tall); let a = h.slice(0, at + 1).reduce((x, y) => x + y, 0), b = 0; all.slice(at + 1).forEach((x, i) => { if (b < a) { B.append(x); b += h[at + 1 + i]; } else a += h[at + 1 + i]; });
 }
 function draw() {
