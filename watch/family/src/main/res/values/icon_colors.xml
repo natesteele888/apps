@@ -11,4 +11,5 @@
     <color name="spell_bg">#FF4F46E5</color>
     <color name="stats_bg">#FFB7791F</color>
     <color name="cage_bg">#FF14532D</color>
+    <color name="quick_bg">#FF2E52E8</color>
 </resources>

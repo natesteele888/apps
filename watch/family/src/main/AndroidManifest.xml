@@ -114,6 +114,10 @@
             android:label="@string/cage_name" android:launchMode="singleTask" android:taskAffinity="com.steele.family.cage">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
+        <activity android:name=".QuickLookActivity" android:exported="true" android:icon="@mipmap/ic_quick" android:roundIcon="@mipmap/ic_quick"
+            android:label="@string/quick_name" android:launchMode="singleTask" android:taskAffinity="com.steele.family.quick">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
         <service android:name=".CageService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Buzzes for each hit from the launch monitor during a hitting session the wearer started" />
         </service>

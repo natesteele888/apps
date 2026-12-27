@@ -16,4 +16,5 @@
     <!-- the name in the app list, and what to say to the watch's assistant: "Hey Google, open Sal". Sal = Spelling Assistant Legend -->
     <string name="spell_name">Sal</string>
     <string name="cage_name">Cage Night</string>
+    <string name="quick_name">LYBS Quick Look</string>
 </resources>
