@@ -161,7 +161,7 @@ const openRound = () => { const r = db.rounds?.at(-1); return r && !r.e ? r : nu
 let linPick = () => {};
 let over = null;   /* the round that just ended, for as long as that can be undone */
 function endRound(at = Date.now()) { const r = openRound(); if (!r) return null; if (!hitsIn(r).length && !r.g?.ab.length) { db.rounds = db.rounds.filter(x => x !== r); return null; } r.e = at; setTimeout(() => touch(300), 12500); return r; }
-function startRound(p) { endRound(); const d = bySides() ? sideIn(p) : null, r = { id: uid(), p, s: null, t: Date.now(), ...(d == null ? {} : { d }), ...(db.cfg.game && !derbyOn() ? { g: { b: 0, s: strikes0(), ab: [], was: [], ask: null } } : {}) }; db.rounds = [...(db.rounds || []), r]; return r; }
+function startRound(p) { endRound(); const d = bySides() ? sideIn(p) : null, r = { id: uid(), p, s: null, t: Date.now(), ...(d == null ? {} : { d }), ...(db.cfg.game && !derbyOn() ? { g: { b: 0, s: strikes0(), ab: [], was: [], ask: null } } : {}), ...(ripkenOn() ? { k: turnOf(p).k + (swingsOf(p).length ? 1 : 0), c: { on: Date.now(), used: 0, outs: derby().outs ?? 1, secs: derby().secs ?? 90 } } : {}) }; db.rounds = [...(db.rounds || []), r]; return r; }
 /* A ball already on its way when End was tapped, or another hitter picked, still belongs to the round it was hit in. */
 function roundFor(who, s) {
   const r = openRound(), was = [...(db.rounds || [])].reverse().find(x => x.e); if (r && r.p === who && (!r.s || r.s === s.id)) { r.s = s.id; return r.id; }
@@ -171,16 +171,18 @@ function roundFor(who, s) {
 function roundsOf(p, s) { const m = new Map(); for (const h of of(p, s)) if (h.n) m.has(h.n) ? m.get(h.n).push(h) : m.set(h.n, [h]); return [...m].map(([id, hs]) => ({ id, hs, t: Math.min(...hs.map(h => h.t)) })).sort((a, b) => a.t - b.t).map((r, i) => ({ ...r, no: i + 1 })); }
 function quietRound() { const r = openRound(), last = r && hitsIn(r).at(-1); const at = Math.max(last ? last.t : r?.t, r?.at || 0); if (r && Date.now() - at > QUIET) { endRound(at + QUIET); over = null; save(); return true; } return false; }
 /* ---------- kinds of session ---------- */
-const MODES = { bucket: ["Bucket", "Each kid hits a full bucket, then you rotate.", "Full bucket, then rotate"], game: ["Game", "At bats from a count. The fielders call every hit.", "At bats from a count"], derby: ["Derby", "Hit the targets on the field for points.", "Hit targets for points"] };
+const MODES = { bucket: ["Bucket", "Each kid hits a full bucket, then you rotate.", "Full bucket, then rotate"], game: ["Game", "At bats from a count. The fielders call every hit.", "At bats from a count"], derby: ["Derby", "", "Home runs, targets or the clock"] };
 const mode = () => derbyOn() ? "derby" : db.cfg.game ? "game" : "bucket";
 function setMode(m) {
-  if (m !== mode()) { if (derby().on) db.cfg.derby = { ...derby(), on: false }; if (m === "derby") db.cfg.derby = { swings: 10, pts: {}, ...derby(), on: true, id: uid() }; db.cfg.game = m === "game"; }
+  if (m !== mode()) { if (derby().on) db.cfg.derby = { ...derby(), on: false }; if (m === "derby") db.cfg.derby = { swings: 10, pts: {}, ...derby(), kind: derbyKind(), on: true, id: uid() }; db.cfg.game = m === "game"; }
   if (m !== "bucket" && !isMini()) db.cfg.field = "mini";
 }
 
 /* ---------- game rounds ----------
    A hitter comes up with a count, usually one strike already. The R10 only reads a ball that's hit, so balls and strikes are tapped.
    A hit is called by the simulated fielders; with no angle or direction to go on, the coach taps hit or out. r.g: { b, s, ab: [], was: [], ask } */
+/* A different kind of derby starts its own count of turns. */
+function setKind(k) { if (!KINDS[k] || k === derbyKind() && derby().kind) return; if (derby().on) endRound(); db.cfg.derby = { swings: 10, pts: {}, ...derby(), kind: k, ...(derby().on ? { id: uid() } : {}) }; }
 const strikes0 = () => db.cfg.strikes ?? 1, gameOn = () => { const r = openRound(); return r?.g ? r : null; };
 const HITS = ["1B", "2B", "3B", "HR"], SAYS = { K: "Strikeout", BB: "Walk", out: "Out", hit: "Hit", "1B": "Single", "2B": "Double", "3B": "Triple", HR: "Home run", E1: "Safe on an error", E2: "Second on an error", E3: "Third on an error" };
 function gameTap(k, h) {
@@ -346,12 +348,16 @@ CITIES.marshall = { n: "Powell Field", own: 1, base: 70, mound: 50, q: Array.fro
 CITIES.marshallup = { ...CITIES.marshall, n: "Marshall Softball", own: 3, base: 60, mound: 40 };
 CITIES.mcnally = { n: "McNally Field", own: 2, base: 60, mound: 46, q: Array.from({ length: 19 }, (_, i) => [i * 5 - 45, far(i * 5 - 45), 4, 4]).flat(), s: "#55762f", w: "#7d867f", open: [[-46, 46]], c: 0 }; }
 const cityOf = k => k.startsWith("c_") ? CITIES[k.slice(2)] : null;
-let MINIWALL = BOSTON, onNow = "mini";
+let MINIWALL = BOSTON, onNow = "mini", sizeNow = 1;
+/* An MLB park can be made smaller than 200 ft: walls, seats and bases all shrink together. The local fields always keep their real size. */
+/* Smaller MLB parks are built but switched off until they have been looked over. */
+let shrinks = false;
+const SIZES = [200, 175, 150, 125], sizeOf = k => shrinks && (k === "mini" || k.startsWith("c_") && !cityOf(k).own) && SIZES.includes(+db.cfg.deep) ? db.cfg.deep / 200 : 1, small = l => sizeNow === 1 || !l ? l : l.map(v => v * sizeNow);
 /* What stands behind each stretch of wall. Null where it's open. */
-const seatsAt = i => { const C = cityOf(onNow); if (!C) return BOSTONSEATS[i] || RIGHTSEATS; const A = MINIWALL[i], B = MINIWALL[i + 1], m = (A.d + B.d) / 2, low = Math.max(A.h1, B.h0) + 1; return (C.open || []).some(([a, b]) => m > a && m < b) ? null : [2, 46, low, Math.max(low + 6, C.hi || 29)]; };
+const seatsAt = i => { const C = cityOf(onNow); if (!C) return small(BOSTONSEATS[i] || RIGHTSEATS); const A = MINIWALL[i], B = MINIWALL[i + 1], m = (A.d + B.d) / 2, low = Math.max(A.h1, B.h0) + sizeNow; return (C.open || []).some(([a, b]) => m > a && m < b) ? null : [2 * sizeNow, 46 * sizeNow, low, Math.max(low + 6 * sizeNow, (C.hi || 29) * sizeNow)]; };
 function toPark(k) {
-  onNow = k; const C = cityOf(k); if (!C) { MINIWALL = BOSTON; return; }
-  const far = Math.max(...C.q.filter((_, i) => i % 4 === 1)), s = C.own ? 1 : 200 / far, cuts = new Set([...(C.open || []), ...(C.berm || [])].flat().filter(d => Math.abs(d) < 45)), w = [];
+  onNow = k; sizeNow = sizeOf(k); const C = cityOf(k); if (!C) { MINIWALL = sizeNow === 1 ? BOSTON : BOSTON.map(p => ({ d: p.d, r: p.r * sizeNow, h0: p.h0 * sizeNow, h1: p.h1 * sizeNow })); return; }
+  const far = Math.max(...C.q.filter((_, i) => i % 4 === 1)), s = C.own ? 1 : 200 * sizeNow / far, cuts = new Set([...(C.open || []), ...(C.berm || [])].flat().filter(d => Math.abs(d) < 45)), w = [];
   for (let i = 0; i < C.q.length; i += 4) w.push({ d: C.q[i], r: C.q[i + 1] * s, h0: C.q[i + 2] * s, h1: C.q[i + 3] * s });
   for (const d of cuts) { const i = w.findIndex(p => p.d >= d); if (Math.abs(w[i].d - d) < .3 || Math.abs(w[i - 1].d - d) < .3) continue; const A = w[i - 1], B = w[i], [ax, ay] = pol(A.r, A.d), [bx, by] = pol(B.r, B.d), [ux, uy] = pol(1, d), r = (ax * (by - ay) - ay * (bx - ax)) / (ux * (by - ay) - uy * (bx - ax)); w.splice(i, 0, { d, r, h0: A.h1, h1: A.h1 }); }
   MINIWALL = w;
@@ -359,10 +365,15 @@ function toPark(k) {
 const PARKS = { mini: ["Boston", 390 * MINI, 0, 90 * MINI], small: ["Plain field, 200 ft fence, 60 ft bases", 200, 200, 60], mid: ["Plain field, 225 to 275 ft fence, 70 ft bases", 225, 275, 70], full: ["Plain field, 330 to 400 ft fence, 90 ft bases", 330, 400, 90] };
 for (const [k, C] of Object.entries(CITIES)) { const far = Math.max(...C.q.filter((_, i) => i % 4 === 1)); PARKS["c_" + k] = [C.n, 200, 0, C.own ? C.base : 90 * 200 / far]; }
 const parkLine = () => { const C = cityOf(parkKey()); if (!C) return "In real life: 310 ft to left, 390 to center, 302 to right. Here everything is 48% of that, walls too."; if (C.own) return `Real distances here, nothing shrunk: ${C.own !== 2 ? "200 ft all the way around" : "about 180 ft to left, 186 to center and 160 to right"}, ${C.base} ft bases and a 4 ft fence.`; const n = C.q.length, real = d => { const w = wallAt(d); return r0(w.r / 200 * Math.max(...C.q.filter((_, i) => i % 4 === 1))); }; return `In real life: ${C.q[1]} ft to left, ${real(0)} to center, ${C.q[n - 3]} to right. Here everything is ${r0(20000 / Math.max(...C.q.filter((_, i) => i % 4 === 1)))}% of that, walls too.${C.x ? " " + C.x : ""}${C.e ? " The curve between the posted distances is an estimate." : ""}`; };
-const parkKey = () => { const k = PARKS[db.cfg.field] ? db.cfg.field : "mini"; if (k !== onNow) toPark(k); return k; }, park = () => PARKS[parkKey()], isMini = () => { const k = parkKey(); return k === "mini" || k.startsWith("c_"); };   /* a real park, shrunk */
+const parkKey = () => { const k = PARKS[db.cfg.field] ? db.cfg.field : "mini"; if (k !== onNow || sizeOf(k) !== sizeNow) toPark(k); return k; }, park = () => { const p = PARKS[parkKey()]; return sizeNow === 1 ? p : [p[0], ...p.slice(1).map(v => v * sizeNow)]; }, isMini = () => { const k = parkKey(); return k === "mini" || k.startsWith("c_"); };   /* a real park, shrunk */
 const pol = (r, deg) => [Math.sin(deg * Math.PI / 180) * r, Math.cos(deg * Math.PI / 180) * r];
-/* Fence distance and wall height in one direction. */
-function wallAt(deg) {
+/* A closer fence, put up in front of the park's own at one distance all the way around. The real one stays behind it. */
+const NEARTALL = 4, closer = () => { const n = +db.cfg.fence || (derbyOn() && derbyKind() === "ripken" ? 150 : 0); return isMini() && n >= 60 && n <= 400 ? n : 0; };
+const shape = () => `${parkKey()}/${sizeNow}/${closer()}`;   /* everything that decides where a ball ends up */
+/* The fence in one direction: the closer one if there is one there, or else the park's own. */
+function wallAt(deg) { const R = realAt(deg), n = closer(); return n && n < R.r - 2 ? { r: n, h: NEARTALL, seg: -2, real: R } : R; }
+/* The park's own: how far, and how tall. */
+function realAt(deg) {
   if (!isMini()) { const [, c, m] = park(); return { r: c + (m - c) * Math.max(0, Math.cos(2 * deg * Math.PI / 180)), h: m * .03, seg: -1 }; }
   const d = Math.max(-45, Math.min(45, deg)); let i = 0; while (i < MINIWALL.length - 2 && d > MINIWALL[i + 1].d) i++;
   const A = MINIWALL[i], B = MINIWALL[i + 1], [ax, ay] = pol(A.r, A.d), [bx, by] = pol(B.r, B.d), [ux, uy] = pol(1, d), k = (ax * (by - ay) - ay * (bx - ax)) / (ux * (by - ay) - uy * (bx - ax));
@@ -372,7 +383,7 @@ const fence = deg => wallAt(deg).r;
 /* One hit in the park that's picked: does it clear the wall, hit it or stay in, and the path to draw. */
 const trips = new Map();
 function trip(h) {
-  const key = [h.id, dir(h), parkKey(), airF()].join("/"); if (trips.has(key)) return trips.get(key);
+  const key = [h.id, dir(h), shape(), airF()].join("/"); if (trips.has(key)) return trips.get(key);
   const f = fly(h), d = dir(h), out = { pts: f.path, cut: Infinity, call: "in", text: "In the park" };
   if (Math.abs(d) > 45) { out.call = "foul"; out.text = "Foul ball"; }
   else {
@@ -380,9 +391,12 @@ function trip(h) {
     if (i > 0) {
       const A = f.path[i - 1], B = f.path[i], ra = Math.hypot(A[0], A[1]), rb = Math.hypot(B[0], B[1]), t = (w.r - ra) / (rb - ra || 1), z = A[2] + (B[2] - A[2]) * t, on = r => pol(r, d);
       if (z > w.h) {
-        const by = z - w.h; out.call = "over"; out.text = by < 1 ? "Just over the wall!" : `Over the wall by ${r0(by)} ft!`; out.cut = i;
-        const S = isMini() && seatsAt(w.seg);
-        if (S) { const j = f.path.findIndex((p, n) => { const b = Math.hypot(p[0], p[1]) - w.r; return n >= i && b >= S[0] && (b > S[1] ? p[2] < S[3] : p[2] <= S[2] + (S[3] - S[2]) * (b - S[0]) / (S[1] - S[0])); }); if (j > 0) out.pts = f.path.slice(0, j + 1); }
+        const by = z - w.h, name = w.real ? `${r0(w.r)} ft fence` : "wall"; out.call = "over"; out.text = by < 1 ? `Just over the ${name}!` : `Over the ${name} by ${r0(by)} ft!`; out.cut = i;
+        const F = w.real; if (F) {   /* still inside the park: it lands on the grass, hits the park's own wall, or goes over that one too */
+          const j = f.path.findIndex(p => Math.hypot(p[0], p[1]) >= F.r); if (j > 0) { const zz = f.path[j][2]; if (zz > F.h) { out.both = j; out.text = `Over both fences! The real one is ${r0(F.r)} ft`; } else { out.pts = f.path.slice(0, j); out.pts.push([...on(F.r - .4), zz]); for (let s = .01, y = zz; y > 0; s += .01) { y = zz - 16.1 * s * s; out.pts.push([...on(F.r - .4 - 9 * s), Math.max(0, y)]); } } }
+        }
+        const S = isMini() && (!F || out.both) && seatsAt((F || w).seg);
+        if (S) { const j = f.path.findIndex((p, n) => { const b = Math.hypot(p[0], p[1]) - (F || w).r; return n >= i && b >= S[0] && (b > S[1] ? p[2] < S[3] : p[2] <= S[2] + (S[3] - S[2]) * (b - S[0]) / (S[1] - S[0])); }); if (j > 0) out.pts = f.path.slice(0, j + 1); }
       } else {
         out.call = "wall"; out.text = `Off the wall, ${r0(Math.max(z, 1))} ft up`; out.pts = f.path.slice(0, i); out.pts.push([...on(w.r - .4), z]); out.hit = out.pts.length - 1;
         for (let s = .01, y = z; y > 0; s += .01) { y = z - 16.1 * s * s; out.pts.push([...on(w.r - .4 - 11 * s), Math.max(0, y)]); }
@@ -393,6 +407,12 @@ function trip(h) {
 }
 const drawn = x => x.side != null && x.up != null && real(x);
 
+/* ---------- derby ----------
+   Three kinds. Targets: boards on the field with points. Home runs: so many swings, count the ones that go out. All Star: a clock, as many swings as fit,
+   points for clearing the front fence and more for the back one, and one for a ball that gets to the fence. The All Star numbers are from memory, not a rules sheet, so every one can be changed. */
+const KINDS = { homer: ["Home Run Derby", "Home runs", "A set number of swings. Count the ones that leave the park."], target: ["Target Derby", "Targets", "Boards on the field with points on them. Hit them, or clear the wall."], ripken: ["Cal Ripken All Star Derby", "Cal Ripken", "Beat the clock. Swing as often as you can before time runs out."] };
+const kindSays = k => { const d = db.cfg.derby || {}, n = d.swings ?? 10; return k === "ripken" ? `${d.secs ?? 90} seconds, as many swings as fit. ${["roll", "front", "back"].map(x => `${worth("r" + x, RIPKEN[x][1])} ${x === "roll" ? "to the fence" : x === "front" ? "over it" : "over the back one"}`).join(", ")}.` : k === "homer" ? `${n ? `${n} swings each.` : "Swing all you like."} Count the balls that leave the park.` : `${n ? `${n} swings each.` : "Swing all you like."} Hit the boards on the field for points.`; };
+const derbyKind = () => KINDS[derby().kind] ? derby().kind : "target", RIPKEN = { front: ["Over the front fence", 3], back: ["Over the back fence", 5], roll: ["To the fence", 1] };
 /* ---------- target derby ----------
    Boards stand on the field with points on them, and a ramp sends a rolling ball back into the air.
    Each target: where it stands (degrees from center, share of the way to the wall), how wide and tall, how high off the grass, and its points.
@@ -405,15 +425,16 @@ const TARGETS = [
   ["top", "High board", 2, .88, 20, 12, 16, 300]
 ].map(([id, name, deg, far, w, tall, up, pts]) => ({ id, name, deg, far, w, tall, up, pts }));
 const PAYS = { hr: ["Home run", 250], wall: ["Off the wall", 100] };
-const derby = () => db.cfg.derby || {}, derbyOn = () => !!derby().on && isMini(), SWINGS = () => derby().swings ?? 10;
+const derby = () => db.cfg.derby || {}, derbyOn = () => !!derby().on && isMini(), SWINGS = () => derbyKind() === "ripken" ? 0 : derby().swings ?? 10;
 const worth = (id, def) => { const v = (derby().pts || {})[id]; return v == null ? def : v; };
-const targets = () => TARGETS.filter(t => worth(t.id, t.pts) > 0).map(t => { const r = fence(t.deg) * t.far, [x, y] = pol(r, t.deg); return { ...t, pts: worth(t.id, t.pts), r, x, y }; });
+const targets = () => derbyKind() !== "target" ? [] : TARGETS.filter(t => worth(t.id, t.pts) > 0).map(t => { const r = fence(t.deg) * t.far, [x, y] = pol(r, t.deg); return { ...t, pts: worth(t.id, t.pts), r, x, y }; });
 /* The whole ride: through the air, the bounces and the roll, until a board, the wall or the grass stops it. */
 const rides = new Map();
 function ride(h) {
-  const d = dir(h), key = [h.id, d, parkKey(), airF(), JSON.stringify(derby().pts || 0)].join("/"); if (rides.has(key)) return rides.get(key);
-  const f = fly(h), out = { pts: [], marks: [], cut: Infinity, call: "in", score: 0, text: "" };
-  if (Math.abs(d) > 45) { const t = trip(h); return { ...t, marks: [], score: 0, text: "Foul ball, no points" }; }
+  if (h.late) { const t = trip(h); return { ...t, marks: [], score: 0, text: "After the clock, no points" }; }
+  const d = dir(h), key = [h.id, d, shape(), airF(), derbyKind(), JSON.stringify(derby().pts || 0)].join("/"); if (rides.has(key)) return rides.get(key);
+  const f = fly(h), kind = derbyKind(), out = { pts: [], marks: [], cut: Infinity, call: "in", score: 0, text: "" };
+  if (Math.abs(d) > 45) { const t = trip(h); return { ...t, marks: [], score: 0, text: derbyKind() === "homer" ? "Foul ball" : "Foul ball, no points" }; }
   const W = wallAt(d), T = targets().map(t => { const a = (d - t.deg) * Math.PI / 180, ramp = t.id === "ramp"; return { ...t, at: t.r / Math.cos(a) - (ramp ? 8 : 0), off: Math.abs(t.r * Math.tan(a)), ramp }; }).filter(t => t.off < t.w / 2 + .12).sort((x, y) => x.at - y.at);
   const put = (r, z) => { const [x, y] = pol(r, d); out.pts.push([x, y, z]); }, pay = (t, i) => { out.marks.push({ i, id: t.id, name: t.name, pts: t.pts }); out.score += t.pts; };
   const P = f.path.map(p => [Math.hypot(p[0], p[1]), p[2]]), dt = .01; let i = 0, r = 0, z = P[0][1], vr = 0, vz = 0, air = true, on = null, n = 0;
@@ -432,13 +453,13 @@ function ride(h) {
     }
     if (stop) break;
     if (r >= W.r && out.cut === Infinity) {
-      if (z > W.h) { const T2 = trip(h), a = out.pts.length; out.cut = a; out.call = "over"; if (air === true) { out.pts.push(...T2.pts.slice(T2.cut)); } else for (let s = 0; s < 60 && z > 0; s++) { vz -= 32.174 * dt; r += vr * dt; z += vz * dt; put(r, Math.max(0, z)); } if (out.pts.length === a) put(r, z); pay({ id: "hr", name: PAYS.hr[0], pts: worth("hr", PAYS.hr[1]) }, a); break; }
-      put(W.r - .4, z); out.hit = out.pts.length - 1; if (air === true || out.pts.length && z > 3) { if (!out.score || air === true) { pay({ id: "wall", name: PAYS.wall[0], pts: worth("wall", PAYS.wall[1]) }, out.hit); out.call = "wall"; } } for (let s = dt, y = z; y > 0; s += dt) { y = z - 16.1 * s * s; put(W.r - .4 - 9 * s, Math.max(0, y)); } break;
+      if (z > W.h && (air === true || kind === "target")) { const T2 = trip(h), a = out.pts.length; out.cut = a; out.call = "over"; if (air === true) { out.pts.push(...T2.pts.slice(T2.cut)); } else for (let s = 0; s < 60 && z > 0; s++) { vz -= 32.174 * dt; r += vr * dt; z += vz * dt; put(r, Math.max(0, z)); } if (out.pts.length === a) put(r, z); if (kind === "ripken") { const far = T2.both || !W.real; pay({ id: "hr", name: RIPKEN[far ? "back" : "front"][0], pts: far ? worth("rback", 5) : worth("rfront", 3) }, a); out.both = T2.both; } else pay({ id: "hr", name: PAYS.hr[0], pts: kind === "homer" ? 1 : worth("hr", PAYS.hr[1]) }, a); break; }
+      put(W.r - .4, Math.min(z, W.h)); out.hit = out.pts.length - 1; if (kind !== "target") { if (kind === "ripken" && worth("rroll", 1)) pay({ id: "wall", name: RIPKEN.roll[0], pts: worth("rroll", 1) }, out.hit); if (air === true) out.call = "wall"; } else if (air === true || out.pts.length && z > 3) { if (!out.score || air === true) { pay({ id: "wall", name: PAYS.wall[0], pts: worth("wall", PAYS.wall[1]) }, out.hit); out.call = "wall"; } } for (let s = dt, y = z; y > 0; s += dt) { y = z - 16.1 * s * s; put(W.r - .4 - 9 * s, Math.max(0, y)); } break;
     }
     put(r, z);
   }
   if (out.score && out.call === "in") out.call = "target";
-  out.text = out.score ? out.marks.map(m => m.name).join(" and ") + `, ${out.score} points` : "No target, no points"; out.secs = out.pts.length * dt;
+  out.text = kind === "homer" ? (out.score ? "Home run!" : out.call === "wall" ? "Off the wall. So close!" : "Stayed in the park") : kind === "ripken" ? (out.score ? `${out.marks.at(-1).name}, ${plural(out.score, "point", "points")}` : "Short of the fence") : out.score ? out.marks.map(m => m.name).join(" and ") + `, ${out.score} points` : "No target, no points"; out.secs = out.pts.length * dt;
   if (rides.size > 2000) rides.clear(); rides.set(key, out); return out;
 }
 /* ---------- simulated fielders ----------
@@ -450,7 +471,7 @@ const PACE = { run: [5, 9, 14], wait: [.5, .4, .7], reach: [1.8, 2.8, 3], air: [
 const DIA = () => cityOf(onNow)?.base || 60, RUNS = () => DIA() === 70 ? [4.7, 8.8, 12.9, 17.2] : PACE.bases;
 /* The infield is drawn smaller than the 60 foot diamond kids really play on, while the ball keeps its real speed, so infielders cover less of the drawn ground here. */
 const menOn = () => !!(db.cfg.men || db.cfg.game) && !derbyOn() && isMini();   /* a game always has them */
-function stand() { const b = park()[3], k = b / 90, own = cityOf(onNow)?.own, C = cityOf(onNow); return MEN.map(([name, deg, r, kind], i) => { const [x, y] = i ? i === 1 ? [0, -4] : pol(own ? (kind === 2 ? (own !== 2 ? 157 : fence(deg) - 32) : r * (own === 1 ? .67 : .58)) : Math.min(r * k, fence(deg) - 13), deg) : [0, own ? C.mound + 1 : b * .67 + 1]; const [tall, run, arm, miss, wide, look] = kidsOn() ? NINE[i] : [58, 1, 1, 0, 1, -1]; return { name, kind, x, y, tall, run, arm, miss, wide, look }; }); }
+function stand() { const b = park()[3], k = b / 90, own = cityOf(onNow)?.own, C = cityOf(onNow); return MEN.map(([name, deg, r, kind], i) => { const [x, y] = i ? i === 1 ? [0, -4] : pol(own ? (kind === 2 ? Math.min(own !== 2 ? 157 : 1e3, fence(deg) - 32) : Math.min(r * (own === 1 ? .67 : .58), fence(deg) - 8)) : Math.min(r * k, fence(deg) - 13), deg) : [0, own ? C.mound + 1 : b * .67 + 1]; const [tall, run, arm, miss, wide, look] = kidsOn() ? NINE[i] : [58, 1, 1, 0, 1, -1]; return { name, kind, x, y, tall, run, arm, miss, wide, look }; }); }
 /* The nine: how tall in inches, how fast against the average, how strong an arm, how often a ball gets away against the average, how broad, and a look.
    All made up. Heights run from 4 foot 6 to 5 foot 2, the usual span at 11 and 12. */
 const NINE = [[60, .95, 1.08, 1, 1.05, 0], [57, .85, 1.05, 1, 1.12, 1], [62, .86, .96, .85, 1.12, 2], [54, 1.08, .9, .95, .9, 3], [59, 1.12, 1.08, .8, .96, 4], [60, .95, 1.1, 1.1, 1.06, 5], [56, .95, .94, 1.35, 1, 6], [58, 1.14, 1.04, .9, .94, 7], [55, .88, .9, 1.4, .98, 8]];
@@ -462,7 +483,7 @@ const slip = (m, mph, ran, air) => m.kind === 2 && !air ? 0 : Math.min(.5, m.mis
 const plays = new Map();
 const whereMen = (men, t) => (men || stand().map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 }))).map(m => { const leg = (x0, y0, q) => { const u = Math.max(0, Math.min(1, (t - q.t0) / Math.max(.01, q.t1 - q.t0))); return { x: x0 + (q.x1 - x0) * u, y: y0 + (q.y1 - y0) * u }; }; return m.b && t > m.b.t0 ? leg(m.x1, m.y1, m.b) : leg(m.x0, m.y0, m); });
 function play(h) {
-  const T = trip(h), key = [h.id, dir(h), parkKey(), airF(), kidsOn()].join("/"); if (plays.has(key)) return plays.get(key);
+  const T = trip(h), key = [h.id, dir(h), shape(), airF(), kidsOn()].join("/"); if (plays.has(key)) return plays.get(key);
   const S = stand(), KID = kidsOn(), roll = dice(h), still = S.map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 })); let out;
   if (T.call === "over" || T.call === "foul") out = { ...T, men: still, base: T.call === "over" ? 4 : 0 };
   else {
@@ -544,27 +565,46 @@ const line = hs => { const a = hs.filter(h => drawn(h) && !h.g).map(play).filter
 
 /* The hit the way the screen shows it: a derby swing rides on to the targets, fielders chase it when they're on, any other hit just flies. */
 const show = h => h.g ? ride(h) : h !== demo && menOn() ? play(h) : trip(h);
+/* The All Star derby's clock belongs to the round. c: { on: running since, used: ms before that, outs: timeouts left, secs, end: when it ran out }.
+   A ball hit just before the end is read a moment later, so it still counts for a couple of seconds. */
+const LAST = 2000, ripkenOn = () => derbyOn() && derbyKind() === "ripken", clocked = () => { const r = openRound(); return r?.c && ripkenOn() ? r : null; };
+const clockLeft = (r, now = Date.now()) => r.c.end ? 0 : Math.max(0, r.c.secs * 1000 - r.c.used - (r.c.on ? now - r.c.on : 0)), mmss = ms => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const inTime = (r, t) => !r?.c || (r.c.end ? t <= r.c.end + LAST : !r.c.on || r.c.secs * 1000 - r.c.used - (t - r.c.on) > -LAST);
+let clockT = 0;
+/* Only the numbers change, so a hit that's flying is never disturbed. */
+function runClock() {
+  const r = clocked(); if (!r || r.c.end || !r.c.on) { clearInterval(clockT); clockT = 0; return; }
+  const go = () => { const r = clocked(); if (!r || r.c.end || !r.c.on) { clearInterval(clockT); clockT = 0; return; } const ms = clockLeft(r); if (ms <= 0) { r.c.end = r.c.on + r.c.secs * 1000 - r.c.used; r.c.used = r.c.secs * 1000; r.c.on = 0; save(); horn(); clockFace(); if (!(tvOn && hot && anim)) draw(); return; } clockFace(); };
+  if (!clockT) clockT = setInterval(go, 200); go();
+}
+const clockSays = r => r.c.end ? "Time!" : mmss(clockLeft(r)), clockLook = r => r.c.end ? "end" : !r.c.on ? "stop" : clockLeft(r) <= 10500 ? "low" : "";
+function clockFace() { const r = clocked(); if (r) for (const e of document.querySelectorAll("[data-clk]")) { const t = clockSays(r), k = clockLook(r); if (e.firstChild.textContent !== t) e.firstChild.textContent = t; if (e.dataset.clk !== k) e.dataset.clk = k; } }
+const clockBox = r => `<b>${clockSays(r)}</b><small>${r.c.end ? `${plural(turnOf(r.p).score, "point", "points")}` : r.c.on ? "on the clock" : "timeout"}</small>`;
+const clockKeys = r => r.c.end ? "" : r.c.on ? r.c.outs > 0 ? `<button data-act="timeout">Timeout</button>` : "" : `<button class="go" data-act="timein">Go</button>`;
+/* A short buzzer when time runs out, if sound is on. */
+function horn() { if (!soundOn() || !tvOn || !SND.ac || !SND.out) return; try { const n = SND.ac.currentTime, v = SND.ac.createGain(); v.gain.setValueAtTime(0, n); v.gain.linearRampToValueAtTime(.35, n + .02); v.gain.setValueAtTime(.35, n + .75); v.gain.linearRampToValueAtTime(0, n + .9); v.connect(SND.out); for (const f of [233, 277, 349]) { const o = SND.ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(v); o.start(n); o.stop(n + .95); } } catch (e) {} }
 /* Swings belong to a turn. A turn ends after its number of swings, and the next swing starts a new one. */
 const swingsOf = (p, k) => db.hits.filter(h => h.g && h.g === derby().id && h.p === p && (k == null || h.k === k));
-function turnOf(p) { const a = swingsOf(p); if (!a.length) return { k: 1, n: 0, score: 0, done: false }; const k = Math.max(...a.map(h => h.k)), b = a.filter(h => h.k === k); return { k, n: b.length, score: b.reduce((s, h) => s + (h.pts || 0), 0), done: SWINGS() > 0 && b.length >= SWINGS() }; }
+function turnOf(p) { const a = swingsOf(p), r = clocked(); if (r && r.p === p) { const b = a.filter(h => h.k === r.k); return { k: r.k, n: b.length, score: b.reduce((s, h) => s + (h.pts || 0), 0), done: !!r.c.end }; } if (!a.length) return { k: 1, n: 0, score: 0, done: false }; const k = Math.max(...a.map(h => h.k)), b = a.filter(h => h.k === k); return { k, n: b.length, score: b.reduce((s, h) => s + (h.pts || 0), 0), done: SWINGS() > 0 && b.length >= SWINGS() }; }
 function bestTurn(p) { const s = {}; for (const h of swingsOf(p)) s[h.k] = (s[h.k] || 0) + (h.pts || 0); const v = Object.values(s); return v.length ? Math.max(...v) : null; }
-function enter(h) { delete h.g; delete h.k; delete h.pts; const t = turnOf(h.p); h.g = derby().id; h.k = t.done ? t.k + 1 : t.k; h.pts = drawn(h) ? ride(h).score : 0; }
+function enter(h) { delete h.g; delete h.k; delete h.pts; const t = turnOf(h.p); const r = ripkenOn() ? (db.rounds || []).find(r => r.id === h.n) : null; h.g = derby().id; h.k = r?.k ?? (t.done ? t.k + 1 : t.k); delete h.late; if (r && !inTime(r, h.t)) h.late = 1; h.pts = drawn(h) ? ride(h).score : 0; }
 const ranks = () => db.players.map(p => ({ p, top: bestTurn(p.id) })).filter(x => x.top != null).sort((a, b) => b.top - a.top);
 function pen(cv) { const w = cv.clientWidth, h = cv.clientHeight, q = Math.min(3, devicePixelRatio || 1); if (cv.width !== Math.round(w * q) || cv.height !== Math.round(h * q)) { cv.width = Math.round(w * q); cv.height = Math.round(h * q); } const c = cv.getContext("2d"); c.setTransform(q, 0, 0, q, 0, 0); c.clearRect(0, 0, w, h); return [c, w, h]; }
 function chart(cv, hits, hot, tint) {
   const [c, w, h] = pen(cv); if (!w || !h) return;
-  const mini = isMini(), F = mini ? 200 : Math.max(fence(0), fence(45)), far = Math.max(F * 1.1, Math.min(F * 1.4, 1.08 * Math.max(0, ...hits.filter(drawn).map(x => fly(x).ft)))), k = Math.min((h - 26) / far, (w - 16) / (2 * pol(fence(-45), 45)[0] * 1.06)), P = ([x, y]) => [w / 2 + x * k, h - 14 - y * k];
+  const real = d => realAt(d).r, mini = isMini(), F = mini ? 200 * sizeNow : Math.max(fence(0), fence(45)), far = Math.max(F * 1.1, Math.min(F * 1.4, 1.08 * Math.max(0, ...hits.filter(drawn).map(x => fly(x).ft)))), k = Math.min((h - 26) / far, (w - 16) / (2 * pol(real(-45), 45)[0] * 1.06)), P = ([x, y]) => [w / 2 + x * k, h - 14 - y * k];
   const line = (pts, close) => { c.beginPath(); pts.forEach((p, i) => { const q = P(p); i ? c.lineTo(...q) : c.moveTo(...q); }); if (close) c.closePath(); };
-  const arc = []; for (let d = -45; d <= 45; d += mini ? .6 : 3) arc.push(pol(fence(d), d));
+  const arc = []; for (let d = -45; d <= 45; d += mini ? .6 : 3) arc.push(pol(real(d), d));
   line([[0, 0], ...arc], true); c.fillStyle = "#2f7d4f"; c.fill();
   c.save(); c.clip(); for (let r = 0; r < far; r += 50) if (r / 50 % 2) { c.beginPath(); c.arc(...P([0, 0]), (r + 50) * k, 0, 7); c.arc(...P([0, 0]), r * k, 0, 7, true); c.fillStyle = "#ffffff0f"; c.fill(); }
   const b = park()[3]; c.beginPath(); c.arc(...P([0, b * .7]), b * 1.02 * k, 0, 7); c.fillStyle = "#b9814f"; c.fill();
   line([[0, b * .12], pol(b * .92, 41), [0, b * 1.3], pol(b * .92, -41)], true); c.fillStyle = "#2f7d4f"; c.fill(); c.restore();
-  c.strokeStyle = "#f1f5f9"; c.lineWidth = 2; line([pol(fence(-45), -45), [0, 0], pol(fence(45), 45)]); c.stroke();
+  c.strokeStyle = "#f1f5f9"; c.lineWidth = 2; line([pol(real(-45), -45), [0, 0], pol(real(45), 45)]); c.stroke();
   c.strokeStyle = "#fbbf24"; c.lineWidth = 4; line(arc); c.stroke();
-  if (onNow === "mini") { c.strokeStyle = "#0f4a30"; c.lineWidth = 9; line([pol(fence(-45), -45), pol(fence(-8.04), -8.04)]); c.stroke(); c.strokeStyle = "#fbbf24"; c.lineWidth = 2; c.stroke(); }
+  if (onNow === "mini") { c.strokeStyle = "#0f4a30"; c.lineWidth = 9; line([pol(real(-45), -45), pol(real(-8.04), -8.04)]); c.stroke(); c.strokeStyle = "#fbbf24"; c.lineWidth = 2; c.stroke(); }
   c.fillStyle = "#fff"; for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y] = P(p); c.save(); c.translate(x, y); c.rotate(Math.PI / 4); c.fillRect(-3.5, -3.5, 7, 7); c.restore(); }
-  c.font = "600 13px 'DM Sans',sans-serif"; c.textAlign = "center"; c.fillStyle = "#f1f5f9"; for (const [d, x, y] of mini ? [[-45, -8, -14], [MINIWALL.reduce((a, b) => b.r > a.r ? b : a).d, 0, -9], [45, 27, -4]] : [[0, 0, -7]]) { const p = P(pol(fence(d), d)); c.fillText(Math.round(fence(d)) + " ft", p[0] + x, p[1] + y); }
+  c.font = "600 13px 'DM Sans',sans-serif"; c.textAlign = "center"; c.fillStyle = "#f1f5f9"; for (const [d, x, y] of mini ? [[-45, -8, -14], [MINIWALL.reduce((a, b) => b.r > a.r ? b : a).d, 0, -9], [45, 27, -4]] : [[0, 0, -7]]) { const p = P(pol(real(d), d)); c.fillText(Math.round(real(d)) + " ft", p[0] + x, p[1] + y); }
+  if (closer()) { const l = []; for (let d = -45; d <= 45; d += 1) if (closer() < real(d) - 2) l.push(pol(closer(), d)); if (l.length > 1) { c.strokeStyle = "#ff8a3d"; c.lineWidth = 3; line(l); c.stroke(); } }
   const lim = far * 1.15;
   for (const x of hits.filter(drawn)) {
     const f = fly(x), r = Math.min(trip(x).call === "wall" ? fence(dir(x)) : f.ft, lim), me = hot && x.id === hot.id, d = Math.max(-80, Math.min(80, dir(x)));
@@ -614,18 +654,19 @@ function room(cv, w, h) {
 function mini3d(cv, hits, hot, frac) {
   const [c, w, h] = pen(cv), boston = parkKey() === "mini", city = cityOf(onNow); if (!w || !h) return;
   const E = [0, -66, 34], look = [0, 100, 9], f = look.map((v, i) => v - E[i]), n = Math.hypot(...f), fw = f.map(v => v / n), up = [0, -fw[2], fw[1]], { mid, size: zoom } = room(cv, w, h);
-  const P = ([x, y, z = 0]) => { const a = y - E[1], b = z - E[2], s = zoom / Math.max(2, a * fw[1] + b * fw[2]); return [w / 2 + (x - E[0]) * s, mid - (a * up[1] + b * up[2]) * s, s]; };
+  const P0 = ([x, y, z = 0]) => { const a = y - E[1], b = z - E[2], s = zoom / Math.max(2, a * fw[1] + b * fw[2]); return [w / 2 + (x - E[0]) * s, mid - (a * up[1] + b * up[2]) * s, s]; };
+  const P = sizeNow === 1 ? P0 : p => P0(p.map(big));   /* a park played smaller fills the picture just the same */
   const trace = (g, pts, close) => { g.beginPath(); pts.forEach((p, i) => { const q = P(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); if (close) g.closePath(); };
   const paint = (g, pts, color) => { trace(g, pts, true); g.fillStyle = color; g.fill(); };
   const stroke = (g, pts, color, wide) => { trace(g, pts); g.strokeStyle = color; g.lineWidth = wide; g.stroke(); };
 
   function back(g) {
     let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    const hz = P([0, 4000, 0])[1], sky = g.createLinearGradient(0, 0, 0, hz); sky.addColorStop(0, "#0a1a33"); sky.addColorStop(.65, "#2b4f74"); sky.addColorStop(1, "#c98a5e"); g.fillStyle = sky; g.fillRect(0, 0, w, hz + 1);
-    g.fillStyle = "#121b2b"; g.fillRect(0, hz, w, h - hz); const gy = P([0, 96, 0])[1]; g.fillStyle = "#1c5236"; g.fillRect(0, gy, w, h - gy);
-    if (city?.own) { for (let i = 0; i < 260; i++) { const x = -330 + rnd() * 660, far = 330 - i * .45, a = P([x, far, 0]), b = P([x, far, 26 + rnd() * 22]), pine = i % 6 === 0; if (x > 40 && x < 210 && far < 300) continue; g.fillStyle = pine ? "#23412a" : ["#6b5f55", "#7b6e62", "#5c5249"][i % 3]; g.beginPath(); if (pine) { g.moveTo(b[0], b[1]); g.lineTo(a[0] + 7 * a[2], a[1]); g.lineTo(a[0] - 7 * a[2], a[1]); } else g.ellipse(a[0], (a[1] + b[1]) / 2, 7 * a[2], (a[1] - b[1]) / 2, 0, 0, 7); g.fill(); } }
-    else for (let x = -420; x < 420;) { const wide = 24 + rnd() * 34, tall = 26 + rnd() * 30, a = P([x, 380, 0]), b = P([x + wide, 380, tall]); g.fillStyle = "#1a2436"; g.fillRect(a[0], b[1], b[0] - a[0], a[1] - b[1]); g.fillStyle = "#ffd98a66"; for (let i = 0; i < 9; i++) g.fillRect(a[0] + rnd() * (b[0] - a[0] - 2), b[1] + 3 + rnd() * (a[1] - b[1]) * .6, 1.6, 1.6); x += wide + 3; }
-    for (const [x, y] of city?.own ? [] : [[-150, 215], [-58, 262], [70, 268], [158, 205]]) { const a = P([x, y, 0]), b = P([x, y, 74]), s = b[2]; g.strokeStyle = "#27394a"; g.lineWidth = Math.max(1.5, 1.2 * s); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    const hz = P0([0, 4000, 0])[1], sky = g.createLinearGradient(0, 0, 0, hz); sky.addColorStop(0, "#0a1a33"); sky.addColorStop(.65, "#2b4f74"); sky.addColorStop(1, "#c98a5e"); g.fillStyle = sky; g.fillRect(0, 0, w, hz + 1);
+    g.fillStyle = "#121b2b"; g.fillRect(0, hz, w, h - hz); const gy = P0([0, 96, 0])[1]; g.fillStyle = "#1c5236"; g.fillRect(0, gy, w, h - gy);
+    if (city?.own) { for (let i = 0; i < 260; i++) { const x = -330 + rnd() * 660, far = 330 - i * .45, a = P0([x, far, 0]), b = P0([x, far, 26 + rnd() * 22]), pine = i % 6 === 0; if (x > 40 && x < 210 && far < 300) continue; g.fillStyle = pine ? "#23412a" : ["#6b5f55", "#7b6e62", "#5c5249"][i % 3]; g.beginPath(); if (pine) { g.moveTo(b[0], b[1]); g.lineTo(a[0] + 7 * a[2], a[1]); g.lineTo(a[0] - 7 * a[2], a[1]); } else g.ellipse(a[0], (a[1] + b[1]) / 2, 7 * a[2], (a[1] - b[1]) / 2, 0, 0, 7); g.fill(); } }
+    else for (let x = -420; x < 420;) { const wide = 24 + rnd() * 34, tall = 26 + rnd() * 30, a = P0([x, 380, 0]), b = P0([x + wide, 380, tall]); g.fillStyle = "#1a2436"; g.fillRect(a[0], b[1], b[0] - a[0], a[1] - b[1]); g.fillStyle = "#ffd98a66"; for (let i = 0; i < 9; i++) g.fillRect(a[0] + rnd() * (b[0] - a[0] - 2), b[1] + 3 + rnd() * (a[1] - b[1]) * .6, 1.6, 1.6); x += wide + 3; }
+    for (const [x, y] of city?.own ? [] : [[-150, 215], [-58, 262], [70, 268], [158, 205]]) { const a = P0([x, y, 0]), b = P0([x, y, 74]), s = b[2]; g.strokeStyle = "#27394a"; g.lineWidth = Math.max(1.5, 1.2 * s); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
       const glow = g.createRadialGradient(b[0], b[1], 0, b[0], b[1], 22 * s); glow.addColorStop(0, "#fff6d8aa"); glow.addColorStop(1, "#fff6d800"); g.fillStyle = glow; g.fillRect(b[0] - 22 * s, b[1] - 22 * s, 44 * s, 44 * s); g.fillStyle = "#fffbe8"; for (let r = 0; r < 3; r++) for (let k = -3; k <= 3; k++) { g.beginPath(); g.arc(b[0] + k * 1.9 * s, b[1] + (r - 1) * 1.9 * s, .72 * s, 0, 7); g.fill(); } }
     /* seats behind the outfield wall */
     const out = (a, b, d0, d1, z0, z1, seat, rows) => {
@@ -642,15 +683,16 @@ function mini3d(cv, hits, hot, frac) {
     /* low fence down both lines */
     for (const side of [-1, 1]) { const R = (side < 0 ? MINIWALL[0] : MINIWALL.at(-1)).r, on = (t, d, z) => { const [x, y] = pol(R * t, 45 * side), k = Math.SQRT1_2; return [x + side * k * d, y - k * d, z]; }; paint(g, [on(1, 9, 0), on(-.12, 17, 0), on(-.12, 17, 2), on(1, 9, 2)], "#143d29"); stroke(g, [on(1, 9, 2), on(-.12, 17, 2)], "#fbbf24", 1.5); }
   }
+  const own_ = d => realAt(d).r;
   function front(g) {
-    const arc = [], inner = []; for (let d = -45; d <= 45; d += .6) { const r = fence(d); arc.push(pol(r, d)); inner.push(pol(r - 7, d)); }
-    paint(g, [[0, -9], pol(fence(-45), -45).map((v, i) => v + (i ? -5 : -5)), pol(fence(-45), -45), ...arc, pol(fence(45), 45).map((v, i) => v + (i ? -5 : 5))], "#a8744a");
+    const arc = [], inner = []; for (let d = -45; d <= 45; d += .6) { const r = own_(d); arc.push(pol(r, d)); inner.push(pol(r - 7, d)); }
+    paint(g, [[0, -9], pol(own_(-45), -45).map((v, i) => v + (i ? -5 : -5)), pol(own_(-45), -45), ...arc, pol(own_(45), 45).map((v, i) => v + (i ? -5 : 5))], "#a8744a");
     paint(g, [[0, 0], ...inner], "#2f8049");
     g.save(); trace(g, [[0, 0], ...inner], true); g.clip(); for (let d = -45; d < 45; d += 15) paint(g, [[0, 0], pol(230, d), pol(230, d + 7.5)], "#ffffff0d"); for (let r = 60; r < 220; r += 30) { const o = [], q = []; for (let d = -45; d <= 45; d += 3) { o.push(pol(r, d)); q.unshift(pol(r + 15, d)); } paint(g, [...o, ...q], "#0000000f"); } g.restore();
     const b = park()[3], ring = (cy, r) => { const o = []; for (let a = 0; a < 6.3; a += .15) o.push([Math.cos(a) * r, cy + Math.sin(a) * r]); return o; };
     g.save(); trace(g, [[0, -9], pol(b * 2.6, -48), pol(b * 2.6, 48)], true); g.clip(); paint(g, ring(b * .67, b * 1.055), "#b27a4c"); g.restore();
     paint(g, [[0, b * .16], pol(b * .92, 41), [0, b * 1.3], pol(b * .92, -41)], "#2f8049"); paint(g, ring(0, b * .14), "#b27a4c"); paint(g, ring(b * .67, b * .1), "#b27a4c");
-    stroke(g, [pol(fence(-45), -45), [0, 0], pol(fence(45), 45)], "#f1f5f9", 2);
+    stroke(g, [pol(own_(-45), -45), [0, 0], pol(own_(45), 45)], "#f1f5f9", 2);
     for (const p of [[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)]) { const [x, y, s] = P(p); g.fillStyle = "#fff"; g.beginPath(); g.ellipse(x, y, Math.max(2.5, 1.2 * s), Math.max(1.3, .5 * s), 0, 0, 7); g.fill(); }
     /* walls */
     const tint = ["#2d6e4c", "#1d5239", "#174630", "#235e41"], face = (a, b, lo, hi, u0, u1) => { const [ax, ay] = pol(a.r, a.d), [bx, by] = pol(b.r, b.d), at = (u, v) => [ax + (bx - ax) * u, ay + (by - ay) * u, (a.h1 + (b.h0 - a.h1) * u) * v]; return [at(u0, lo), at(u1, lo), at(u1, hi), at(u0, hi)]; };
@@ -665,7 +707,7 @@ function mini3d(cv, hits, hot, frac) {
     }
     for (const s of [MINIWALL[0], MINIWALL.at(-1)]) { const [x, y] = pol(s.r, s.d); stroke(g, [[x, y, 0], [x, y, s.d < 0 ? 34 : 22]], "#fbbf24", Math.max(2, 3 * px)); }
   }
-  const has = canLayer, key = [parkKey(), w, h, cv.width, r0(mid), r0(zoom)].join();
+  const has = canLayer, key = [shape(), w, h, cv.width, r0(mid), r0(zoom)].join();
   if (has && (!set || set.key !== key)) { const make = fn => { const o = newLayer(cv.width, cv.height), g = o.getContext("2d"); g.setTransform(cv.width / w, 0, 0, cv.height / h, 0, 0); g.lineJoin = "round"; fn(g); return o; }; set = { key, back: make(back), front: make(front) }; }
   const layer = k => has ? c.drawImage(set[k], 0, 0, w, h) : (k === "back" ? back : front)(c);
   const dot = (p, big) => { const q = P(p); if (q[0] < 0 || q[0] > w || q[1] > h) return; c.beginPath(); c.ellipse(q[0], q[1], big ? 10 : 5, big ? 6 : 3, 0, 0, 7); if (big) { c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.stroke(); } else { c.fillStyle = "#fbbf24dd"; c.fill(); } };
@@ -680,7 +722,8 @@ function mini3d(cv, hits, hot, frac) {
   layer("back");
   for (const t of others) if (t.cut < Infinity) dot(t.pts.at(-1));
   if (past) { red(pts.slice(T.cut - 1)); if (done) dot(pts.at(-1), true); ball(); }
-  layer("front"); if (game) signs(T ? T.marks || [] : [], n1);
+  layer("front"); if (closer()) { const n = closer(), up = [], low = []; for (let d = -45; d <= 45; d += 1.5) if (n < own_(d) - 2) { up.push([...pol(n, d), NEARTALL]); low.unshift(pol(n, d)); } if (up.length > 1) { paint(c, [...up, ...low], "#ff6a1388"); stroke(c, up, "#ffd21f", 2.5); const q = P([0, n, NEARTALL / 2]); if (n < own_(0) - 2) { c.font = `400 ${Math.max(11, 3.4 * q[2])}px 'Bebas Neue',Impact,sans-serif`; c.textAlign = "center"; c.fillStyle = "#fff"; c.fillText(n + " FT", q[0], q[1] + 1.2 * q[2]); } } }
+  if (game) signs(T ? T.marks || [] : [], n1);
   for (const t of others) if (t.cut === Infinity) dot(t.pts[t.hit || t.pts.length - 1]);
   if (T && T.men || menOn() && !demo) for (const m of cast(T && T.men, T ? frac * T.secs : 0, hot && T && frac < 1 ? whereRun(runs(hot), frac * T.secs) : standing())) { const [x, y, k] = P([m.x, m.y, 0]), s = Math.max(5, 8 * k) * m.tall / 58, w = m.wide; c.fillStyle = "#0007"; c.beginPath(); c.ellipse(x, y, s * .4, s * .16, 0, 0, 7); c.fill(); c.fillStyle = "#e8ecf2"; c.fillRect(x - s * .17 * w, y - s * .5, s * .34 * w, s * .5); c.fillStyle = m.shirt; c.fillRect(x - s * .22 * w, y - s * .85, s * .44 * w, s * .42); c.fillStyle = m.skin; c.beginPath(); c.arc(x, y - s * .97, s * .15, 0, 7); c.fill(); c.fillStyle = m.hat; c.fillRect(x - s * .16, y - s * 1.14, s * .32, s * .13); if (m.runner) { c.strokeStyle = "#fff"; c.lineWidth = Math.max(1, s * .05); c.strokeRect(x - s * .22 * w, y - s * .85, s * .44 * w, s * .42); } }
   if (T) { stroke(c, pts.slice(0, cut).map(p => [p[0], p[1], 0]), "#0007", 3); red(pts.slice(0, cut)); if (!past) { if (done) dot(pts.at(-1), true); ball(); } if (T.hit && pts.length > T.hit) { const q = P(T.pts[T.hit]); c.strokeStyle = "#fbbf24"; c.lineWidth = 3; c.beginPath(); c.arc(q[0], q[1], 8, 0, 7); c.stroke(); } }
@@ -710,21 +753,22 @@ const names = () => { const T = tonight(), gone = lap()?.gone || []; return (T ?
 const seg = (key, on, list, name) => `<div class="seg" role="group" aria-label="${name}">${list.map(([k, n]) => `<button type="button" data-${key}="${k}" aria-pressed="${k === on}">${n}</button>`).join("")}</div>`;
 /* Who's up, their round, and what just happened, in one box. */
 function upBox(p) {
-  const r = openRound(), L = lap(), mine = r && r.p === p?.id, n = mine ? hitsIn(r).length : 0, u = mayUndo(), done = u && player(u.p), hs = u ? hitsIn(u) : [], g = mine ? r.g : null, d = derbyOn() && p ? turnOf(p.id) : null, b = d && bestTurn(p.id);
+  const r = openRound(), L = lap(), mine = r && r.p === p?.id, n = mine ? hitsIn(r).length : 0, u = mayUndo(), done = u && player(u.p), hs = u ? hitsIn(u) : [], g = mine ? r.g : null, d = derbyOn() && p ? turnOf(p.id) : null, b = d && bestTurn(p.id), K = mine && clocked();
   const nx = coming(), two = bySides(), S = two && score(), at = two && p ? sideIn(p.id) : null;
   return `${two ? `<div class="vs">${SIDES.map((n, d) => `<div class="s${d}${at === d ? " on" : ""}"><span>${n}</span><b>${S[d]}</b><small>${plural(sideRounds(d).filter(r => r.e).length, "turn", "turns")}${at === d ? ", up now" : ""}</small></div>`).join("")}</div>` : ""}<div class="lab"><b>Who's up</b><span>${two ? "Every base is a point" : L ? `${L.no > 1 ? `Time ${L.no}, ` : ""}${L.gone.length} of ${L.gone.length + L.left.length} gone` : ""}</span><button class="txt" data-act="lineup">Edit</button></div>
   <div class="names${(tonight() || db.players).length > 6 ? " many" : ""}">${names()}</div>
   ${g ? `<div class="count" role="status"><b>${g.b}-${g.s}</b>${runnersOn() ? diamond(basesNow(g)) : ""}<span>${g.ask ? "Where did that go?" : g.last ? esc(g.last) : "The count"}<small>${g.ask ? "The R10 couldn't tell. Pick one." : gameLine(g)}</small></span>${g.was.length ? `<button class="txt" data-act="gameback">Undo</button>` : ""}</div><div class="keys">${gameKeys(g)}</div>` : ""}
-  ${d ? `<div class="trio"><div><b>${d.score}</b><span>this turn</span></div><div><b>${left(d)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>` : ""}
+  ${K ? `<div class="count clkr" role="timer"><span class="clkk" data-clk="${clockLook(K)}">${clockBox(K)}</span><div class="keys one">${clockKeys(K)}</div></div>` : ""}${d ? `<div class="trio"><div><b>${d.score}</b><span>${unit(d.score)}</span></div><div><b>${left(d)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>` : ""}
   ${!p ? `<p class="dim">Tap who's up.</p>` : mine ? `<button class="rnd end" data-act="roundend">End ${esc(p.name)}'s round<small>${g ? gameLine(g) : plural(n, "hit", "hits")}</small></button>`
-    : `<div class="go2"><button class="rnd go" data-act="roundstart">Start ${esc(p.name)}'s round</button>${L && (two ? tonight().filter(x => x.d === at).length > 1 : L.left.includes(p.id) && L.left.length > 1) ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
+    : `<div class="go2"><button class="rnd go" data-act="roundstart">Start ${esc(p.name)}'s ${ripkenOn() ? "clock" : "round"}</button>${L && (two ? tonight().filter(x => x.d === at).length > 1 : L.left.includes(p.id) && L.left.length > 1) ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
   ${p && nx.length ? `<div class="soon"><span>Coming up</span><ol>${nx.map(x => `<li${two ? ` class="s${sideIn(x)}"` : ""}>${esc(player(x).name)}</li>`).join("")}</ol></div>` : ""}
   ${done ? `<div class="did"><span><b>${esc(done.name)}'s round is done</b><small>${[u.g && gameLine(u.g), u.d != null && u.g && `${plural(points(u), "point", "points")} for ${SIDES[u.d]}`, hs.length && `${plural(hs.length, "hit", "hits")}, top ${r1(Math.max(...hs.map(h => h.mph)))} mph`].filter(Boolean).join(". ")}${hs.length && batOne(hs, done) !== "" ? `. ${esc(cap(batSum(hs, done)))}` : ""}</small></span>${hs.length ? `<button data-act="roundlook">Recap</button>` : ""}<button data-act="roundback">Undo</button></div>${hs.length && batOne(hs, done) === "" ? `<div class="ask"><span>What bat did ${esc(done.name)} use?</span>${batChips(done, null, `${u.s}|${done.id}|${u.id}`)}</div>` : ""}` : ""}
   ${p ? `<div class="bats"><span>${esc(p.name)}'s bat</span><button class="txt" data-bats="${p.id}">Edit bats</button></div>${batChips(p, batKey(p, p))}` : ""}`;
 }
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
 const callLine = h => `<p class="call ${show(h).call}">${show(h).text}</p>`;
-const left = t => SWINGS() ? (t.done ? "Done" : `${SWINGS() - t.n} left`) : `${t.n} taken`;
+const unit = n => derbyKind() === "homer" ? n === 1 ? "home run" : "home runs" : n === 1 ? "point" : "points";
+const left = t => SWINGS() ? (t.done ? "Done" : `${SWINGS() - t.n} left`) : `${t.n}`;
 /* An iPhone that has never read a hit gets the way to connect first, right on the opening screen. */
 const firstUp = () => isApple && canBT && !practice && !live.on && live.state !== "busy" && !db.hits.length;
 const manual = `<button data-act="manual">Type a hit in</button>`;
@@ -956,14 +1000,23 @@ function watchBox() {
   <p class="dim small">The watch also gets the names and hits from your last 20 nights. Only that watch can see any of it, and Turn off or Remove takes it all back. ${practice ? "Pretend mode is on, so the watch gets the pretend swings." : "To try it without the R10, turn on Pretend mode below, tap the light, start a session, and tap Pretend swing."}</p>`);
 }
 /* Picking a park lives in parks.js, which loads the first time it's wanted. If it can't, a plain list does the job. */
-const nameOf = k => PARKS[k][0], parkRow = cls => { const k = parkKey(), real = isMini(); return `<button class="prow${cls ? " " + cls : ""}" data-act="park">${real ? `<i class="pic" style="background-image:url(parks/${k}.webp)"></i>` : ""}<span><small>Park</small><b>${esc(nameOf(k))}</b></span><em>Change</em></button>`; };
+const nameOf = k => PARKS[k][0], parkRow = cls => { const k = parkKey(), real = isMini(); return `<button class="prow${cls ? " " + cls : ""}" data-act="park">${real ? `<i class="pic" style="background-image:url(parks/${k}.webp)"></i>` : ""}<span><small>Park</small><b>${esc(nameOf(k))}</b></span><em>Change</em></button>${real ? `<button class="frow" data-act="fence"><span>Fence</span><b>${esc(fenceSays())}</b><em>Change</em></button>` : ""}`; };
+/* A closer fence, or the whole MLB park smaller. */
+const fenceSays = short => { const n = +db.cfg.fence || 0, k = Math.round(200 * sizeNow); return [n && `${n} ft${short ? "" : ", real one behind it"}`, sizeNow !== 1 && `${short ? "" : "park "}shrunk to ${k} ft`].filter(Boolean).join(", ") || (short ? "real" : "The park's own"); };
+const readFence = () => { const v = $("#ownfence")?.value.trim(), n = +v; if (!v || !(n >= 60 && n <= 400)) { $("#bad").textContent = "Type a number from 60 to 400."; $("#ownfence")?.focus(); return null; } return Math.round(n); };
+/* The park from above, with the fences drawn in it, so a pick is something to look at. */
+function fencePic() {
+  const n = closer(), far = Math.max(...[-45, -22, 0, 22, 45].map(d => realAt(d).r)), full = far / sizeNow, k = 118 / Math.max(full, 1), P = ([x, y]) => [150 + x * k, 128 - y * k].map(v => v.toFixed(1)).join(), arc = f => { const l = []; for (let d = -45; d <= 45; d += 1.5) l.push(P(pol(f(d), d))); return l.join(" "); }, b = park()[3], has = n && [0, -45, 45].some(d => n < realAt(d).r - 2), t = (r, d, w, c, dy) => { const [x, y] = P(pol(r, d)).split(","); return `<text x="${x}" y="${+y + dy}" text-anchor="middle" fill="${c}">${w}</text>`; };
+  return `<svg class="fpic" viewBox="0 -14 300 150" role="img" aria-label="${esc(nameOf(parkKey()))} from above${has ? `, with a ${n} foot fence` : ""}">${sizeNow < 1 ? `<path d="M${P([0, 0])} L${arc(d => realAt(d).r / sizeNow)}Z" fill="none" stroke="#5b7396" stroke-dasharray="4 4"/>` : ""}<path d="M${P([0, 0])} L${arc(d => realAt(d).r)}Z" fill="#2f7d4f" stroke="#fbbf24" stroke-width="3" stroke-linejoin="round"/><path d="M${[[0, 0], pol(b, 45), [0, b * 1.414], pol(b, -45)].map(P).join(" L")}Z" fill="#b9814f"/>${has ? `<polyline points="${arc(d => Math.min(n, realAt(d).r))}" fill="none" stroke="#ff7a28" stroke-width="4"/>${t(n, 0, n, "#fff", 15)}` : ""}${t(realAt(0).r, 0, r0(realAt(0).r), "#fbbf24", has && realAt(0).r - n < 32 ? -5 : -5)}</svg>`;
+}
+function fenceSheet() { parkKey(); const n = +db.cfg.fence || 0, set = [100, 125, 150, 175], mlb = shrinks && !cityOf(onNow)?.own, F = [-45, 0, 45].map(d => r0(realAt(d).r)); sheet(`<h2 style="margin-top:0">Fence</h2><p class="dim">${esc(nameOf(parkKey()))} is ${F[0]} ft to left, ${F[1]} to center and ${F[2]} to right.</p>${fencePic()}<h3>Put up a closer fence</h3><p class="dim small">The real one stays behind it. Any ball over the closer one is a home run.</p>${seg("fence", String(set.includes(n) || !n ? n : ""), [["0", "None"], ...set.map(v => [String(v), String(v)])], "Closer fence, in feet")}<div class="row ownf"><input id="ownfence" type="number" inputmode="numeric" min="60" max="400" placeholder="Any distance" aria-label="Any distance, in feet" value="${n && !set.includes(n) ? n : ""}"><button type="button" data-fence="own">Set</button></div><p id="bad" class="dn"></p>${mlb ? `<h3>Or shrink the whole park</h3><p class="dim small">Walls, bases and all. The number is its deepest fence.</p>${seg("deep", String(Math.round(200 * sizeNow)), SIZES.map(v => [String(v), `${v} ft`]), "Size of the park")}` : ""}<button class="go full" style="margin-top:14px">Done</button>`, () => { shut(); draw(); }); }
 const parkList = () => `<label><span>Park</span><select data-cfg="field">${[["Local", k => !!cityOf(k)?.own], ["MLB", k => k === "mini" || k.startsWith("c_") && !cityOf(k).own], ["Just grass", k => k !== "mini" && !k.startsWith("c_")]].map(([t, f]) => `<optgroup label="${t}">${Object.keys(PARKS).filter(f).sort((a, b) => t === "MLB" ? nameOf(a).localeCompare(nameOf(b)) : 0).map(k => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${nameOf(k)}</option>`).join("")}</optgroup>`).join("")}</select></label>`;
 let parksAt = null, touring = false;
 const parksReady = () => { CageParks.start(PARKHOOKS); parksAt = Promise.resolve(true); };
 const parksFile = () => parksAt ||= new Promise(done => { const s = document.createElement("script"), t = setTimeout(() => done(false), 4000); s.src = "parks.js"; s.onload = () => { clearTimeout(t); if (!window.CageParks) { parksAt = null; return done(false); } parksReady(); done(true); }; s.onerror = () => { clearTimeout(t); parksAt = null; done(false); }; document.head.append(s); });
 const PARKHOOKS = {
   esc, city: cityOf, keys: () => Object.keys(PARKS), name: nameOf, now: parkKey, opened: () => keepBack(), back: () => { const y = window.scrollY; draw(); if (!tvOn) scrollTo(0, y); },
-  feet: () => [-45, 0, 45].map(d => r0(fence(d))), pick(k) { db.cfg.field = k; kept = null; hot = null; anim = 0; save(); parkKey(); },
+  feet: () => [-45, 0, 45].map(d => r0(realAt(d).r)), pick(k) { db.cfg.field = k; kept = null; hot = null; anim = 0; save(); parkKey(); },
   /* While the view turns over a park, the park's picture is lent out and the TV view waits. */
   tour(on) { touring = on; P3.key = P3.size = ""; if (on) cancelAnimationFrame(raf); },
   build() { if (!want3d()) return null; if (P3.state === "ready" && P3.built !== parkKey() || P3.state === "none") load3d(); return P3.state === "ready" ? { cv: P3.cv, park: P3.park, dpr: DETAIL[P3.level][0], part: DETAIL[P3.level][1] } : P3.state === "broken" ? null : 0; }
@@ -1001,12 +1054,12 @@ function S_setup() {
   <label><span>Air</span><select data-cfg="air">${[[50, "Cold, 50 degrees"], [70, "Normal, 70 degrees"], [90, "Hot, 90 degrees"]].map(([v, n]) => `<option value="${v}" ${airF() === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
   <p class="dim small">Distances use physicist Alan Nathan's published baseball numbers. They are estimates: the R10 measures how the ball leaves the bat, not where it lands. Balls carry a little farther in hot air.</p><button class="full" data-act="newsession">Count hits from here as a new night</button>
   ${fold("lr", "Left and right", `<p>${db.cfg.flip ? "Swapped. " : ""}Hit one you know went left. If it shows up on the right, tap below.</p><button data-act="flip">${db.cfg.flip ? "Put left and right back" : "Swap left and right"}</button>`)}
-  ${fold("games", "Fielders and target derby", `<h3>Simulated fielders</h3><p class="dim">Nine pretend kids chase each hit, and the TV calls it an out, a single, a double, a triple or a home run. Each one has their own height, speed and arm, from 4 foot 6 to 5 foot 2, and they don't catch everything. How often is our guess. With them off, it's just an open field.</p>
+  ${fold("games", "Fielders and derbies", `<h3>Simulated fielders</h3><p class="dim">Nine pretend kids chase each hit, and the TV calls it an out, a single, a double, a triple or a home run. Each one has their own height, speed and arm, from 4 foot 6 to 5 foot 2, and they don't catch everything. How often is our guess. With them off, it's just an open field.</p>
   <label><span>Kid fielders</span><select data-cfg="kids"><option value="on">On, with errors and close plays</option><option value="off" ${kidsOn() ? "" : "selected"}>Off, nine the same</option></select></label><label><span>Runners on base</span><select data-cfg="runs"><option value="on">Show them</option><option value="off" ${runnersOn() ? "" : "selected"}>Leave them out</option></select></label>
-  <button data-act="men" class="${menOn() ? "" : "go"}">${menOn() ? "Take the fielders off" : "Put fielders out"}</button><h3>Target derby</h3><p class="dim">Boards on the field with points on them. The first board the ball meets takes it, and a ball that rolls up the ramp keeps going. Set a target to 0 to take it off the field.</p>
-  <button data-act="derby" class="${derbyOn() ? "" : "go"}">${derbyOn() ? "End target derby" : "Start target derby"}</button>
-  <label><span>Swings in a turn</span><select data-derby="swings">${[[5, "5"], [8, "8"], [10, "10"], [15, "15"], [0, "No limit"]].map(([v, n]) => `<option value="${v}" ${SWINGS() === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-  <div class="pays">${[...TARGETS.map(t => [t.id, t.name, t.pts]), ...Object.entries(PAYS).map(([k, v]) => [k, ...v])].map(([id, n, v]) => `<label><span>${n}</span><input type="number" inputmode="numeric" min="0" max="999" step="5" data-derby="${id}" value="${worth(id, v)}"></label>`).join("")}</div>`)}
+  <button data-act="men" class="${menOn() ? "" : "go"}">${menOn() ? "Take the fielders off" : "Put fielders out"}</button><h3>Derby</h3>${seg("dkind", derbyKind(), Object.entries(KINDS).map(([k, v]) => [k, v[1]]), "Kind of derby")}<p class="dim">${{ homer: "Count the balls that leave the park. Fouls and balls off the wall are swings too.", target: "The first board the ball meets takes it, and a ball that rolls up the ramp keeps going. Set a target to 0 to take it off the field.", ripken: "Set up from memory, not from a rules sheet, so change anything that's off. With no closer fence picked, one goes up at 150 ft and the park's own is the back fence." }[derbyKind()]}</p>
+  <button data-act="derby" class="${derbyOn() ? "" : "go"}">${derbyOn() ? "End" : "Start"} ${KINDS[derbyKind()][0]}</button>
+  ${derbyKind() === "ripken" ? `<label><span>Time on the clock</span><select data-derby="secs">${[[60, "1 minute"], [75, "1:15"], [90, "1:30"], [120, "2 minutes"], [180, "3 minutes"]].map(([v, n]) => `<option value="${v}" ${(derby().secs ?? 90) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label><label><span>Timeouts</span><select data-derby="outs">${[0, 1, 2, 3].map(v => `<option ${(derby().outs ?? 1) === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>` : `<label><span>Swings in a turn</span><select data-derby="swings">${[[5, "5"], [8, "8"], [10, "10"], [15, "15"], [0, "No limit"]].map(([v, n]) => `<option value="${v}" ${(derby().swings ?? 10) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`}
+  ${derbyKind() === "homer" ? "" : `<div class="pays">${(derbyKind() === "ripken" ? Object.entries(RIPKEN).map(([k, v]) => ["r" + k, ...v]) : [...TARGETS.map(t => [t.id, t.name, t.pts]), ...Object.entries(PAYS).map(([k, v]) => [k, ...v])]).map(([id, n, v]) => `<label><span>${n}</span><input type="number" inputmode="numeric" min="0" max="999" step="${derbyKind() === "ripken" ? 1 : 5}" data-derby="${id}" value="${worth(id, v)}"></label>`).join("")}</div>`}`)}
   ${fold("tv", "TV and sound", `<label><span>Park on the TV</span><select data-cfg="real"><option value="on">3D stadium</option><option value="off" ${park3() === "off" || store.get(SLOW, false) ? "selected" : ""}>Drawn park, easier on the phone</option></select></label>
   <label><span>Crowd noise</span><select data-cfg="sound"><option value="on">On</option><option value="off" ${soundOn() ? "" : "selected"}>Off</option></select></label><button class="full" data-act="sample">Watch a sample hit</button>`)}
   ${fold("log", "If it won't connect", `<p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>`)}
@@ -1039,20 +1092,20 @@ const lamps = (n, of, k) => Array.from({ length: of }, (_, i) => `<i class="${i 
 const bug = g => `<div class="bug">${runnersOn() ? diamond(basesNow(g)) : ""}<div class="ct"><b aria-label="${COUNT(g)}">${g.b}-${g.s}</b><p>Balls<span>${lamps(g.b, 3, "ba")}</span></p><p>Strikes<span>${lamps(g.s, 2, "st")}</span></p></div></div>`;
 function S_tv() {
   const p = player(db.up), was = cur(), s = was && !gone3(was) && !was.closed ? was : null, hs = p && s ? of(p.id, s.id) : [], fresh = newUp(p), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s?.ball || db.cfg.ball))) : null, ball = s?.ball || db.cfg.ball, past = !!p && of(p.id).some(h => h.s !== s?.id && (sess(h.s) || {}).ball === ball), beat = past ? ever : t;
-  const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = light(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null;
+  const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = light(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null, CK = !demo && clocked();
   $("#tv").classList.toggle("flat", !view3d); $("#tv").classList.toggle("game", !!G);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
   <div class="tag">${top ? `<span>No. ${top}</span>` : ""}<b>${demo && !top ? "Sample hitter" : q ? esc(q.name) : ""}</b>${last ? `<span>${r1(last.mph)}<i>mph</i></span>` : ""}</div>
-  <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i class="${top ? "long" : ""}">${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample<span> hit</span>" : "Pretend<span> mode</span>"}</i>` : ""}${p && !demo ? openRound()?.p === p.id ? `<button class="rnd" data-act="roundend">End<span> round</span></button>` : `<button class="rnd" data-act="roundstart">Start<span> round</span></button>` : ""}<button data-act="menu" aria-label="Buttons">Menu</button><button data-act="tvoff" aria-label="Leave the TV view">Exit</button></div>
+  <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i class="${top ? "long" : ""}">${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample<span> hit</span>" : "Pretend<span> mode</span>"}</i>` : ""}${p && !demo ? openRound()?.p === p.id ? `<button class="rnd" data-act="roundend">End<span> round</span></button>` : `<button class="rnd" data-act="roundstart">Start<span> ${ripkenOn() ? "clock" : "round"}</span></button>` : ""}<button data-act="menu" aria-label="Buttons">Menu</button><button data-act="tvoff" aria-label="Leave the TV view">Exit</button></div>
   <div class="rdy ${dot}" role="status"><span class="lamp"></span>${txt}</div>
   <div class="me"><div class="eye">${top ? `No. ${top} of ${reel.of}${demo.bat ? `, ${demo.bat} bat` : ""}` : !demo && p && roundLine(p) || !demo && facts(p) || (p || demo) && "Now hitting" ? !demo && p && roundLine(p) || !demo && facts(p) || "Now hitting" : "Tap to pick"}</div><h2>${demo && !top ? "Sample hitter" : q ? esc(q.name) : "Who's up?"}</h2>${!last && beat ? `<div class="ev beat">${r1(beat.top)}</div><div class="evl">mph, ${past ? "your best ever" : "your best tonight"}</div>` : `<div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo</div>`}${bestOf(last) ? `<p class="pb ${bestOf(last)}">${BEST[bestOf(last)]}</p>` : ""}
-  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : G ? bug(G) + `<div class="wo"><b>${t ? r1(t.top) : "--"}</b><span>top tonight</span></div><div class="wo"><b>${past && ever ? r1(ever.top) : hs.length}</b><span>${past ? "best ever" : "hits tonight"}</span></div>` : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + (past ? row(ever ? r1(ever.top) : "--", "best ever") : row(hs.length, hs.length === 1 ? "hit tonight" : "hits tonight"))}</div>${deck(8, "under")}</div>
-  ${tonight() && !demo && (G || bySides()) ? `<div class="lb sit">${bySides() ? `<div class="sides"><h2>The game</h2><div class="vs">${SIDES.map((n, d) => `<div class="s${d}${p && sideIn(p.id) === d ? " on" : ""}"><span>${n}</span><b>${score()[d]}</b></div>`).join("")}</div></div>` : ""}${G ? bug(G) + (runnersOn() ? `<p class="on">${onBases(basesNow(G))}</p>` : "") : ""}${G ? "" : deck(4, "one")}</div>` : game && db.cfg.lb !== false || !game && db.cfg.lbtv ? `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : board()).slice(0, coming().length && !demo ? 3 : 5).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}${deck(4)}</div>` : coming().length && !demo ? `<div class="lb only">${deck(4, "one")}</div>` : ""}
+  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, unit(g.score)) + row(!SWINGS() ? g.n : g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : G ? bug(G) + `<div class="wo"><b>${t ? r1(t.top) : "--"}</b><span>top tonight</span></div><div class="wo"><b>${past && ever ? r1(ever.top) : hs.length}</b><span>${past ? "best ever" : "hits tonight"}</span></div>` : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + (past ? row(ever ? r1(ever.top) : "--", "best ever") : row(hs.length, hs.length === 1 ? "hit tonight" : "hits tonight"))}</div>${deck(8, "under")}</div>
+  ${tonight() && !demo && (G || bySides()) ? `<div class="lb sit">${bySides() ? `<div class="sides"><h2>The game</h2><div class="vs">${SIDES.map((n, d) => `<div class="s${d}${p && sideIn(p.id) === d ? " on" : ""}"><span>${n}</span><b>${score()[d]}</b></div>`).join("")}</div></div>` : ""}${G ? bug(G) + (runnersOn() ? `<p class="on">${onBases(basesNow(G))}</p>` : "") : ""}${G ? "" : deck(4, "one")}</div>` : game && db.cfg.lb !== false || !game && db.cfg.lbtv ? `<div class="lb"><h2>${game ? KINDS[derbyKind()][derbyKind() === "ripken" ? 1 : 0] : "Top exit velo"}</h2><p>${game ? `Best turn, ${unit(2)}` : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : board()).slice(0, coming().length && !demo ? 3 : 5).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}${deck(4)}</div>` : coming().length && !demo ? `<div class="lb only">${deck(4, "one")}</div>` : ""}
   <div id="best" role="status"></div>
   <div id="ump" role="status"></div>
-  <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button>${top && reel.list.length > 1 ? reel.i < reel.list.length - 1 ? `<button data-act="next">Next</button>` : `<button data-act="reel">Play them all again</button>` : ""}<button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button>${top ? `${reels(reel.p, reel.s, reel.by === "far" ? "hard" : "far").length ? `<button data-act="flipreel">${BY[reel.by === "far" ? "hard" : "far"]}</button>` : ""}<button data-act="reeloff">${reel.live ? "Back to hitting" : "Close"}</button>` : `<button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button>`}</div>` : ""}</div>
-  ${G ? `<div class="cnt">${gameKeys(G)}</div>` : ""}
-  ${demo ? "" : `<div class="ctl"><div class="strip" role="group" aria-label="Who's up">${names()}</div><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${p && s && anyReel(p.id, s.id) ? `<button data-act="reel">Top hits</button>` : ""}${G?.was.length ? `<button data-act="gameback">Take back the last call</button>` : ""}${p ? `<button data-act="batnext">Bat: ${esc(batShort(batKey(p, p), p)) || "not set"}</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Target derby"}</button>${G || db.cfg.game ? "" : `<button data-act="men">${menOn() ? "Fielders off" : "Fielders"}</button>`}<button data-act="park">Park: ${esc(nameOf(parkKey()))}</button><button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button></div></div>`}`;
+  <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score && derbyKind() !== "homer" ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button>${top && reel.list.length > 1 ? reel.i < reel.list.length - 1 ? `<button data-act="next">Next</button>` : `<button data-act="reel">Play them all again</button>` : ""}<button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button>${top ? `${reels(reel.p, reel.s, reel.by === "far" ? "hard" : "far").length ? `<button data-act="flipreel">${BY[reel.by === "far" ? "hard" : "far"]}</button>` : ""}<button data-act="reeloff">${reel.live ? "Back to hitting" : "Close"}</button>` : `<button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button>`}</div>` : ""}</div>
+  ${CK ? `<div class="clk" role="timer" data-clk="${clockLook(CK)}">${clockBox(CK)}</div>` : ""}${G ? `<div class="cnt">${gameKeys(G)}</div>` : CK && clockKeys(CK) ? `<div class="cnt one">${clockKeys(CK)}</div>` : ""}
+  ${demo ? "" : `<div class="ctl"><div class="strip" role="group" aria-label="Who's up">${names()}</div><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${p && s && anyReel(p.id, s.id) ? `<button data-act="reel">Top hits</button>` : ""}${G?.was.length ? `<button data-act="gameback">Take back the last call</button>` : ""}${p ? `<button data-act="batnext">Bat: ${esc(batShort(batKey(p, p), p)) || "not set"}</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Derby"}</button>${G || db.cfg.game ? "" : `<button data-act="men">${menOn() ? "Fielders off" : "Fielders"}</button>`}<button data-act="park">Park: ${esc(nameOf(parkKey()))}</button>${isMini() ? `<button data-act="fence">Fence: ${esc(fenceSays(1))}</button>` : ""}<button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button></div></div>`}`;
 }
 /* The buttons only come up when someone asks for them, or when nobody is picked yet. A tap on the park puts them away again,
    and so does picking a hitter or the R10 getting ready. They never cover the light, which sits at the top. */
@@ -1077,7 +1130,9 @@ function load3d(ahead) {
   if (typeof Park3D !== "undefined") return ahead ? 0 : make3d();
   P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = () => { P3.state = "none"; if (tvOn || touring) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
 }
-const spec3d = () => { const base = park()[3], C = cityOf(onNow), seats = MINIWALL.slice(0, -1).map((_, i) => seatsAt(i)); return C ? { wall: MINIWALL, seats, base, tall: -1, colors: { seat: C.s, seat2: C.s, wall: C.w }, board: C.b, tex: C.t, props: C.p, berm: C.berm, city: C.c, seed: 11 + [...C.n].reduce((a, c) => a * 31 + c.charCodeAt(0) & 65535, 7), hiTop: C.hi, own: C.own, name: C.own && C.n.toUpperCase() } : { wall: MINIWALL, seats, base, tall: 0, boston: true, props: [["flag", -9], ["pens", 16.5, 38.5], ["ladder"], ["redseat", 30.5], ["backwall", -8, 38]] }; };
+/* The 3D park is always built at its 200 ft size. When a park is played smaller, everything sent to it is blown up to match, which looks the same and draws just as fast. */
+const big = v => v / sizeNow, blow = T => sizeNow === 1 || !T ? T : { ...T, pts: T.pts.map(p => p.map(big)), ...(T.men ? { men: T.men.map(m => { const o = { ...m }; for (const k of ["x0", "y0", "x1", "y1"]) if (o[k] != null) o[k] = big(o[k]); if (o.b) o.b = { ...o.b, x1: big(o.b.x1), y1: big(o.b.y1) }; return o; }) } : {}) }, blowAt = l => sizeNow === 1 ? l : l.map(o => { const q = { ...o }; for (const k of ["x", "y", "dx", "dy", "r", "w", "tall", "up"]) if (typeof q[k] === "number" && !(k === "tall" && "look" in o)) q[k] = big(q[k]); return q; });
+const spec3d = () => { const base = big(park()[3]), C = cityOf(onNow), seats = MINIWALL.slice(0, -1).map((_, i) => seatsAt(i)?.map(big) || null), wall = sizeNow === 1 ? MINIWALL : MINIWALL.map(p => ({ d: p.d, r: big(p.r), h0: big(p.h0), h1: big(p.h1) })); return C ? { wall, size: sizeNow, seats, base, tall: -1, colors: { seat: C.s, seat2: C.s, wall: C.w }, board: C.b, tex: C.t, props: C.p, berm: C.berm, city: C.c, seed: 11 + [...C.n].reduce((a, c) => a * 31 + c.charCodeAt(0) & 65535, 7), hiTop: C.hi, own: C.own, name: C.own && C.n.toUpperCase() } : { wall, size: sizeNow, seats, base, tall: 0, boston: true, props: [["flag", -9], ["pens", 16.5, 38.5], ["ladder"], ["redseat", 30.5], ["backwall", -8, 38]] }; };
 function make3d() {
   if (!demo && hot && anim && performance.now() - anim < 9000 && tvOn) { P3.state = "loading"; setTimeout(make3d, 1500); return; }   /* never in the middle of a hit */
   try {
@@ -1094,9 +1149,9 @@ function size3d() {
   if (key === P3.size) return; P3.size = key; P3.park.size(w, h, dpr, { y, h: Math.max(120, end - y), left, right }); P3.park.crowd(DETAIL[P3.level][1]);
 }
 function field3d(last, flying, still, tell) {
-  const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + (derbyOn() && !demo ? JSON.stringify(derby()) : "") + (menOn() && !demo) + shirts() + kidsOn(), run = t && last ? runs(last) : [];
+  const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + shape() + (derbyOn() && !demo ? JSON.stringify(derby()) : "") + (menOn() && !demo) + shirts() + kidsOn(), run = t && last ? runs(last) : [];
   if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
-  size3d(); if (P3.key !== key) { P3.key = key; P3.park.targets(derbyOn() && !demo ? targets() : []); P3.park.men(menOn() && !demo ? stand() : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.play(t, t && r1(last.mph) + " MPH"); }
+  size3d(); if (P3.key !== key) { P3.key = key; P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.play(blow(t), t && r1(last.mph) + " MPH"); }
   let told = false, encore = false, wide = tv.classList.contains("fly");
   const go = () => {
     raf = requestAnimationFrame(go); const now = performance.now(), gap = now - P3.last; if (flying && !anim) { anim = now; cheer(t); tv.classList.remove("show"); plan(); }
@@ -1105,7 +1160,7 @@ function field3d(last, flying, still, tell) {
     if (busy && s > .4 && gap < 250) {
       P3.sum += gap; if (++P3.n >= 45) { const avg = P3.sum / P3.n; P3.n = P3.sum = 0; if (avg > 42) { if (++P3.level >= DETAIL.length) { P3.level = 0; return drop3d(`${r0(1000 / avg)} pictures a second on the lowest detail`, true); } log(`3D park detail down to ${P3.level + 1}, was ${r0(1000 / avg)} pictures a second`); size3d(); } }
     }
-    try { P3.park.runners?.((flying && !still && s < t.secs + .6 ? whereRun(run, s) : standing()).map(q => ({ ...q, kit: KIT[q.c] || ["#f59e0b", "#7c4a03"] }))); P3.park.frame(t ? Math.min(1, s / t.secs) : 0, s, now / 1000); } catch (e) { return drop3d(e.message); }
+    try { P3.park.runners?.(blowAt(flying && !still && s < t.secs + .6 ? whereRun(run, s) : standing()).map(q => ({ ...q, kit: KIT[q.c] || ["#f59e0b", "#7c4a03"] }))); P3.park.frame(t ? Math.min(1, s / t.secs) : 0, s, now / 1000); } catch (e) { return drop3d(e.message); }
     if (t && !told && s >= t.secs) { told = true; tell(); }
   }; go();
 }
@@ -1220,7 +1275,7 @@ function cover() {
   const off = () => { c.remove(); draw(); }; c.querySelector("button").onclick = e => { e.stopPropagation(); goWide(); setTimeout(off, 700); }; document.body.append(c);
   try { matchMedia("(orientation:landscape)").addEventListener?.("change", e => { if (e.matches) off(); }, { once: true }); } catch (e) {}
 }
-const PLAIN = ["lineup", "roundstart", "roundend", "nightover", "reopen", "add", "shut", "menu", "tvoff", "undo", "move", "derby", "men", "replay", "level", "aim"];
+const PLAIN = ["lineup", "roundstart", "roundend", "nightover", "reopen", "add", "shut", "menu", "tvoff", "undo", "move", "derby", "timeout", "timein", "men", "replay", "level", "aim"];
 document.addEventListener("click", e => { const b = e.target.closest?.("button"), d = b?.dataset; if (!b || b.disabled || !stayWide()) return; if (d.tab || d.up || d.look || d.prog || d.start != null || d.lin || d.by || d.board || d.part != null || PLAIN.includes(d.act)) goWide(); });
 /* ---------- the sideways screens ----------
    Drawn for a wide, short screen: one bar across the top, and under it a screen that fits without scrolling. The pieces are the same ones the upright
@@ -1255,6 +1310,7 @@ function twoUp(el) {
   el.append(box("col", top.filter(x => !x.matches(".small")), left), box("col", now || grid));
 }
 function draw() {
+  runClock();
   if (quick && (live.on || live.err)) { quick = false; if (live.on) tab = running() ? "hit" : "home"; }
   if (tab === "hit" && !running()) tab = "home";
   turnTo();
@@ -1488,7 +1544,7 @@ const act = {
   level: () => r10?.ask("level"), cal: () => r10?.ask("calibrate"),
   aim() { const s = cur(), h = db.hits.at(-1); if (!s || !h || h.s !== s.id || h.side == null) return; const side = sideOf(h); if (Math.abs(side) > 15) return say(`That hit read ${r0(Math.abs(side))} degrees off, too much to correct here. Turn the R10 toward the pitcher and hit another.`); s.aim = +(-side).toFixed(1); log("Aim set by " + s.aim); save(); draw(); },
   men() { if (db.cfg.game) return; const on = !menOn(); db.cfg.men = on; if (on) { if (derbyOn()) db.cfg.derby = { ...derby(), on: false }; if (!isMini()) db.cfg.field = "mini"; } demo = null; save(); draw(); },
-  derby() { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }; d.on = !d.on; if (d.on) { db.cfg.men = db.cfg.game = false; d.id = uid(); if (!isMini()) db.cfg.field = "mini"; } demo = null; save(); draw(); },
+  derby() { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby(), kind: derbyKind() }; d.on = !d.on; if (d.on) { db.cfg.men = db.cfg.game = false; d.id = uid(); if (!isMini()) db.cfg.field = "mini"; } demo = null; save(); draw(); },
   flip() {   /* turns over every hit the R10 read, and the aim that came from them, so old and new hits agree */
     for (const s of db.sessions) if (s.aim && !s.o) { for (const h of db.hits) if (h.s === s.id && h.src !== "r10" && h.side != null) h.side = +(h.side + 2 * s.aim).toFixed(1); s.aim = -s.aim; }
     db.cfg.flip = !db.cfg.flip; log("Left and right swapped: " + (db.cfg.flip ? "yes" : "no")); save(); draw();
@@ -1496,6 +1552,8 @@ const act = {
   batfix() { const h = lastMine(db.up), p = player(db.up); if (h && p?.bat) { giveBat(h, batKey(p, p), p); save(); draw(); } },
   roundbat() { const p = player(db.up), k = batKey(p, p); for (const h of wrongBat(p, p && lastMine(p.id))) giveBat(h, k, p); save(); draw(); },
   batnext() { const p = player(db.up); if (p) { const l = [...batList(p), ""]; giveBat(p, l[(l.indexOf(batKey(p, p)) + 1) % l.length], p); save(); draw(); } },
+  timeout() { const r = clocked(); if (!r?.c.on || r.c.outs < 1) return; r.c.used += Date.now() - r.c.on; r.c.on = 0; r.c.outs--; save(); draw(); },
+  timein() { const r = clocked(); if (!r || r.c.on || r.c.end) return; r.c.on = Date.now(); save(); draw(); },
   roundstart() { if (db.up) { demo = null; startRound(db.up); over = null; save(); draw(); } },
   roundend() { demo = null; finish(); save(); draw(); if (tvOn && !coming().length) peek(6000); },
   roundback() { const r = mayUndo(); if (!r) return; db.rounds = db.rounds.filter(x => x.e); delete r.e; db.up = r.p; over = null; save(); draw(); },
@@ -1503,16 +1561,16 @@ const act = {
   gameback() { gameBack(); save(); draw(); },
   skip() { skipTurn(db.up); db.up = nextUp(db.up) || db.up; save(); draw(); },
   lineup(m) {
-    const now = m == null && tonight(), was = tonight() || []; let md = m || mode(), ids = (now || db.tonight?.who || []).map(x => x.p).filter(player), sides = now ? !!db.tonight.sides : db.cfg.sides !== false; const side = new Map((db.tonight?.who || []).map(x => [x.p, x.d]));
+    const now = m == null && tonight(), was = tonight() || []; let md = m || mode(), dk = derby().kind || "homer", ids = (now || db.tonight?.who || []).map(x => x.p).filter(player), sides = now ? !!db.tonight.sides : db.cfg.sides !== false; const side = new Map((db.tonight?.who || []).map(x => [x.p, x.d]));
     let warm = String(ongoing()?.temp || now && db.tonight.temp || ""); const keepWarm = () => { const e = $("#cagetemp"); if (e) warm = e.value; };
     const two = () => md === "game" && sides && ids.length > 1, count = d => ids.filter(p => side.get(p) === d).length;
     const deal = () => { for (const p of [...side.keys()]) if (!ids.includes(p)) side.delete(p); for (const p of ids) if (side.get(p) == null) side.set(p, count(1) < count(0) ? 1 : 0); };
-    const html = () => { deal(); const bad = two() && !(count(0) && count(1)); return `<div class="L"><h2 class="strip art ${md}">${now ? "Tonight's hitters" : "Start a session"}</h2>${now ? "" : `${seg("kind", md, Object.entries(MODES).map(([k, v]) => [k, v[0]]), "Kind of session")}<p class="dim small">${MODES[md][1]}</p>${md === "game" ? `<div class="bats"><span>Count starts at</span>${seg("strikes", String(strikes0()), [["0", "0-0"], ["1", "0-1"], ["2", "0-2"]], "Count")}</div>` : ""}`}</div>
+    const html = () => { deal(); const bad = two() && !(count(0) && count(1)); return `<div class="L"><h2 class="strip art ${md}">${now ? "Tonight's hitters" : "Start a session"}</h2>${now ? "" : `${seg("kind", md, Object.entries(MODES).map(([k, v]) => [k, v[0]]), "Kind of session")}<p class="dim small">${md === "derby" ? kindSays(dk) : MODES[md][1]}</p>${md === "derby" ? seg("dkind", dk, Object.entries(KINDS).map(([k, v]) => [k, v[1]]), "Kind of derby") : ""}${md === "game" ? `<div class="bats"><span>Count starts at</span>${seg("strikes", String(strikes0()), [["0", "0-0"], ["1", "0-1"], ["2", "0-2"]], "Count")}</div>` : ""}`}</div>
       <div class="R"><div class="lab"><b>Who's hitting</b><span>${ids.length ? `${ids.length} picked` : "In batting order"}</span><button type="button" class="txt" data-lin="*">${ids.length && ids.length === db.players.length ? "Clear" : "Everyone"}</button></div>
       <div class="names" id="lin">${db.players.map(p => { const i = ids.indexOf(p.id); return `<button type="button" data-lin="${p.id}" class="${i < 0 ? "" : "up"}" aria-pressed="${i >= 0}">${i < 0 ? "" : `<em>${i + 1}</em>`}${esc(p.name)}</button>`; }).join("")}<button type="button" class="more" data-lin="+">Add new</button></div>
       ${md === "game" && ids.length > 1 ? `<div class="sds"><div class="lab"><b>Sides</b><span>Just for this game</span></div>${seg("sides", sides ? "2" : "0", [["2", "Two sides"], ["0", "No sides"]], "Sides")}</div>` : ""}
       ${two() ? `<div class="pickside">${SIDES.map((n, d) => `<div class="s${d}"><b>${n}</b>${ids.filter(p => side.get(p) === d).map(p => `<button type="button" data-sides="${p}" aria-label="Move ${esc(player(p).name)} to ${SIDES[1 - d]}">${esc(player(p).name)}</button>`).join("") || "<p>Nobody yet</p>"}</div>`).join("")}</div><div class="lab"><span>${bad ? "Put at least one on each side." : "Tap a name to switch sides."}</span><button type="button" class="txt" data-sides="mix">Mix them up</button></div>${!bad && count(0) !== count(1) ? `<p class="dim small">Uneven is fine. Sides take turns, so the smaller side's kids hit more often.</p>` : ""}` : ""}
-      ${tempField(warm)}<p id="bad" class="dn"></p></div><div class="F"><button class="rnd go" ${ids.length && !bad ? "" : "disabled"}>${now ? "Save" : `Start ${MODES[md][0].toLowerCase()} session`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
+      ${tempField(warm)}<p id="bad" class="dn"></p></div><div class="F"><button class="rnd go" ${ids.length && !bad ? "" : "disabled"}>${now ? "Save" : `Start ${md === "derby" ? KINDS[dk][1] : MODES[md][0].toLowerCase()} ${md === "derby" ? "derby" : "session"}`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
       <div class="row">${now ? `<button type="button" data-act="nightover">End the session</button>` : ""}<button type="button" data-act="shut">Cancel</button></div></div>`; };
     const go = () => {
       if (!ids.length || two() && !(count(0) && count(1))) return; keepWarm(); const deg = readTemp(warm); if (deg == null) { $("#bad").textContent = BADTEMP; return $("#cagetemp").focus(); } if (!now && md === "game" && ids.length > 1) db.cfg.sides = sides;
@@ -1522,13 +1580,13 @@ const act = {
         if (bySides()) { for (const d of [0, 1]) { const l = db.tonight.who.filter(x => x.d === d), old = l.filter(x => was.some(y => y.p === x.p)), low = old.length ? Math.min(...old.map(went)) : 0; for (const x of l) if (!old.includes(x)) x.c += low - went(x); } const o = openRound(); if (o && !had) o.d = sideIn(o.p); }
         else if (L) for (const x of db.tonight.who) if (!was.some(y => y.p === x.p)) x.c = L.no - 1 - (went(x) - x.c);   /* a late arrival joins this time through */
         if (!openRound() && !ids.includes(db.up)) db.up = nextUp() || ids[0];
-      } else { endRound(); over = null; setMode(md); db.tonight = { at: Date.now(), ...(two() ? { sides: 1 } : {}), who: ids.map(p => ({ p, c: 0, ...(two() ? { d: side.get(p) } : {}) })) }; db.up = ids[0]; demo = null; tab = "hit"; }
+      } else { endRound(); over = null; if (md === "derby") setKind(dk); setMode(md); db.tonight = { at: Date.now(), ...(two() ? { sides: 1 } : {}), who: ids.map(p => ({ p, c: 0, ...(two() ? { d: side.get(p) } : {}) })) }; db.up = ids[0]; demo = null; tab = "hit"; }
       setTemp(ongoing(), deg); save(); shut(); draw(); if (!now) scrollTo(0, 0);
     };
     const show = () => { const f = $("#sheet form"); if (f && f.dataset.lin) f.innerHTML = html(); else { sheet(html(), go); $("#sheet form").dataset.lin = 1; } };
     linPick = (v, k) => {
       keepWarm();
-      if (k === "kind") md = v; else if (k === "sides") { if (v === "2" || v === "0") sides = v === "2"; else if (v === "mix") { const l = ids.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]); l.forEach(([, p], i) => side.set(p, i % 2)); } else side.set(v, 1 - side.get(v)); } else if (k === "strikes") db.cfg.strikes = +v;
+      if (k === "kind") md = v; else if (k === "dkind") dk = v; else if (k === "sides") { if (v === "2" || v === "0") sides = v === "2"; else if (v === "mix") { const l = ids.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]); l.forEach(([, p], i) => side.set(p, i % 2)); } else side.set(v, 1 - side.get(v)); } else if (k === "strikes") db.cfg.strikes = +v;
       else if (v === "+") return editPlayer(null, "", "", undefined, "", q => { ids.push(q.id); show(); });
       else ids = v === "*" ? ids.length === db.players.length ? [] : [...ids, ...db.players.map(p => p.id).filter(p => !ids.includes(p))] : ids.includes(v) ? ids.filter(x => x !== v) : [...ids, v]; show();
     }; show();
@@ -1543,6 +1601,7 @@ const act = {
     goWide();
   },
   park() { parksFile().then(ok => ok ? CageParks.open() : sheet(`<h2 style="margin-top:0">Pick a park</h2>${parkList()}<button class="go full">Done</button>`, () => { shut(); draw(); })); },
+  fence() { fenceSheet(); },
   tvhelp() {
     sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>With a Samsung TV: swipe down twice on the phone, tap Smart View and pick the TV. Come back here and tap TV view.</li><li>With another TV: put it on the same Wi-Fi and open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li>Then come back here and tap TV view.</li></ol><p>The TV shows what your phone shows, on every screen.</p>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
   },
@@ -1612,6 +1671,8 @@ document.addEventListener("click", e => {
   else if (d.lin) linPick(d.lin);
   else if (d.sides) linPick(d.sides, "sides");
   else if (d.kind) linPick(d.kind, "kind");
+  else if (d.dkind) $("#sheet").hidden ? (setKind(d.dkind), save(), draw()) : linPick(d.dkind, "dkind");
+  else if (d.fence != null || d.deep) { if (d.deep) db.cfg.deep = +d.deep; else { const n = d.fence === "own" ? readFence() : +d.fence; if (n == null) return; db.cfg.fence = n; } kept = null; hot = null; anim = 0; save(); draw(); fenceSheet(); }
   else if (d.strikes) linPick(d.strikes, "strikes");
   else if (d.start != null) act.lineup(d.start);
   else if (d.game) { gameTap(d.game); save(); draw(); }
@@ -1633,7 +1694,7 @@ document.addEventListener("change", async e => {
   if (t.id === "batsess") batNight(t.value);
   else if (t.id === "recapnight") { recapAt = t.value; draw(); }
   else if (t.id === "topnight") { topAt = t.value; draw(); }
-  else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings") d.swings = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
+  else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings" || k === "secs" || k === "outs") d[k] = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
   else if (t.dataset.batpick) sheetDo.pick?.(t.dataset.batpick);
   else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); if (t.dataset.cfg === "kids" || t.dataset.cfg === "runs") kept = null; if (t.dataset.cfg === "field") { const y = window.scrollY; draw(); scrollTo(0, y); } if (t.dataset.cfg === "turn") { if (stayWide()) goWide(); else if (canTurn) { lockWide(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } } }
   else if (t.id === "pteam") { $("#pnew").hidden = t.value !== "new"; if (t.value === "new") $("#pnew").focus(); }
@@ -1714,5 +1775,5 @@ cover();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ parksReady, basesAfter, runsFor, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, basesAfter, runsFor, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
