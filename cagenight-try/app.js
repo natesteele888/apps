@@ -103,10 +103,11 @@ function turns(p) { const ids = [...new Set(of(p).map(h => h.s))]; return db.ses
 function pair(p) { const t = turns(p), now = t.at(-1); if (!now) return {}; return { now, then: t.slice(0, -1).filter(s => s.ball === now.ball).at(-1) }; }
 const day = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const player = id => db.players.find(p => p.id === id);
+/* Three hours with nothing means the next hit starts a new night. Until that first hit, the last night's numbers aren't tonight's. */
+const gone3 = s => { const last = db.hits.at(-1); return Date.now() - Math.max(s.start, last && last.s === s.id ? last.t : 0) > 3 * 36e5; };
 function session() {
-  let s = cur(); const last = db.hits.at(-1);
-  const stale = s && Date.now() - Math.max(s.start, last && last.s === s.id ? last.t : 0) > 3 * 36e5;
-  if (!s || stale || s.closed || s.ball !== db.cfg.ball) { s = { id: uid(), start: Date.now(), ball: db.cfg.ball, aim: 0, tilt: live.tilt || null, ft: db.cfg.ft }; db.sessions.push(s); }
+  let s = cur();
+  if (!s || gone3(s) || s.closed || s.ball !== db.cfg.ball) { s = { id: uid(), start: Date.now(), ball: db.cfg.ball, aim: 0, tilt: live.tilt || null, ft: db.cfg.ft }; db.sessions.push(s); }
   return s;
 }
 /* ---------- bats ----------
@@ -1003,7 +1004,7 @@ const deck = (n, cls = "") => { const l = demo ? [] : coming(); return l.length 
 const lamps = (n, of, k) => Array.from({ length: of }, (_, i) => `<i class="${i < n ? k : ""}"></i>`).join("");
 const bug = g => `<div class="bug">${runnersOn() ? diamond(basesNow(g)) : ""}<div class="ct"><b aria-label="${COUNT(g)}">${g.b}-${g.s}</b><p>Balls<span>${lamps(g.b, 3, "ba")}</span></p><p>Strikes<span>${lamps(g.s, 2, "st")}</span></p></div></div>`;
 function S_tv() {
-  const p = player(db.up), s = cur(), hs = p && s ? of(p.id, s.id) : [], fresh = newUp(p), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, past = !!p && !!s && of(p.id).some(h => h.s !== s.id && (sess(h.s) || {}).ball === s.ball), beat = past ? ever : t;
+  const p = player(db.up), was = cur(), s = was && !gone3(was) && !was.closed ? was : null, hs = p && s ? of(p.id, s.id) : [], fresh = newUp(p), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s?.ball || db.cfg.ball))) : null, ball = s?.ball || db.cfg.ball, past = !!p && of(p.id).some(h => h.s !== s?.id && (sess(h.s) || {}).ball === ball), beat = past ? ever : t;
   const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = light(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null;
   $("#tv").classList.toggle("flat", !view3d); $("#tv").classList.toggle("game", !!G);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
