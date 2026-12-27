@@ -113,11 +113,18 @@ function session() {
    A bat with no name is only its kind, USA or USSSA. A kid can also have their own named ones: p.bats is [{ id, n: name, k: kind }].
    What's in their hands now is p.bat (the kind) and p.bid (which named one). A hit keeps the same two, so a bat can be marked long after
    the hits, and no measured number ever changes. Names stay on this phone: a shared team only gets the kind. */
-const batsOf = p => p?.bats || [], batNamed = (key, p) => batsOf(p).find(b => b.id === key);
-const batKey = (x, p) => { const b = x?.bid && batNamed(x.bid, p); return b && b.k === x.bat ? b.id : x?.bat || ""; };
-const batList = p => [...batsOf(p).map(b => b.id), ...BATS.filter(k => !batsOf(p).some(b => b.k === k))];
-const batWord = (key, p) => { const b = batNamed(key, p); return b ? `${b.n} (${b.k})` : key ? `${key} bat` : "no bat marked"; }, batShort = (key, p) => batNamed(key, p)?.n || key, batThe = (key, p) => batNamed(key, p)?.n || `the ${key} bat`;
-function giveBat(x, key, p) { const b = batNamed(key, p), k = b ? b.k : key; k ? x.bat = k : delete x.bat; b ? x.bid = b.id : delete x.bid; }
+/* A bat can be a teammate's: then p.bo or the hit's bo is whose it is, and the key that stands for it is "@owner:bat". The hit stays the hitter's.
+   m and z are optional: the make and model, and the size. */
+const batsOf = p => p?.bats || [], batSplit = key => key && key[0] === "@" ? key.slice(1).split(":") : [null, key];
+const batNamed = (key, p) => { const [o, k] = batSplit(key); return batsOf(o ? player(o) : p).find(b => b.id === k); };
+const batKey = (x, p) => { const o = x?.bo && x.bo !== p?.id && player(x.bo) ? x.bo : null, b = x?.bid && batsOf(o ? player(o) : p).find(b => b.id === x.bid), k = b && b.k === x.bat ? b.id : x?.bat || ""; return o && k ? `@${o}:${k}` : k; };
+const batKind = (key, p) => batNamed(key, p)?.k || batSplit(key)[1] || "", batOwner = key => player(batSplit(key)[0]), batAbout = b => [b?.m, b?.z].filter(Boolean).join(", ");
+const ownBats = p => [...batsOf(p).map(b => b.id), ...BATS.filter(k => !batsOf(p).some(b => b.k === k))];
+/* Their own bats, the one in their hands, and the last few they borrowed. */
+const batList = p => { const lent = []; for (const x of [p, ...of(p.id).slice().reverse()]) { const k = batKey(x, p); if (k[0] === "@" && !lent.includes(k)) lent.push(k); if (lent.length === 3) break; } return [...ownBats(p), ...lent]; };
+const batShort = (key, p) => { const b = batNamed(key, p), o = batOwner(key); return o ? `${o.name}'s${b ? / year's$/i.test(b.n) ? ` ${b.n.toLowerCase()} bat` : " " + b.n : ` ${batKind(key, p)}`}` : b?.n || key; };
+const batWord = (key, p) => batNamed(key, p) ? `${batShort(key, p)} (${batKind(key, p)})` : key ? `${batShort(key, p)} bat` : "no bat marked", batThe = (key, p) => batNamed(key, p) || batOwner(key) ? batShort(key, p) + (batNamed(key, p) ? "" : " bat") : `the ${key} bat`;
+function giveBat(x, key, p) { const b = batNamed(key, p), o = batOwner(key), k = batKind(key, p); k ? x.bat = k : delete x.bat; b ? x.bid = b.id : delete x.bid; o && k ? x.bo = o.id : delete x.bo; }
 /* The hits this phone may mark: a night the other coach recorded is marked on that phone. */
 const ownNight = s => !!s && !s.o;
 /* One night's hits for one kid, a bucket at a time: their rounds, and for hits from before there were rounds, a new bucket after 4 minutes with no hit. */
@@ -133,7 +140,7 @@ const batOne = (hs, p) => { const k = new Set(hs.map(h => batKey(h, p))); return
 function batSum(hs, p) { const m = new Map(); for (const h of hs) { const k = batKey(h, p); m.set(k, (m.get(k) || 0) + 1); } return m.size === 1 ? batWord([...m][0][0], p) : [...m].sort((a, b) => !a[0] - !b[0] || b[1] - a[1]).map(([k, n]) => k ? `${n} ${batWord(k, p)}` : `${n} not marked`).join(", "); }
 const cap = t => t[0].toUpperCase() + t.slice(1);
 /* One tap marks them all. Tapping the one that's on takes the mark off. */
-const batChips = (p, on, ref, more = "") => `<div class="chips" role="group" aria-label="${esc(p.name)}'s bat">${batList(p).map(k => { const b = batNamed(k, p); return `<button type="button" ${ref ? `data-bm="${ref}|${k}"` : `data-bat="${k}"`} aria-pressed="${k === on}">${b ? `${esc(b.n)}<small>${b.k}</small>` : k}</button>`; }).join("")}${more}</div>`;
+const batChips = (p, on, ref) => `<div class="chips" role="group" aria-label="${esc(p.name)}'s bat">${batList(p).map(k => { const b = batNamed(k, p); return `<button type="button" ${ref ? `data-bm="${ref}|${k}"` : `data-bat="${k}"`} aria-pressed="${k === on}">${b ? `${esc(batShort(k, p))}<small>${b.k}</small>` : batOwner(k) ? `${esc(batOwner(k).name)}'s<small>${batKind(k, p)}</small>` : k}</button>`; }).join("")}<button type="button" class="more" data-other="${ref || p.id}">Other bat</button></div>`;
 /* What each hit was hit with, and how old they were. Both come from the player at the time, so an old hit keeps its own; a hit with neither says nothing. */
 const tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : delete h[k]; giveBat(h, batKey(p, p), p); if (p?.born) h.age = yrs(p.born, h.t); return h; }, facts = x => [x?.age && `Age ${x.age}`, x?.bat && `${x.bat} bat`].filter(Boolean).join(", ");
 /* ---------- rounds ----------
@@ -598,7 +605,7 @@ function upBox(p) {
   ${!p ? `<p class="dim">Tap who's up.</p>` : mine ? `<button class="rnd end" data-act="roundend">End ${esc(p.name)}'s round<small>${g ? gameLine(g) : plural(n, "hit", "hits")}</small></button>`
     : `<div class="go2"><button class="rnd go" data-act="roundstart">Start ${esc(p.name)}'s round</button>${L && L.left.includes(p.id) && L.left.length > 1 ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
   ${done ? `<div class="did"><span><b>${esc(done.name)}'s round is done</b><small>${[u.g && gameLine(u.g), hs.length && `${plural(hs.length, "hit", "hits")}, top ${r1(Math.max(...hs.map(h => h.mph)))} mph`].filter(Boolean).join(". ")}${hs.length && batOne(hs, done) !== "" ? `. ${esc(cap(batSum(hs, done)))}` : ""}</small></span>${hs.length ? `<button data-act="roundlook">Recap</button>` : ""}<button data-act="roundback">Undo</button></div>${hs.length && batOne(hs, done) === "" ? `<div class="ask"><span>What bat did ${esc(done.name)} use?</span>${batChips(done, null, `${u.s}|${done.id}|${u.id}`)}</div>` : ""}` : ""}
-  ${p ? batsOf(p).length ? `<div class="bats"><span>${esc(p.name)}'s bat</span><button class="txt" data-bats="${p.id}">Edit bats</button></div>${batChips(p, batKey(p, p))}` : `<div class="bats"><span>${esc(p.name)}'s bat</span>${seg("bat", p.bat, BATS.map(b => [b, b]), "Bat")}<button class="txt" data-bats="${p.id}" aria-label="Add a bat with a name">Name it</button></div>` : ""}`;
+  ${p ? `<div class="bats"><span>${esc(p.name)}'s bat</span><button class="txt" data-bats="${p.id}">Edit bats</button></div>${batChips(p, batKey(p, p))}` : ""}`;
 }
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
 const callLine = h => `<p class="call ${show(h).call}">${show(h).text}</p>`;
@@ -628,7 +635,7 @@ function S_hit() {
   ${p ? `<!--card--><section class="last"><div class="lab"><b>${esc(p.name)}'s last hit</b>${h?.pb ? `<span class="best">New best!</span>` : h ? "" : `<span>Waiting for the first one</span>`}</div>
   ${h ? `<div class="hit1"><div class="big">${r1(h.mph)}<small>mph</small></div>${drawn(h) ? callLine(h) : ""}</div>
   <div class="trio">${stat(h.up == null ? "--" : r0(h.up) + "°", kind(h.up) || "launch angle")}${stat(h.up != null && real(h) ? r0(fly(h).ft) + " ft" : "--", "est. carry")}${stat(where(h), "direction")}</div>
-  <div class="row sm"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button>${p.bat && batKey(p, p) !== batKey(h, p) ? `<button data-act="batfix">It was ${esc(batThe(batKey(p, p), p))}</button>` : ""}${wrongBat(p, h).length > 1 ? `<button data-act="roundbat">Whole round was ${esc(batThe(batKey(p, p), p))}</button>` : ""}</div>` : ""}</section>
+  <div class="row sm"><button data-act="move">Wrong kid?</button><button data-act="undo">Delete it</button>${p.bat && batKey(p, p) !== batKey(h, p) ? `<button data-act="batfix">It was ${esc(batThe(batKey(p, p), p))}</button>` : ""}${wrongBat(p, h).length > 1 ? `<button data-act="roundbat">Whole round was ${esc(batThe(batKey(p, p), p))}</button><button data-split="${h.s}|${p.id}|${h.n}">Switched partway</button>` : ""}</div>` : ""}</section>
   ${menOn() && !db.cfg.game ? (q => `<!--card--><div class="lab"><b>Against the fielders</b></div><div class="trio">${stat(`${q.h} for ${q.ab}`, "tonight")}${stat(q.xb, "doubles, triples")}${stat(q.hr, "home runs")}</div><p class="dim small">Pretend fielders, not a real game.</p>`)(line(mine)) : ""}
   ${t ? `<!--card--><div class="lab"><b>${esc(p.name)} tonight</b></div><div class="trio">${stat(r1(t.top), "top tonight")}${stat(r1(t.half), "best half avg")}${stat(t.n, "hits")}</div>
   <div class="row"><button data-look="${p.id}">How ${esc(p.name)} did</button>${anyReel(p.id, s.id) ? `<button data-top="all">Top hits</button>` : ""}</div>${before && t.n >= 5 && before.n >= 5 ? `<p class="dim">Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:260px"></canvas>` : ""}` : ""}
@@ -662,13 +669,13 @@ function recap(pid, at) {
   if (n >= ENOUGH) { const five = [...ang].sort((a, b) => b.mph - a.mph).slice(0, 5), g = five.filter(GOOD).length; if (five.length === 5 && g >= 3) say(`${g === 5 ? "All 5" : g + " of the 5"} hardest hits were at a good angle too.`); }
   if (!out.well.length) say(`${plural(n, "ball", "balls")} hit and measured. The hardest was ${r1(top)} mph, and that's the one to chase.`);
   /* against the same kid's last night */
-  const who = player(pid), bat = l => { const c = {}; for (const h of l) if (h.bat) { const k = batKey(h, who); c[k] = (c[k] || 0) + 1; } return Object.keys(c).sort((a, b) => c[b] - c[a])[0]; }, kindOf = k => batNamed(k, who)?.k || k, a = k => batNamed(k, who) ? batWord(k, who) : `a ${k} bat`;
+  const who = player(pid), bat = l => { const c = {}; for (const h of l) if (h.bat) { const k = batKey(h, who); c[k] = (c[k] || 0) + 1; } return Object.keys(c).sort((a, b) => c[b] - c[a])[0]; }, kindOf = k => batKind(k, who), exact = k => !!(batNamed(k, who) || batOwner(k)), a = k => exact(k) ? batWord(k, who) : `a ${k} bat`;
   if (!then) out.past = `This is the first full ${one} with this ball, so there's nothing to compare it with yet. The next one will show the change.`;
   else {
     const t = apart(v, was.map(h => h.mph)), d = avg(v) - avg(was.map(h => h.mph)), few = Math.min(n, was.length) < ENOUGH, b1 = bat(hs), b2 = bat(was);
     out.same = few || Math.abs(t) < 2 || Math.abs(d) < 1 ? 0 : Math.sign(d);
     out.past = `Average exit velo was ${r1(avg(v))} mph, against ${r1(avg(was.map(h => h.mph)))} ${when}. ` + (few ? "That's too few hits to call it a change." : out.same > 0 ? "That's a real step up." : out.same < 0 ? `A lower ${one} happens to everyone. One ${one} isn't a trend.` : "That's about the same, once you allow for good and bad swings.");
-    if (b1 && b2 && b1 !== b2 && (kindOf(b1) !== kindOf(b2) || batNamed(b1, who) && batNamed(b2, who))) out.past += ` It was ${a(b1)} this time and ${a(b2)} then, so some of that could be the bat.`;
+    if (b1 && b2 && b1 !== b2 && (kindOf(b1) !== kindOf(b2) || exact(b1) && exact(b2))) out.past += ` It was ${a(b1)} this time and ${a(b2)} then, so some of that could be the bat.`;
   }
   /* one thing to work on, only with enough hits, and as something to aim for. How to get there is the coach's to say. */
   if (n < ENOUGH) { out.work = `With ${ENOUGH} hits or more, this picks one thing to work on.`; return out; }
@@ -726,7 +733,8 @@ function fan(c) {
   return `<svg class="fan" viewBox="0 0 200 112" role="img" aria-label="Fair balls: ${c.zones.map(z => `${z.n} ${z.k}`).join(", ")}">${c.zones.map((z, i) => { const a = -45 + i * 30; return `<path d="M${at(a + 1, 6)}L${at(a + 1, 100)}A100 100 0 0 1 ${at(a + 29, 100)}L${at(a + 29, 6)}Z" style="fill-opacity:${(.1 + .75 * z.n / most).toFixed(2)}"/>`; }).join("")}${c.zones.map((z, i) => { const [x, y] = at(-30 + i * 30, 76).split(" "); const dark = z.n / most > .55 ? ` dk` : ""; return `<text x="${x}" y="${+y + 2}" class="q${dark}">${z.n}</text><text x="${x}" y="${+y + 13}" class="${dark}">${z.k}</text>`; }).join("")}</svg>`;
 }
 function profileBox(p) {
-  const c = profile(p.id); if (!c) return ""; const head = `<h2>${esc(p.name)}'s hitting profile</h2>`; if (c.early) return `${head}<p class="dim">${plural(FEW - c.n, "more hit", "more hits")} and this starts.</p>`;
+  const c = profile(p.id); if (!c) return "";
+  const mine = `<!--card--><div class="lab gear"><b>${esc(p.name)}'s bats</b><button class="txt" data-bats="${p.id}">${batsOf(p).length ? "Edit" : "Add a bat"}</button></div>${batsOf(p).map(b => `<div class="pl"><span><b>${esc(b.n)}</b><small>${esc([b.k, batAbout(b)].filter(Boolean).join(", "))}</small></span></div>`).join("") || `<p class="dim small">Add the one ${esc(p.name)} really uses, with its make, model and size.</p>`}`, head = `${mine}<h2>${esc(p.name)}'s hitting profile</h2>`; if (c.early) return `${head}<p class="dim">${plural(FEW - c.n, "more hit", "more hits")} and this starts.</p>`;
   const none = c.bats.find(b => !b[0]), nb = none ? none[1].length : 0, most = Math.max(1, ...c.kinds.map(k => k.n));
   const from = `${c.first ? "A first look, from" : "From"} ${plural(c.n, "hit", "hits")} ${c.nights === 1 ? "on one night" : `over ${c.nights} nights`}${c.other ? `, ${c.ball.toLowerCase()} only` : ""}.`;
   return `${head}<p class="dim">${from} ${nb === c.n ? "None of them has a bat marked, so this can't say USA or USSSA." : nb ? `${nb} of them ${nb === 1 ? "has" : "have"} no bat marked.` : c.one ? `All with a ${c.bats[0][0]} bat.` : ""}</p>
@@ -743,9 +751,9 @@ const TINT = ["#fbbf24", "#60a5fa", "#f472b6", "#c084fc", "#fb923c", "#2dd4bf"],
 let batSeen = null;   /* the one bat whose dots show, or all of them */
 function byBat(pid) {
   const now = turns(pid).at(-1), p = player(pid); if (!now || !p) return null;
-  const hs = of(pid).filter(h => (sess(h.s) || {}).ball === now.ball), keys = [...new Set([...batsOf(p).map(b => b.id), ...BATS])], tint = k => k ? TINT[keys.indexOf(k) % TINT.length] : BARE;
+  const hs = of(pid).filter(h => (sess(h.s) || {}).ball === now.ball), keys = [...new Set([...batsOf(p).map(b => b.id), ...BATS, ...hs.map(h => batKey(h, p)).filter(Boolean)])], tint = k => k ? TINT[keys.indexOf(k) % TINT.length] : BARE;
   const list = [...keys, ""].map(key => ({ key, hs: hs.filter(h => batKey(h, p) === key) })).filter(x => x.hs.length).map(({ key, hs: l }) => {
-    const v = l.map(h => h.mph), ang = l.filter(h => h.up != null), far = ang.filter(h => real(h)).map(h => fly(h).ft); return { key, name: batNamed(key, p)?.n || (key ? batsOf(p).some(b => b.k === key) ? `${key}, not named` : `${key} bat` : "No bat marked"), kind: batNamed(key, p)?.k || "", tint: tint(key), hs: l, v, n: l.length, nights: new Set(l.map(h => h.s)).size, top: Math.max(...v), avg: avg(v), far: far.length ? Math.max(...far) : null, ang: ang.length, good: ang.filter(GOOD).length }; });
+    const v = l.map(h => h.mph), ang = l.filter(h => h.up != null), far = ang.filter(h => real(h)).map(h => fly(h).ft); return { key, about: batAbout(batNamed(key, p)), name: batOwner(key) ? batNamed(key, p) ? batShort(key, p) : `${batOwner(key).name}'s bat` : batNamed(key, p)?.n || (key ? batsOf(p).some(b => b.k === key) ? `${key}, not named` : `${key} bat` : "No bat marked"), kind: batNamed(key, p) || batOwner(key) ? batKind(key, p) : "", tint: tint(key), hs: l, v, n: l.length, nights: new Set(l.map(h => h.s)).size, top: Math.max(...v), avg: avg(v), far: far.length ? Math.max(...far) : null, ang: ang.length, good: ang.filter(GOOD).length }; });
   const kindOf = x => x.kind || x.key, ok = list.filter(x => x.key && x.n >= ENOUGH).sort((a, b) => b.avg - a.avg), marked = list.filter(x => x.key), says = [];
   if (marked.length > 1 && ok.length < 2) says.push(`With ${ENOUGH} hits on each bat, this says whether one is really ahead.`);
   for (const b of ok.slice(1)) { const a = ok[0], d = a.avg - b.avg; says.push(apart(a.v, b.v) >= 2 && d >= 1 ? `${a.name} is ahead of ${b.name} by ${r1(d)} mph on average. That's a bigger gap than good and bad swings usually make.` : `${a.name} and ${b.name} are about the same so far, once you allow for good and bad swings.`); }
@@ -756,7 +764,7 @@ function byBat(pid) {
 function batBox(p) {
   const c = byBat(p.id); if (!c) return ""; const on = c.list.some(x => x.key === batSeen) ? batSeen : null, hi = Math.max(...c.list.map(x => x.top)), last = turns(p.id).filter(ownNight).at(-1), short = c.n - c.list.filter(x => x.key).reduce((a, x) => a + x.n, 0);
   return `<h2>${esc(p.name)}'s bats</h2><p class="dim">${c.marked ? `${plural(c.n, "hit", "hits")}${c.other ? `, ${c.ball.toLowerCase()} only` : ""}. Tap a bat to see only its hits.` : "No hit has a bat marked yet."}</p>
-  <div class="bts">${c.list.map(x => `<button data-bt="${x.key}" aria-pressed="${on === x.key}" style="--c:${x.tint}"><span class="h"><b>${esc(x.name)}</b>${x.kind ? `<i>${x.kind}</i>` : ""}<small>${plural(x.n, "hit", "hits")}${x.nights > 1 ? `, ${x.nights} nights` : ""}</small></span><span class="m"><em style="width:${x.top / hi * 100}%"></em><em style="width:${(x.n >= FEW ? x.avg : 0) / hi * 100}%"></em></span><span class="t"><span><b>${x.n >= FEW ? r1(x.avg) : "--"}</b>average mph</span><span><b>${r1(x.top)}</b>hardest</span><span><b>${x.far == null ? "--" : r0(x.far)}</b>farthest, ft</span><span><b>${x.ang ? `${r0(x.good / x.ang * 100)}%` : "--"}</b>good angle</span></span></button>`).join("")}</div>
+  <div class="bts">${c.list.map(x => `<button data-bt="${x.key}" aria-pressed="${on === x.key}" style="--c:${x.tint}"><span class="h"><b>${esc(x.name)}</b>${x.kind ? `<i>${x.kind}</i>` : ""}<small>${plural(x.n, "hit", "hits")}${x.nights > 1 ? `, ${x.nights} nights` : ""}</small></span>${x.about ? `<span class="ab">${esc(x.about)}</span>` : ""}<span class="m"><em style="width:${x.top / hi * 100}%"></em><em style="width:${(x.n >= FEW ? x.avg : 0) / hi * 100}%"></em></span><span class="t"><span><b>${x.n >= FEW ? r1(x.avg) : "--"}</b>average mph</span><span><b>${r1(x.top)}</b>hardest</span><span><b>${x.far == null ? "--" : r0(x.far)}</b>farthest, ft</span><span><b>${x.ang ? `${r0(x.good / x.ang * 100)}%` : "--"}</b>good angle</span></span></button>`).join("")}</div>
   ${c.says.length ? `<ul class="well">${c.says.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
   ${short && last ? `<button class="full" data-batnight="${last.id}">Mark bats</button>` : ""}
   <h3>Where they went</h3><canvas data-batchart="${p.id}" style="height:300px"></canvas><p class="legend">${c.list.filter(x => on == null || x.key === on).map(x => `<span><i style="background:${x.tint}"></i>${esc(x.name)}</span>`).join("")}</p>
@@ -1089,7 +1097,7 @@ const canShare = t => !practice && link.on && (t.on || db.players.some(p => p.te
 function shareTeam(id) {
   const t = teams().find(t => t.id === id); if (!t) return; const on = db.players.filter(p => p.team === t.id), who = on.map(p => esc(p.name)).join(", ").replace(/, (?=[^,]*$)/, " and ");
   if (t.on) return sheet(`<h2 style="margin-top:0">${esc(t.name)} is shared</h2><p>You and the other coach both see ${who || "its players"} and every hit either of you records. ${linkLine()}</p>${t.o ? `<p class="dim">The other coach shared this team, so only they can stop it.</p>` : `<p class="dim">Stopping erases all of it online and takes the team off the other coach's phone. They keep only hits they recorded. This phone keeps everything.</p>`}${btns("OK", t.o ? "" : `<button type="button" class="warn" data-stopshare="${t.id}">Stop sharing</button>`)}`, shut);
-  sheet(`<h2 style="margin-top:0">Share ${esc(t.name)}?</h2><p>The other coach will see ${who}, and you'll both see every hit either of you records for them.</p><p><b>This goes online:</b> the team's name, and each player's name as you typed it, age, bat, and all their hits so far.</p><p><b>This stays on your phone:</b> birth dates, what you call each bat, and any player who isn't on this team.</p><p class="dim">Only the accounts let in to Cage Night can open it. You can stop any time, and that erases it online.</p>${btns("Share it")}`, () => { t.on = 1; delete t.o; link.state = ""; save(); shut(); draw(); round(); });
+  sheet(`<h2 style="margin-top:0">Share ${esc(t.name)}?</h2><p>The other coach will see ${who}, and you'll both see every hit either of you records for them.</p><p><b>This goes online:</b> the team's name, and each player's name as you typed it, age, bat, and all their hits so far.</p><p><b>This stays on your phone:</b> birth dates, everything about a bat except USA or USSSA, and any player who isn't on this team.</p><p class="dim">Only the accounts let in to Cage Night can open it. You can stop any time, and that erases it online.</p>${btns("Share it")}`, () => { t.on = 1; delete t.o; link.state = ""; save(); shut(); draw(); round(); });
 }
 async function stopSharing(id, b) {
   const t = teams().find(t => t.id === id); if (!t || !t.on || t.o) return; b.disabled = true; b.textContent = "Stopping";
@@ -1111,26 +1119,26 @@ function editPlayer(id, draft, old, team, lvl, then) {
 }
 /* ---------- naming bats, and marking them afterwards ---------- */
 let sheetDo = {};   /* what the buttons on the open bat sheet do */
-const batCount = (p, id) => db.hits.filter(h => h.p === p.id && h.bid === id).length;
+const batCount = (p, id) => db.hits.filter(h => h.bid === id).length;
 function batSheet(pid, back) {
   const p = player(pid); if (!p) return shut(); const done = back || (() => { shut(); draw(); });
-  sheet(`<h2 style="margin-top:0">${esc(p.name)}'s bats</h2>${batsOf(p).map(b => `<div class="pl"><span><b>${esc(b.n)}</b><small>${b.k}, ${plural(batCount(p, b.id), "hit", "hits")}</small></span><button type="button" data-sheetdo="edit" data-v="${b.id}">Edit</button></div>`).join("") || `<p class="dim">No named bats yet. Without a name, a bat is just USA or USSSA.</p>`}<button type="button" class="full" data-sheetdo="add" style="margin-top:10px">Add a bat</button><p class="dim small">Bat names stay on this phone.</p><div class="row"><button class="go">Done</button></div>`, done);
+  sheet(`<h2 style="margin-top:0">${esc(p.name)}'s bats</h2>${batsOf(p).map(b => `<div class="pl"><span><b>${esc(b.n)}</b><small>${esc([b.k, batAbout(b), plural(batCount(p, b.id), "hit", "hits")].filter(Boolean).join(", "))}</small></span><button type="button" data-sheetdo="edit" data-v="${b.id}">Edit</button></div>`).join("") || `<p class="dim">No named bats yet. Without a name, a bat is just USA or USSSA.</p>`}<button type="button" class="full" data-sheetdo="add" style="margin-top:10px">Add a bat</button><p class="dim small">Bats stay on this phone.</p><div class="row"><button class="go">Done</button></div>`, done);
   sheetDo = { edit: id => batForm(pid, id, () => batSheet(pid, back)), add: () => batForm(pid, null, () => batSheet(pid, back)) };
 }
 /* No name is fine: it gets a number, so nobody has to type at the cage. */
-function batForm(pid, id, back) {
+function batForm(pid, id, back, took) {
   const p = player(pid), old = batNamed(id, p), n = old ? batCount(p, id) : 0; if (!p) return; let kind = old?.k || "", sureOff = false; const go = back || (() => { shut(); draw(); });
   sheet(`<h2 style="margin-top:0">${old ? "Edit this bat" : `Add a bat for ${esc(p.name)}`}</h2><div class="lab" style="margin-top:12px"><b>Which kind</b></div><div class="seg" role="group" aria-label="Kind of bat">${BATS.map(k => `<button type="button" data-sheetdo="kind" data-v="${k}" aria-pressed="${k === kind}">${k}</button>`).join("")}</div>
-  <label><span>What you call it (optional)</span><input id="bname" maxlength="16" autocomplete="off" value="${esc(old?.n || "")}"></label><div class="chips">${["This year's", "Last year's", "Borrowed"].map(t => `<button type="button" data-sheetdo="name" data-v="${t}">${t}</button>`).join("")}</div><p id="bad" class="dn" role="alert"></p>${n ? `<p class="dim small">Changes here show on its ${plural(n, "hit", "hits")} too.</p>` : ""}
+  <label><span>What you call it (optional)</span><input id="bname" maxlength="16" autocomplete="off" value="${esc(old?.n || "")}"></label><div class="chips">${["This year's", "Last year's"].map(t => `<button type="button" data-sheetdo="name" data-v="${t}">${t}</button>`).join("")}</div><label><span>Make and model (optional)</span><input id="bmake" maxlength="36" autocomplete="off" value="${esc(old?.m || "")}"></label><label><span>Size (optional)</span><input id="bsize" maxlength="20" autocomplete="off" placeholder="30 inch, 20 oz" value="${esc(old?.z || "")}"></label><p id="bad" class="dn" role="alert"></p>${n ? `<p class="dim small">Changes here show on its ${plural(n, "hit", "hits")} too.</p>` : ""}
   <div class="row" style="margin-top:14px"><button class="go">${old ? "Save" : "Add it"}</button><button type="button" data-sheetdo="back">Back</button>${old ? `<button type="button" class="warn" data-sheetdo="off">Remove</button>` : ""}</div>`, () => {
-    if (!kind) return $("#bad").textContent = "Tap USA or USSSA first."; let t = $("#bname").value.trim().replace(/\s+/g, " "); if (!t) { let i = batsOf(p).length + (old ? 0 : 1); while (batsOf(p).some(b => b !== old && same(b.n, "Bat " + i))) i++; t = "Bat " + i; }
+    if (!kind) return $("#bad").textContent = "Tap USA or USSSA first."; const tidy = q => $(q).value.trim().replace(/\s+/g, " "), m = tidy("#bmake"), z = tidy("#bsize"); let t = tidy("#bname"); if (!t && m && !batsOf(p).some(b => b !== old && same(b.n, m))) t = m; if (!t) { let i = batsOf(p).length + (old ? 0 : 1); while (batsOf(p).some(b => b !== old && same(b.n, "Bat " + i))) i++; t = "Bat " + i; }
     if (batsOf(p).some(b => b !== old && same(b.n, t))) return $("#bad").textContent = `${p.name} already has a bat called ${t}.`;
-    if (old) { const held = p.bid === old.id; old.n = t; if (old.k !== kind) { old.k = kind; for (const h of db.hits) if (h.p === pid && h.bid === old.id) h.bat = kind; if (held) p.bat = kind; } }
-    else { const b = { id: "b" + uid(), n: t, k: kind }; p.bats = [...batsOf(p), b]; if (!back) giveBat(p, b.id, p); }
+    if (old) { old.n = t; m ? old.m = m : delete old.m; z ? old.z = z : delete old.z; if (old.k !== kind) { old.k = kind; for (const x of [...db.hits, ...db.players]) if (x.bid === old.id) x.bat = kind; } }
+    else { const b = { id: "b" + uid(), n: t, k: kind, ...(m ? { m } : {}), ...(z ? { z } : {}) }; p.bats = [...batsOf(p), b]; if (took) return save(), took(b.id); if (!back) giveBat(p, b.id, p); }
     save(); go();
   });
   sheetDo = { kind: (k, el) => { kind = k; for (const b of el.parentNode.children) b.setAttribute("aria-pressed", b === el); $("#bad").textContent = ""; }, name: t => { $("#bname").value = t; }, back: go,
-    off: (_, el) => { if (!sureOff && n) { sureOff = true; el.textContent = "Tap again to remove it"; $("#bad").textContent = `Its ${plural(n, "hit stays", "hits stay")}, marked ${old.k}.`; return; } p.bats = batsOf(p).filter(b => b !== old); if (!p.bats.length) delete p.bats; for (const h of db.hits) if (h.p === pid && h.bid === id) delete h.bid; if (p.bid === id) delete p.bid; save(); go(); } };
+    off: (_, el) => { if (!sureOff && n) { sureOff = true; el.textContent = "Tap again to remove it"; $("#bad").textContent = `Its ${plural(n, "hit stays", "hits stay")}, marked ${old.k}.`; return; } p.bats = batsOf(p).filter(b => b !== old); if (!p.bats.length) delete p.bats; for (const x of [...db.hits, ...db.players]) if (x.bid === id) delete x.bid; save(); go(); } };
 }
 /* A whole night at once: one tap a kid, or open one up and mark each bucket. */
 let nightSheet = null;
@@ -1138,18 +1146,42 @@ function batNight(sid) { if (!ownNight(sess(sid))) return; nightSheet = { sid, o
 const onNight = () => !!nightSheet && $("#sheet form")?.dataset.batnight === nightSheet.sid && !$("#sheet").hidden;
 function showNight() {
   const { sid, open, undo } = nightSheet, s = sess(sid), kids = db.players.filter(p => of(p.id, sid).length), others = db.sessions.filter(x => ownNight(x) && db.hits.some(h => h.s === x.id));
-  const plus = p => `<button type="button" class="more" data-sheetdo="add" data-v="${p.id}" aria-label="Add a bat for ${esc(p.name)}">Add a bat</button>`;
   const html = `<h2 style="margin-top:0">What bat was it?</h2>${others.length > 1 ? `<label><span>Session</span><select id="batsess">${others.sort((a, b) => b.start - a.start).map(x => `<option value="${x.id}" ${x.id === sid ? "selected" : ""}>${day(x.start)}, ${new Date(x.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</option>`).join("")}</select></label>` : `<p class="dim">${day(s.start)}</p>`}<p class="dim small">One tap marks all of a kid's hits. The numbers don't change.</p>
-  ${kids.map(p => { const hs = of(p.id, sid), B = buckets(p.id, sid), up = open.has(p.id) && B.length > 1; return `<div class="bn"><div class="lab"><b>${esc(p.name)}</b><span>${plural(hs.length, "hit", "hits")}</span>${B.length > 1 ? `<button type="button" class="txt" data-batopen="${p.id}" aria-expanded="${up}">${up ? "All at once" : `${B.length} buckets`}</button>` : ""}</div>${up ? B.map(b => `<p class="dim small">${new Date(b.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, ${plural(b.hs.length, "hit", "hits")}${batOne(b.hs, p) == null ? `. ${esc(cap(batSum(b.hs, p)))}` : ""}</p>${batChips(p, batOne(b.hs, p), `${sid}|${p.id}|${b.id}`, b === B.at(-1) ? plus(p) : "")}`).join("") : `${batOne(hs, p) == null || batOne(hs, p) && !batList(p).includes(batOne(hs, p)) ? `<p class="dim small">${esc(cap(batSum(hs, p)))}</p>` : ""}${batChips(p, batOne(hs, p), `${sid}|${p.id}|*`, plus(p))}`}</div>`; }).join("")}
+  ${kids.map(p => { const hs = of(p.id, sid), B = buckets(p.id, sid), up = open.has(p.id) && B.length > 1; return `<div class="bn"><div class="lab"><b>${esc(p.name)}</b><span>${plural(hs.length, "hit", "hits")}</span><button type="button" class="txt" data-split="${sid}|${p.id}|*">Switched bats</button>${B.length > 1 ? `<button type="button" class="txt" data-batopen="${p.id}" aria-expanded="${up}">${up ? "All at once" : `${B.length} buckets`}</button>` : ""}</div>${up ? B.map(b => `<p class="dim small">${new Date(b.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, ${plural(b.hs.length, "hit", "hits")}${batOne(b.hs, p) == null ? `. ${esc(cap(batSum(b.hs, p)))}` : ""}</p>${batChips(p, batOne(b.hs, p), `${sid}|${p.id}|${b.id}`)}`).join("") : `${batOne(hs, p) == null || batOne(hs, p) && !batList(p).includes(batOne(hs, p)) ? `<p class="dim small">${esc(cap(batSum(hs, p)))}</p>` : ""}${batChips(p, batOne(hs, p), `${sid}|${p.id}|*`)}`}</div>`; }).join("")}
   <div class="row foot2"><button class="go">Done</button><button type="button" data-batback="1" ${undo.length ? "" : "disabled"}>Undo</button></div>`;
   const f = onNight() && $("#sheet form"); if (f) f.innerHTML = html; else { sheet(html, () => { nightSheet = null; shut(); draw(); }); $("#sheet form").dataset.batnight = sid; ($("#batsess") || $("#sheet .go")).focus({ preventScroll: true }); }
-  sheetDo = { add: pid => batForm(pid, null, showNight) };
 }
 function batOpen(pid) { if (!onNight()) return; const o = nightSheet.open; o.has(pid) ? o.delete(pid) : o.add(pid); showNight(); }
-function batUndo() { if (!onNight()) return; for (const [h, bat, bid] of nightSheet.undo.pop() || []) { bat ? h.bat = bat : delete h.bat; bid ? h.bid = bid : delete h.bid; } save(); showNight(); }
-function markBats(sid, pid, gid, key) {
-  const p = player(pid), hs = markable(sid, pid, gid); if (!p || !hs.length) return; if (onNight()) nightSheet.undo.push(hs.map(h => [h, h.bat, h.bid]));
-  const k = batOne(hs, p) === key ? "" : key; for (const h of hs) giveBat(h, k, p); save();
+function batUndo() { if (!onNight()) return; for (const [h, bat, bid, bo] of nightSheet.undo.pop() || []) { bo ? h.bo = bo : delete h.bo; bat ? h.bat = bat : delete h.bat; bid ? h.bid = bid : delete h.bid; } save(); showNight(); }
+/* Every other kid's bats, tonight's hitters first. */
+function lenders(p, go) { const T = (tonight() || []).map(x => x.p); return db.players.filter(q => q !== p).sort((x, y) => T.includes(y.id) - T.includes(x.id)).map(q => `<div class="lend"><b>${esc(q.name)}</b><div class="chips">${ownBats(q).map(k => { const x = batNamed(k, q); return `<button type="button" data-sheetdo="${go}" data-v="@${q.id}:${k}">${x ? `${esc(x.n)}<small>${x.k}</small>` : k}</button>`; }).join("")}</div></div>`).join(""); }
+/* Somebody else's bat, or one that isn't in the list yet. to: whose hands it goes in now, or "night|kid|bucket" for hits already hit. */
+function otherBat(to) {
+  const [a, b, c] = to.split("|"), p = player(b || a); if (!p) return; const night = onNight(), home = () => night ? showNight() : (shut(), draw());
+  const give = key => { home(); if (b) markBats(a, b, c, key, true); else { giveBat(p, key, p); save(); draw(); } };
+  sheet(`<h2 style="margin-top:0">Which bat did ${esc(p.name)} use?</h2><button type="button" class="full" data-sheetdo="add">Add a new one for ${esc(p.name)}</button>${db.players.length > 1 ? `<div class="lab" style="margin-top:14px"><b>Borrowed from</b><span>Still counts as ${esc(p.name)}'s hit</span></div>` : ""}${lenders(p, "give")}<div class="row" style="margin-top:12px"><button>Back</button></div>`, home);
+  sheetDo = { give, add: () => batForm(p.id, null, () => otherBat2(to, night), give) };
+}
+const otherBat2 = (to, night) => { if (night) showNight(); otherBat(to); };
+/* A swap partway through: tap the first hit with the other bat, then the bat. It marks that hit and every one after it, so several swaps are just done in order. */
+function batSplitUp(sid, pid, gid) {
+  const p = player(pid), hs = markable(sid, pid, gid).slice().sort((a, b) => a.t - b.t); if (!p || !hs.length) return; const night = onNight(), was = hs.map(h => [h, h.bat, h.bid, h.bo]), home = () => { if (night) { if (moved) nightSheet.undo.push(was); showNight(); } else { shut(); draw(); } }; let from = null, moved = false;
+  let more = false; const tint = h => { const k = batKey(h, p), i = [...new Set(hs.map(x => batKey(x, p)).filter(Boolean))].indexOf(k); return k ? TINT[i % TINT.length] : BARE; };
+  const face = k => { const b = batNamed(k, p); return `${esc(batOwner(k) || b ? batShort(k, p) : k)}${b ? `<small>${b.k}</small>` : ""}`; };
+  const show = () => {
+    const used = [...new Set(hs.map(h => batKey(h, p)))], html = `<h2 style="margin-top:0">When did ${esc(p.name)} switch?</h2><p class="dim small">${from == null ? "Tap the first hit with the other bat. The number is its speed." : `Hit ${from + 1} and every one after it. Now pick the bat.`}</p>
+    <div class="hs">${hs.map((h, i) => `<button type="button" data-sheetdo="from" data-v="${i}" aria-pressed="${from != null && i >= from}" aria-label="Hit ${i + 1}, ${r1(h.mph)} mph, ${esc(batWord(batKey(h, p), p))}" style="--c:${tint(h)}"><small>${i + 1}</small>${r0(h.mph)}</button>`).join("")}</div>
+    <p class="legend">${used.map(k => `<span><i style="background:${k ? tint(hs.find(h => batKey(h, p) === k)) : BARE}"></i>${esc(cap(k ? batShort(k, p) : "not marked"))}</span>`).join("")}</p>
+    ${from == null ? "" : `<div class="chips">${batList(p).map(k => `<button type="button" data-sheetdo="bat" data-v="${k}">${face(k)}</button>`).join("")}${more ? "" : `<button type="button" class="more" data-sheetdo="more">A teammate's</button>`}</div>${more ? lenders(p, "bat") : ""}`}
+    <div class="row foot2"><button class="go">Done</button><button type="button" data-sheetdo="undo" ${moved ? "" : "disabled"}>Undo</button></div>`;
+    const f = $("#sheet form"); if (f?.dataset.split) f.innerHTML = html; else { sheet(html, home); $("#sheet form").dataset.split = 1; }
+    sheetDo = { more: () => { more = true; show(); }, from: i => { from = +i; more = false; show(); }, bat: k => { for (const h of hs.slice(from)) giveBat(h, k, p); moved = true; from = null; save(); show(); },
+      undo: () => { for (const [h, bat, bid, bo] of was) { bat ? h.bat = bat : delete h.bat; bid ? h.bid = bid : delete h.bid; bo ? h.bo = bo : delete h.bo; } moved = false; from = null; save(); show(); } };
+  }; show();
+}
+function markBats(sid, pid, gid, key, sure) {
+  const p = player(pid), hs = markable(sid, pid, gid); if (!p || !hs.length) return; if (onNight()) nightSheet.undo.push(hs.map(h => [h, h.bat, h.bid, h.bo]));
+  const k = !sure && batOne(hs, p) === key ? "" : key; for (const h of hs) giveBat(h, k, p); save();
   if (onNight()) { showNight(); [...document.querySelectorAll("#sheet [data-bm]")].find(b => b.dataset.bm === [sid, pid, gid, key].join("|"))?.focus({ preventScroll: true }); } else draw();
 }
 function typeHit() {
@@ -1172,7 +1204,7 @@ async function share(name, text, type) {
 }
 /* One line a hit, for Sheets or Excel. A name can't start a formula. */
 const cell = v => { let t = v == null ? "" : String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "Launch angle", "Direction", "Degrees right of center", "Estimated distance ft", "From", "Bat", "Age", "Bat name"], ...hs.map(h => { const s = sess(h.s) || {}, d = new Date(h.t), a = dir(h); return [player(h.p)?.name, d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), s.ball, +h.mph.toFixed(1), h.up == null ? null : +h.up.toFixed(1), a == null ? null : where(h), a == null ? null : +a.toFixed(1), h.up != null && real(h) ? Math.round(fly(h).ft) : null, h.src === "typed" ? "Typed in" : "R10", h.bat || null, h.age || null, batNamed(batKey(h, player(h.p)), player(h.p))?.n || null]; })].map(l => l.map(cell).join(",")).join("\r\n");
+const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "Launch angle", "Direction", "Degrees right of center", "Estimated distance ft", "From", "Bat", "Age", "Bat name"], ...hs.map(h => { const s = sess(h.s) || {}, d = new Date(h.t), a = dir(h); return [player(h.p)?.name, d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), s.ball, +h.mph.toFixed(1), h.up == null ? null : +h.up.toFixed(1), a == null ? null : where(h), a == null ? null : +a.toFixed(1), h.up != null && real(h) ? Math.round(fly(h).ft) : null, h.src === "typed" ? "Typed in" : "R10", h.bat || null, h.age || null, (k => batNamed(k, player(h.p)) || batOwner(k) ? [batShort(k, player(h.p)), batAbout(batNamed(k, player(h.p)))].filter(Boolean).join(", ") : null)(batKey(h, player(h.p)))]; })].map(l => l.map(cell).join(",")).join("\r\n");
 const saveTable = (hs, who) => hs.length ? share(`cage-night-${who}-${stamp()}.csv`, "\ufeff" + table(hs), "text/csv") : say("No hits to save yet.");
 const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
 
@@ -1186,7 +1218,7 @@ function merge(d) {
   }
   for (const q of d.players) { const p = player(q.id); if (p && !p.born && q.born) { p.born = q.born; p.age = yrs(q.born); } }
   for (const q of d.players) { const p = player(q.id); if (p && !p.web && q.web) p.web = q.web; }
-  for (const q of d.players) { const p = player(q.id), more = p && p !== q ? batsOf(q).filter(b => b && b.id && !batNamed(b.id, p) && db.hits.some(h => h.p === p.id && h.bid === b.id)) : []; if (more.length) p.bats = [...batsOf(p), ...more]; }
+  for (const q of d.players) { const p = player(q.id), more = p && p !== q ? batsOf(q).filter(b => b && b.id && !batNamed(b.id, p) && db.hits.some(h => h.bid === b.id)) : []; if (more.length) p.bats = [...batsOf(p), ...more]; }
   if (d.gone) db.gone = [...new Set([...(db.gone || []), ...d.gone])];
   if (Array.isArray(d.rounds)) { const have = new Set((db.rounds || []).map(r => r.id)), more = d.rounds.filter(r => r && r.id != null && !have.has(r.id) && player(r.p)).map(r => r.e ? r : { ...r, e: r.t + QUIET }); if (more.length) db.rounds = [...(db.rounds || []), ...more].sort((a, b) => !a.e - !b.e || a.t - b.t); }
   if (n.hits) db.hits.sort((a, b) => a.t - b.t);
@@ -1307,6 +1339,8 @@ document.addEventListener("click", e => {
   else if (d.act) act[d.act] && act[d.act]();
   else if (d.bat) { const p = player(db.up); if (p) { giveBat(p, batKey(p, p) === d.bat ? "" : d.bat, p); save(); draw(); } }
   else if (d.bm) { const [s, p, g, k] = d.bm.split("|"); markBats(s, p, g, k); }
+  else if (d.other) otherBat(d.other);
+  else if (d.split) batSplitUp(...d.split.split("|"));
   else if (d.bt != null) { batSeen = batSeen === d.bt ? null : d.bt; draw(); }
   else if (d.batnight) batNight(d.batnight);
   else if (d.batopen) batOpen(d.batopen);
@@ -1330,7 +1364,7 @@ document.addEventListener("click", e => {
   else if (d.wfl) { const w = watches().find(w => w.id === d.wfl); if (!w || !feed) return; feed.flick(w.id, !w.on).catch(() => {}).then(() => draw()); draw(); }
   else if (d.wrm) { if (sure !== d.wrm) { sure = d.wrm; draw(); } else { sure = null; feed?.remove(d.wrm).then(() => draw(), () => say("No signal right now, so it's still added. Try again in a moment.")); } }
   else if (d.noteam) { if (teams().find(t => t.id === d.noteam)?.on) return; for (const p of db.players) if (p.team === d.noteam) delete p.team; db.teams = teams().filter(t => t.id !== d.noteam); save(); shut(); draw(); }
-  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value); } else { const gone = player(d.del); if (!gone || gone.o) return; offTeam(gone); const off = gone.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); db.rounds = (db.rounds || []).filter(r => r.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
+  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value); } else { const gone = player(d.del); if (!gone || gone.o) return; offTeam(gone); const off = gone.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); for (const x of [...db.players, ...db.hits]) if (x.bo === d.del) { delete x.bo; delete x.bid; } db.rounds = (db.rounds || []).filter(r => r.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
   else if (d.mv) { const [h, p] = d.mv.split("|"); const x = db.hits.find(x => x.id === h); TS.dead(db, x); x.p = p; { const R = roundsOf(p, x.s).filter(r => r.id !== x.n).at(-1), o = openRound(); if (o && o.p === p) x.n = o.id; else if (R) x.n = R.id; else delete x.n; } tag(x, player(p)); if (x.g && x.g === derby().id) enter(x); save(); shut(); draw(); }
 });
 document.addEventListener("submit", e => { e.preventDefault(); onSubmit && onSubmit(); });
@@ -1353,7 +1387,7 @@ setInterval(() => { if (!practice) r10?.check(); if (openRound() && quietRound()
 /* ---------- made-up players for practice ---------- */
 function sample() {
   const d = blank(); let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, g = () => (rnd() + rnd() + rnd()) / 3 - .5;
-  d.players = [["Rocket", 66], ["Moose", 70], ["Dash", 58], ["Biscuit", 55], ["Turbo", 62], ["Noodle", 51], ["Champ", 64], ["Pickles", 48]].map(([name, base], i) => ({ id: "s" + i, name, base, age: [12, 12, 11, 10, 12, 9, 11, 8][i], bat: BATS[i % 2], ...(i < 2 ? { bats: [{ id: "b" + i + "a", n: "Last year's", k: "USA" }, { id: "b" + i + "b", n: "This year's", k: "USSSA" }], bid: "b" + i + "ab"[i % 2] } : {}) }));
+  d.players = [["Rocket", 66], ["Moose", 70], ["Dash", 58], ["Biscuit", 55], ["Turbo", 62], ["Noodle", 51], ["Champ", 64], ["Pickles", 48]].map(([name, base], i) => ({ id: "s" + i, name, base, age: [12, 12, 11, 10, 12, 9, 11, 8][i], bat: BATS[i % 2], ...(i < 2 ? { bats: [{ id: "b" + i + "a", n: "Last year's", k: "USA" }, { id: "b" + i + "b", n: "This year's", k: "USSSA", m: "Thunder Pro", z: "30 inch, 20 oz" }], bid: "b" + i + "ab"[i % 2] } : {}) }));
   const now = Date.now();
   [28, 21, 14, 7, 0].forEach((ago, k) => { const s = { id: "n" + k, start: now - ago * 864e5 - (ago ? 0 : 36e5), ball: "Baseball", aim: 0, ft: 7, tilt: { roll: .4, pitch: 9.6 + k * .1 } }; d.sessions.push(s);
     d.players.forEach((p, i) => { for (let n = 0; n < (ago ? 12 : 9); n++) d.hits.push({ id: `h${k}-${i}-${n}`, p: p.id, s: s.id, t: s.start + n * 6e4, mph: +(p.base + k * 1.1 + g() * 24).toFixed(1), up: +(15 + g() * 62).toFixed(1), side: +(g() * 88).toFixed(1), src: "sample", bat: BATS[(i + (n > 5 ? 1 : 0)) % 2], age: p.age }); }); });
