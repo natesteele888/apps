@@ -78,6 +78,8 @@ class CageLinkTest {
         // the old pairing still answers, so the watch waits for the phone to change it
         l.again(2_000); assertFalse(l.paired); assertFalse(l.pair(3_000)); assertFalse(l.pair(6_000)); assertNotNull(l.code)
         c.live = 200 to doc("Rocket"); assertTrue(l.pair(9_000)); assertEquals(CageCore.View.Own("Rocket"), l.read(9_100)!!.view)
+        // added again for the same hitter, with the session still going
+        l.again(9_200); assertFalse(l.pair(9_300)); c.live = 200 to doc("Rocket", "s2"); assertTrue(l.pair(9_600))
         // removed on the phone: only refused, until it's added again
         c.live = 403 to "{}"; l.again(10_000); assertFalse(l.pair(11_000)); c.live = 200 to doc("Rocket"); assertTrue(l.pair(14_000))
     }

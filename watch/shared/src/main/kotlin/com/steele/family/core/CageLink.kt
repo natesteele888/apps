@@ -4,11 +4,12 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
- * This watch's line to the phone by the R10: signing in, pairing, and reading live/<this watch> in Cage Night's storage.
+ * This watch's line to the phone by the R10: signing in, pairing, and reading live/<this watch> (tonight) and
+ * past/<this watch> (earlier nights, see CageSaved) in Cage Night's storage.
  *
  * Pairing, once: the watch signs in without a name (its sign-in id is the watch's own document), shows 8 letters and
  * leaves them at wcode/<letters>. The phone, where the letters are typed, writes the watch's document. From then on the
- * watch only reads that document. "Refused" is never an error to show: before pairing it means not yet, and after it
+ * watch only reads its own two documents. "Refused" is never an error to show: before pairing it means not yet, and after it
  * means no session right now.
  */
 class CageLink(private val store: Store, private val http: Http, private val newCode: () -> String = { WatchLog.newCode() }) {
@@ -53,6 +54,14 @@ class CageLink(private val store: Store, private val http: Http, private val new
     /** the phone's document, or null when there's no session for this watch */
     fun read(now: Long): CageCore.Feed? = look(now)?.takeIf { it.first == 200 }?.let { CageCore.parse(it.second) }
 
+    /** the hits from earlier nights, as the phone wrote them; null when the phone keeps none for this watch. No connection is an exception. */
+    fun past(now: Long): String? {
+        val (s, body) = look(now, "past") ?: return null
+        if (s != 200) return null
+        val f = JSONObject(body).getJSONObject("fields")
+        return if (f.optJSONObject("on")?.optBoolean("booleanValue") == true) f.optJSONObject("j")?.optString("stringValue")?.ifBlank { null } else null
+    }
+
     /** shows new letters, for a phone that forgot this watch or to change who it's for */
     fun again(now: Long) {
         val was = try { look(now)?.takeIf { it.first == 200 }?.second?.let { whoFor(it) } } catch (e: Exception) { null }
@@ -60,12 +69,13 @@ class CageLink(private val store: Store, private val http: Http, private val new
         store["before"] = was
     }
 
-    private fun whoFor(body: String): String = try { JSONObject(body).getJSONObject("fields").getJSONObject("for").getString("stringValue") } catch (e: Exception) { "" }
+    /** who the document is for and which session: adding a watch on the phone always starts a new one, even for the same hitters as before */
+    private fun whoFor(body: String): String = try { JSONObject(body).getJSONObject("fields").let { f -> listOf("for", "sid").joinToString("|") { f.getJSONObject(it).getString("stringValue") } } } catch (e: Exception) { "" }
 
-    private fun look(now: Long): Pair<Int, String>? {
+    private fun look(now: Long, what: String = "live"): Pair<Int, String>? {
         repeat(2) {
             val t = token(now) ?: return null
-            val a = http.call("GET", "$DB/live/${store["uid"]}", null, null, t)
+            val a = http.call("GET", "$DB/$what/${store["uid"]}", null, null, t)
             when (a.first) {
                 200, 403, 404 -> return a
                 401 -> token = null // the sign-in ran out early: once more with a fresh one

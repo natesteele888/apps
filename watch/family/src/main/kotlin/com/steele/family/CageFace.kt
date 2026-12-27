@@ -146,19 +146,25 @@ internal fun CageQuiet(title: String, line: String, side: Dp, modifier: Modifier
     }
 }
 
-/** an earlier hit: a bar in the color of its speed, gold all over when it was a best */
+/** an earlier hit tonight, gold all over when it was a best */
 @Composable
 internal fun CageRow(h: CageCore.Hit) {
-    val heat = CageColors.heat(h.mph)
-    val ink = if (h.best) CageColors.Navy else Color.White
+    HitBar(h.who, CageCore.angle(h.up) + "  " + CageCore.feet(h.ft), h.mph, h.best)
+}
+
+/** a bar in the color of its speed, with the speed big at the end; [gold] and a star for the one to look at first */
+@Composable
+internal fun HitBar(title: String, line: String, mph: Double, gold: Boolean) {
+    val heat = CageColors.heat(mph)
+    val ink = if (gold) CageColors.Navy else Color.White
     Row(Modifier.fillMaxWidth(0.84f).padding(top = 6.dp).clip(RoundedCornerShape(16.dp))
-        .background(if (h.best) Brush.horizontalGradient(listOf(Color(0xFFFFD166), CageColors.Gold)) else Brush.horizontalGradient(listOf(lerp(CageColors.Navy, heat, 0.18f), lerp(CageColors.Navy, heat, 0.6f))))
+        .background(if (gold) Brush.horizontalGradient(listOf(Color(0xFFFFD166), CageColors.Gold)) else Brush.horizontalGradient(listOf(lerp(CageColors.Navy, heat, 0.18f), lerp(CageColors.Navy, heat, 0.6f))))
         .padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Line((if (h.best) "★ " else "") + h.who, 14f, ink, FontWeight.Bold)
-            Line(CageCore.angle(h.up) + "  " + CageCore.feet(h.ft), 12f, ink.copy(alpha = 0.85f), FontWeight.Medium)
+            Line((if (gold) "★ " else "") + title, 14f, ink, FontWeight.Bold)
+            Line(line, 12f, ink.copy(alpha = 0.85f), FontWeight.Medium)
         }
-        Line(CageCore.mph(h.mph), 25f, ink, FontWeight.Bold)
+        Line(CageCore.mph(mph), 25f, ink, FontWeight.Bold)
     }
 }
 
@@ -176,20 +182,20 @@ private fun Light(r: Radar, text: String, k: Float, onGold: Boolean) {
 private fun lightColor(r: Radar): Color = when (r) { Radar.READY -> CageColors.Good; Radar.BUSY -> CageColors.Gold; Radar.TROUBLE -> CageColors.Red; Radar.OFF -> Color(0xFF94A3B8) }
 
 @Composable
-private fun Number(v: String, label: String, ink: Color, k: Float) {
+internal fun Number(v: String, label: String, ink: Color, k: Float) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Line(v, 23 * k, ink, FontWeight.Bold)
         Line(label, 11 * k, ink.copy(alpha = 0.85f), FontWeight.Medium, Modifier.offset(y = (-2 * k).dp))
     }
 }
 
-private fun type(size: Float, color: Color, weight: FontWeight) =
+internal fun type(size: Float, color: Color, weight: FontWeight) =
     TextStyle(color = color, fontSize = size.sp, lineHeight = (size * 1.08f).sp, fontWeight = weight, fontFamily = cageType(weight >= FontWeight.Bold))
 @Composable
-private fun Line(s: String, size: Float, color: Color, weight: FontWeight, modifier: Modifier = Modifier) =
+internal fun Line(s: String, size: Float, color: Color, weight: FontWeight, modifier: Modifier = Modifier) =
     Text(s, style = type(size, color, weight), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
 
-private fun DrawScope.ring(part: Float, k: Float, color: Color, track: Color) {
+internal fun DrawScope.ring(part: Float, k: Float, color: Color, track: Color) {
     val w = 9.dp.toPx() * k; val pad = w / 2 + 2.dp.toPx() * k
     val d = min(size.width, size.height) - pad * 2
     val at = Offset((size.width - d) / 2, (size.height - d) / 2)
