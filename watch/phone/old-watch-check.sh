@@ -35,6 +35,13 @@ if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot waiting; sleep 6; s
     adb shell input swipe 90 200 380 200 250; sleep 2; shot back2; adb shell input keyevent KEYCODE_BACK; sleep 2
   fi
 fi
+# LYBS Quick Look on made-up numbers: the three faces, one face's details, and back
+adb shell input keyevent KEYCODE_HOME; adb shell am start -W -n com.steele.family/.QuickLookActivity; sleep 6; shot quick-letters
+xy=$(at "Try made-up numbers"); echo "Try made-up numbers at: ${xy:-not found}"
+if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot quick-signups
+  adb shell input swipe 330 200 60 200 250; sleep 2; shot quick-clinics; adb shell input swipe 330 200 60 200 250; sleep 2; shot quick-sponsors
+  adb shell input tap 192 190; sleep 2; shot quick-details; adb shell input swipe 90 200 380 200 250; sleep 2; shot quick-back
+fi
 adb logcat -d | grep -A25 'FATAL EXCEPTION' | head -60 || true
 adb shell dumpsys activity services com.steele.family | grep -m1 -i CageService || echo "the listening service isn't running"
 ! adb logcat -d | grep -q 'FATAL EXCEPTION'

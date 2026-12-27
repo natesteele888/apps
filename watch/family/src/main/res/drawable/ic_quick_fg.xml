@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LYBS Quick Look: three bars on their way up, under a ball -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M36,60h9v15h-9zM49.5,52h9v23h-9zM63,44h9v31h-9z" />
+    <path android:fillColor="#FFF2B544" android:pathData="M42,33a7.5,7.5 0,1 1,0 15a7.5,7.5 0,1 1,0 -15z" />
+</vector>
