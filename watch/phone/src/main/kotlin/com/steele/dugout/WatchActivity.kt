@@ -186,17 +186,22 @@ class WatchActivity : ComponentActivity() {
                 try {
                     val rel = WatchInstaller.newest(app)
                     say("Connecting to the watch at $host. If the watch asks to allow debugging, tick Always allow and tap OK.")
-                    val have = try {
-                        WatchInstaller.connect(this@WatchActivity, host, port).use { WatchInstaller.installedVersion(it, app.pkg) }
+                    val (have, about) = try {
+                        WatchInstaller.connect(this@WatchActivity, host, port).use { WatchPush.version(it, app.pkg) to WatchPush.about(it) }
                     } catch (e: Exception) {
                         return@withContext "Couldn't reach the watch at $host:$port. Check that Debug over Wi-Fi is still on and shows that address, and that the phone is on the same Wi-Fi as the watch."
                     }
                     if (have >= rel.version) return@withContext "The watch already has the newest ${app.label} (version $have)."
                     val apk = WatchInstaller.fetch(this@WatchActivity, app, rel) { pct -> say("Downloading watch build ${rel.version}… $pct%") }
-                    say("Installing on the watch… keep the watch close and awake.")
-                    try {
-                        WatchInstaller.connect(this@WatchActivity, host, port).use { WatchInstaller.install(it, apk) }
+                    say("Sending it to the watch… keep the watch close and awake.")
+                    val tries = try {
+                        WatchInstaller.connectToInstall(this@WatchActivity, host, port).use { d ->
+                            WatchPush.install(d, apk, app.pkg, rel.version.toLong(), about.sdk) { pct ->
+                                say(if (pct < 100) "Sending it to the watch… $pct%. Keep the watch close and awake." else "Installing on the watch… an older watch can take a few minutes. Keep it awake, on its charger if you can.")
+                            }
+                        }
                     } finally { apk.delete() }
+                    if (tries.last().answer != null) return@withContext WatchPush.explain(app.label, about, tries)
                     "Done. ${app.label} on the watch is now version ${rel.version}. Open ${app.open} on the watch."
                 } catch (e: WatchInstaller.Problem) {
                     e.message ?: "${app.label} didn't install."
