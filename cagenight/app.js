@@ -909,6 +909,7 @@ function S_setup() {
   ${fold("log", "If it won't connect", `<p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>`)}
   ${guest() ? "" : fold("kids", "Kids' own pages", cardsBox().replace("<h2>Kids' own pages</h2>", ""))}
   ${watchBox()}
+  ${canTurn || framed ? fold("turn", "Sideways screen", `<label><span>Keep it sideways</span><select data-cfg="turn"><option value="on">Yes, full screen</option><option value="off" ${db.cfg.turn === "off" ? "selected" : ""}>No, let it turn</option></select></label><p class="dim">A TV that mirrors this phone then stays filled. If it ever turns upright, tap any button at the side and it turns back.</p>`) : ""}
   ${isApple ? "" : fold("iphone", "On an iPhone", iSteps())}
   ${fold("pretend", "Pretend mode", `<p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>`)}
   ${window.cageGate ? fold("sign", "Sign-in", `<p class="dim">Signing out locks Cage Night. ${guest() || G.home ? "" : "It signs this phone out of your other private apps too. "}Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>`) : ""}`;
@@ -1067,13 +1068,39 @@ addEventListener("popstate", () => {
   keepBack();
 });
 let raf = 0, quick = false, wasFull = false;
+/* ---------- sideways ----------
+   On an Android phone the whole app stays sideways and full screen, so a TV that mirrors the phone never flips to a small upright picture.
+   Going full screen uses up the tap that asked for it, and so does Bluetooth, sharing or picking a file. So only plain taps ask: never one that connects, saves or sends.
+   An iPhone's browser doesn't let a page turn the phone. There, turning it by hand gives the same sideways screens. */
+const canTurn = !framed && /Android/.test(navigator.userAgent) && !!document.documentElement.requestFullscreen, stayWide = () => canTurn && db.cfg.turn !== "off";
+const bare = () => { try { return matchMedia("(display-mode:fullscreen)").matches; } catch (e) { return false; } }, isWide = () => { try { return matchMedia("(orientation:landscape) and (min-width:600px) and (max-height:560px)").matches; } catch (e) { return false; } };
+const lockWide = () => { try { return Promise.resolve(screen.orientation.lock(stayWide() || tvOn ? "landscape" : "any")).catch(() => {}); } catch (e) { return Promise.resolve(); } };
+function goWide() {
+  if (framed || !(stayWide() || tvOn)) return; if (document.fullscreenElement || bare()) return lockWide();
+  try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(lockWide).catch(() => {}); } catch (e) {}
+}
+const PLAIN = ["lineup", "roundstart", "roundend", "nightover", "reopen", "add", "shut", "menu", "tvoff", "undo", "move", "derby", "men", "replay", "level", "aim"];
+document.addEventListener("click", e => { const b = e.target.closest?.("button"), d = b?.dataset; if (!b || b.disabled || !stayWide()) return; if (d.tab || d.up || d.look || d.prog || d.start != null || d.lin || d.by || d.board || PLAIN.includes(d.act)) goWide(); });
+/* Sideways, a screen is two columns: the pieces are dealt out so both end up about as long. A folded part counts as folded, so opening one never moves the others. */
+function twoUp(el) {
+  wasWide = isWide(); if (!wasWide || !el.children.length) return;
+  const all = [...el.children], A = document.createElement("div"), B = document.createElement("div"), tall = x => x.offsetHeight - [...x.querySelectorAll("details[open]")].reduce((n, d) => n + d.offsetHeight - (d.querySelector("summary")?.offsetHeight || 0), 0);
+  el.append(A, B); A.append(...all);
+  if (tab === "home") { B.append(...all.filter(x => !x.classList.contains("hero"))); return; }
+  const at = all.findIndex(x => x.classList.contains("card")); if (at < 0) return;
+  if (tab === "hit") {   /* who's up on the left; the count and the buttons on the right, where a thumb is */
+    const act2 = [...all[at].children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask")), box = document.createElement("section"); box.className = "card do"; box.append(...act2); if (act2.length) B.append(box);
+    B.append(...all.slice(at + 1)); return;
+  }
+  const h = all.map(tall); let a = h.slice(0, at + 1).reduce((x, y) => x + y, 0), b = 0; all.slice(at + 1).forEach((x, i) => { if (b <= a) { B.append(x); b += h[at + 1 + i]; } else a += h[at + 1 + i]; });
+}
 function draw() {
   if (quick && (live.on || live.err)) { quick = false; if (live.on) tab = running() ? "hit" : "home"; }
   if (tab === "hit" && !running()) tab = "home";
   const y = $("#tv .strip")?.scrollLeft;
   keepBack();
   if (tvOn) { $("#tv").innerHTML = S_tv(); if (y && $("#tv .strip")) $("#tv .strip").scrollLeft = y; field(); return; }
-  $("#app").innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + movedBar() + { home: S_home, hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]());
+  const el = $("#app"); el.dataset.at = tab; el.innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + movedBar() + { home: S_home, hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]()); twoUp(el);
   $("#nav").innerHTML = TABS().map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${n}</button>`).join("");
   const up = $("#app .many .up"); if (up) up.parentNode.scrollLeft = up.offsetLeft - up.parentNode.offsetLeft - 40;
   charts();
@@ -1100,7 +1127,7 @@ function field() {
 }
 let again = 0, asked = false, takes = 0;
 function shown(h) { if (h !== demo) demo = null; hot = h; anim = 0; asked = !!h?.top; takes++; }
-const resized = () => tvOn ? field() : charts();
+let wasWide = false; const resized = () => tvOn ? field() : isWide() !== wasWide ? draw() : charts();
 addEventListener("resize", resized);
 if (typeof ResizeObserver === "function") { let was = ""; new ResizeObserver(() => { const el = $("#tv"), now = el.clientWidth + "x" + el.clientHeight; if (tvOn && now !== was) { was = now; field(); } }).observe($("#tv")); }
 
@@ -1320,10 +1347,10 @@ const act = {
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
   tv() {
     tvOn = true; $("#tv").hidden = false; awake(); if (typeof Park3D !== "undefined") load3d(); draw(); db.up || demo ? tuck() : peek(8000); openSound(); setTimeout(load3d, 60);
-    if (!framed) try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation.lock("landscape")).catch(() => {}); } catch (e) {}
+    goWide();
   },
   tvhelp() {
-    sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol><p class="dim small">With a Samsung TV, Smart View in the phone's quick settings does the same. Tap TV view first, then start Smart View.</p>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
+    sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>With a Samsung TV: swipe down twice on the phone, tap Smart View and pick the TV. Come back here and tap TV view.</li><li>With another TV: put it on the same Wi-Fi and open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li>Then come back here and tap TV view.</li></ol><p>The TV shows what your phone shows, on every screen.</p>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
   },
   recapcopy() { const p = player(look), at = p && recapNight(p.id), c = at && recap(p.id, at); if (c) copy(recapText(c, sess(at)), "Copied. Paste it into a text or a note."); },
   leave() { leaving = true; r10?.disconnect(); shut(); history.back(); setTimeout(() => leaving = false, 600); },
@@ -1331,7 +1358,7 @@ const act = {
   quick() { tab = "setup"; quick = true; connect(); draw(); scrollTo(0, 0); },
   menu() {},   /* the tap itself opens and closes it */
   sound() { db.cfg.sound = soundOn() ? "off" : "on"; save(); soundOn() ? openSound() : closeSound(); draw(); },
-  tvoff() { tvOn = false; wasFull = false; demo = null; cancelAnimationFrame(raf); partyT.forEach(clearTimeout); closeSound(); $("#tv").hidden = true; try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); draw(); },
+  tvoff() { tvOn = false; wasFull = false; demo = null; cancelAnimationFrame(raf); partyT.forEach(clearTimeout); closeSound(); $("#tv").hidden = true; if (!stayWide()) { try { screen.orientation.unlock(); } catch (e) {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } draw(); },
   view() { view3d = !view3d; draw(); },
   reel() { const s = cur(); demo?.top ? reelAt(0) : db.up && s && startReel(db.up, s.id); },
   flipreel() { if (demo?.top) { topBy = reel.by === "far" ? "hard" : "far"; startReel(reel.p, reel.s); } },
@@ -1411,7 +1438,7 @@ document.addEventListener("change", async e => {
   else if (t.id === "recapnight") { recapAt = t.value; draw(); }
   else if (t.id === "topnight") { topAt = t.value; draw(); }
   else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings") d.swings = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
-  else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); }
+  else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); if (t.dataset.cfg === "turn") { if (stayWide()) goWide(); else if (canTurn) { lockWide(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } } }
   else if (t.id === "pteam") { $("#pnew").hidden = t.value !== "new"; if (t.value === "new") $("#pnew").focus(); }
   else if (t.id === "file" && t.files[0]) { const f = t.files[0]; t.value = ""; loadBackup(await f.text()); }
 });

@@ -5,7 +5,8 @@
   "id": "/apps/cagenight/",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
+  "orientation": "landscape",
   "background_color": "#0a1628",
   "theme_color": "#0a1628",
   "icons": [
