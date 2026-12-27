@@ -18,9 +18,9 @@ const TV={
  fly:["The ball in the air",async o=>{const p=await game(o);tv(o,"fly");await freeze(o,hit(o,p,43,11,-25,/^Single/),1.6)}],
  after:["Right after the hit",async o=>{const p=await game(o);o.T.db.rounds.at(-1).g.ab=["1B"];tv(o,"land");const h=hit(o,p,43,11,-25,/^Single/);h.pb=false;for(const x of o.T.db.hits)if(x.s===h.s&&x!==h)x.mph=70;await freeze(o,h,7.5)}],
  safe:["A close play at first",async o=>{const p=await game(o);tv(o,"safe");const h=hit(o,p,42,-8,-32,/Beat the throw/);await freeze(o,h,o.T.play(h).ump.at+.6)}],
- day:["Best of the night, for a kid with no earlier hits",async o=>{const{T}=o;T.db.hits=T.db.hits.filter(h=>h.p!=="s0");const p=await bucket(o);for(const m of[51,54.2,49])hit(o,p,m,14,4);tv(o,"buckd");const h=hit(o,p,58.3,26,16);await freeze(o,h,T.play(h).secs+2.2)}],
- ever:["All-time best, for a kid with earlier nights",async o=>{const p=await bucket(o);for(const m of[61,64.2])hit(o,p,m,14,4);tv(o,"bucke");const h=hit(o,p,78.4,26,16);await freeze(o,h,o.T.play(h).secs+2.2)}],
- mile:["100 balls hit",async o=>{const{T}=o,p=await bucket(o);let l=T.db.hits.filter(h=>h.p===p);while(l.length<99){hit(o,p,50+l.length%9,12,3);l=T.db.hits.filter(h=>h.p===p)}T.db.hits=T.db.hits.filter(h=>h.p!==p).concat(l.slice(-99));tv(o,"buckm");const h=hit(o,p,55,11,-25);h.pb=false;await freeze(o,h,T.play(h).secs+2.2)}],
+ day:["Best of the night, for a kid with no earlier hits",async o=>{const{T}=o;T.db.hits=T.db.hits.filter(h=>h.p!=="s0");const p=await bucket(o);for(const m of[51,54.2,49])hit(o,p,m,14,4);tv(o,"buckd");const h=hit(o,p,58.3,26,16);await freeze(o,h,T.show(h).secs+(T.show(h).call==="over"?5.4:2.2))}],
+ ever:["All-time best, for a kid with earlier nights",async o=>{const p=await bucket(o);for(const m of[61,64.2])hit(o,p,m,14,4);tv(o,"bucke");const h=hit(o,p,78.4,26,16);await freeze(o,h,o.T.show(h).secs+(o.T.show(h).call==="over"?5.4:2.2))}],
+ mile:["100 balls hit",async o=>{const{T}=o,p=await bucket(o);let l=T.db.hits.filter(h=>h.p===p);while(l.length<99){hit(o,p,50+l.length%9,12,3);l=T.db.hits.filter(h=>h.p===p)}T.db.hits=T.db.hits.filter(h=>h.p!==p).concat(l.slice(-99));tv(o,"buckm");const h=hit(o,p,55,11,-25);h.pb=false;await freeze(o,h,T.show(h).secs+(T.show(h).call==="over"?5.4:2.2))}],
  bucket:["A bucket round: only the kid who's hitting",async o=>{const p=await bucket(o,4);for(const m of[61,64.2,58])hit(o,p,m,14,4);tv(o,"buckn");const h=hit(o,p,60.6,11,-25);await freeze(o,h,40)}]};
 const wide=(o)=>{};
 const PH={
