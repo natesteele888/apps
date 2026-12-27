@@ -1135,6 +1135,7 @@ addEventListener("popstate", () => {
   if (framed || leaving || !spare) return; spare = false;
   if (!$("#sheet").hidden) shut();
   else if (tvOn) act.tvoff();
+  else if (part_ && tab === "setup" && isWide()) { part_ = null; draw(); }
   else if (tab !== "home") { tab = tab !== "hit" && running() ? "hit" : "home"; sure = null; draw(); scrollTo(0, 0); }
   else if (live.on && !practice) sheet(`<h2 style="margin-top:0">Leave Cage Night?</h2><p>The R10 is still connected, and leaving drops it. Your hits are saved.</p><div class="row" style="margin-top:14px"><button class="go">Stay</button><button type="button" data-act="leave">Leave</button></div>`, shut);
   else { leaving = true; history.back(); setTimeout(() => leaving = false, 600); return; }
@@ -1152,20 +1153,46 @@ function goWide() {
   if (framed || !(stayWide() || tvOn)) return; if (document.fullscreenElement || bare()) return lockWide();
   try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(lockWide).catch(() => {}); } catch (e) {}
 }
+/* Opened upright on a phone that keeps it sideways: one big button first, so the screens are only ever seen the way they'll stay. The tap turns it. */
+function cover() {
+  if (!stayWide() || bare() || document.fullscreenElement || $("#turn")) return; try { if (!matchMedia("(orientation:portrait) and (max-width:560px)").matches) return; } catch (e) { return; }
+  const c = document.createElement("section"); c.id = "turn"; c.innerHTML = `<div class="hero"><h1>Cage <span>Night</span></h1></div><p>Turn your phone sideways</p><button class="rnd go">Start</button>`;
+  const off = () => { c.remove(); draw(); }; c.querySelector("button").onclick = e => { e.stopPropagation(); goWide(); setTimeout(off, 700); }; document.body.append(c);
+  try { matchMedia("(orientation:landscape)").addEventListener?.("change", e => { if (e.matches) off(); }, { once: true }); } catch (e) {}
+}
 const PLAIN = ["lineup", "roundstart", "roundend", "nightover", "reopen", "add", "shut", "menu", "tvoff", "undo", "move", "derby", "men", "replay", "level", "aim"];
-document.addEventListener("click", e => { const b = e.target.closest?.("button"), d = b?.dataset; if (!b || b.disabled || !stayWide()) return; if (d.tab || d.up || d.look || d.prog || d.start != null || d.lin || d.by || d.board || PLAIN.includes(d.act)) goWide(); });
-/* Sideways, a screen is two columns: the pieces are dealt out so both end up about as long. A folded part counts as folded, so opening one never moves the others. */
+document.addEventListener("click", e => { const b = e.target.closest?.("button"), d = b?.dataset; if (!b || b.disabled || !stayWide()) return; if (d.tab || d.up || d.look || d.prog || d.start != null || d.lin || d.by || d.board || d.part != null || PLAIN.includes(d.act)) goWide(); });
+/* ---------- the sideways screens ----------
+   Drawn for a wide, short screen: one bar across the top, and under it a screen that fits without scrolling. The pieces are the same ones the upright
+   screens have, laid out again, so nothing is only on one of them. If a list gets long, only that list scrolls. */
+const ICON = { home: `<path d="M3 11 12 4l9 7M6 9.5V20h12V9.5"/>`, hit: `<path d="M4 20 14.5 9.5M13 6.5 17 3l4 4-3.5 4L14.5 9.5z"/><circle cx="6" cy="7" r="2.6"/>`, progress: `<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>`, team: `<circle cx="8.5" cy="8" r="3.3"/><path d="M2.5 20c0-4 2.6-6 6-6s6 2 6 6M15.5 5.2a3.2 3.2 0 0 1 0 5.8M17 14.3c2.8.5 4.5 2.4 4.5 5.7"/>`, setup: `<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>`,
+  tonight: `<circle cx="12" cy="12" r="8.5"/><path d="M7 5.5c2.6 3.8 2.6 9.2 0 13M17 5.5c-2.6 3.8-2.6 9.2 0 13"/>`, how: `<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500c0-3.400 5-3.400 5 0 0 2-2.500 2.200-2.500 4.200M12 17v.3"/>`, lr: `<path d="M8 7 3.500 12 8 17M16 7l4.500 5L16 17M4 12h16"/>`, games: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.200"/>`, tv: `<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/>`, log: `<path d="M6 3h9l4 4v14H6zM9.500 12h6M9.500 16h6"/>`, kids: `<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.4-2 5.600-2 6 0M15 10h3M15 14h3"/>`, watch: `<rect x="7" y="7" width="10" height="10" rx="3"/><path d="M9 7l.6-4h4.800L15 7M9 17l.6 4h4.800l.6-4M12 10v2.300l1.500 1"/>`, turn: `<rect x="3" y="8" width="18" height="10" rx="2"/><path d="M9 4.500C11 3 13.500 3 15.500 4.500M15.500 2v2.700h-2.700"/>`, iphone: `<rect x="7.500" y="3" width="9" height="18" rx="2.200"/><path d="M11 18.200h2"/>`, pretend: `<path d="M12 3l2.400 5.600 6 .5-4.600 4 1.400 5.900L12 15.800 6.800 19l1.400-5.900-4.600-4 6-.5z"/>`, sign: `<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3.500"/>` };
+const icon = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k] || ICON.setup}</svg>`;
+let part_ = null;   /* which piece of Setup is open, sideways */
+const wideNav = () => `<b class="brand">Cage <span>Night</span>${practice ? "<small>Pretend mode</small>" : ""}</b><div class="tabs">${TABS().map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${icon(k)}${n}</button>`).join("")}</div>${lightBar()}<button class="tvgo" data-act="tv">${icon("tv")}TV</button>`;
+const box = (name, ...kids) => { const d = document.createElement("div"); d.className = name; d.append(...kids.flat().filter(Boolean)); return d; };
 function twoUp(el) {
-  wasWide = isWide(); if (!wasWide || !el.children.length) return;
-  const all = [...el.children], A = document.createElement("div"), B = document.createElement("div"), tall = x => x.offsetHeight - [...x.querySelectorAll("details[open]")].reduce((n, d) => n + d.offsetHeight - (d.querySelector("summary")?.offsetHeight || 0), 0);
-  el.append(A, B); A.append(...all);
-  if (tab === "home") { B.append(...all.filter(x => !x.classList.contains("hero"))); return; }
-  const at = all.findIndex(x => x.classList.contains("card")); if (at < 0) return;
-  if (tab === "hit") {   /* who's up on the left; the count and the buttons on the right, where a thumb is */
-    const act2 = [...all[at].children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask")), box = document.createElement("section"); box.className = "card do"; box.append(...act2); if (act2.length) B.append(box);
-    B.append(...all.slice(at + 1)); return;
+  wasWide = isWide(); document.body.classList.toggle("wide", wasWide); if (!wasWide || !el.children.length) return;
+  el.querySelectorAll(":scope>.demo,:scope>.light,:scope>h1,:scope>header").forEach(x => x.remove());   /* the bar across the top has these */
+  const all = [...el.children], cards_ = all.filter(x => x.classList.contains("card") || x.classList.contains("open")), top = all.filter(x => !cards_.includes(x) && !x.classList.contains("hero")), tall = x => x.offsetHeight;
+  const deal = list => { const A = box("col"), B = box("col"); el.append(A, B); A.append(...list); const h = list.map(tall); let a = 0, b = 0; list.forEach((x, i) => { if (i && b <= a) { B.append(x); b += h[i]; } else a += h[i]; }); return [A, B]; };
+  if (tab === "home") {
+    const open = el.querySelector(":scope>.open"), foot = cards_.filter(x => x.querySelector(".now,.did,.lastone")), rest = cards_.filter(x => x !== open && !foot.includes(x)), f = box("foot3", foot);
+    open?.querySelector(":scope>.lab")?.remove(); open?.querySelector(":scope>.go2")?.remove(); f.querySelector('[data-act="tv"]')?.remove();
+    el.append(box("mid", top, rest, open), ...(foot.length ? [f] : [])); el.classList.toggle("nofoot", !foot.length); return;
   }
-  const h = all.map(tall); let a = h.slice(0, at + 1).reduce((x, y) => x + y, 0), b = 0; all.slice(at + 1).forEach((x, i) => { if (b <= a) { B.append(x); b += h[at + 1 + i]; } else a += h[at + 1 + i]; });
+  if (tab === "hit") {   /* who's up, then the count and the buttons, then the last hit */
+    const who = cards_[0], act2 = [...who.children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask")), doing = document.createElement("section"); doing.className = "card do"; doing.append(...act2);
+    el.append(box("col", top.filter(x => !x.matches(".tools")), who), box("col", act2.length ? doing : null), box("col", cards_.slice(1), top.filter(x => x.matches(".tools")))); return;
+  }
+  if (tab === "progress") { const heads = top.filter(x => x.matches(".names,.seg")); el.append(box("heads", heads), box("cols", top.filter(x => !heads.includes(x)))); const c = el.querySelector(".cols"), [A, B] = deal(cards_); c.append(A, B); return; }
+  if (tab === "team") { const rest = cards_.slice(1); el.append(box("col", top, cards_[0]), box("col", rest)); return; }
+  /* Setup: the R10 on the left, a picture button for each of the rest. One opens in their place, with a way back. */
+  const keyOf = x => x.querySelector(":scope>details")?.dataset.fold || (x.querySelector('[data-cfg="ball"]') ? "tonight" : /Kids' own pages/.test(x.querySelector("h2")?.textContent || "") ? "kids" : ""), left = cards_.filter(x => !keyOf(x)), more = cards_.filter(keyOf), now = more.find(x => keyOf(x) === part_);
+  if (!now) part_ = null; const name = x => x.querySelector("summary,h2").textContent;
+  if (now) { const d = now.querySelector(":scope>details"); if (d) d.open = true; now.classList.add("one"); now.prepend(Object.assign(document.createElement("button"), { className: "txt backto", textContent: "Back to Setup" })); now.firstChild.dataset.part = ""; }
+  const grid = box("tiles"); if (!now) grid.innerHTML = more.map(x => `<button data-part="${keyOf(x)}">${icon(keyOf(x))}<span>${name(x)}</span></button>`).join("");
+  el.append(box("col", top.filter(x => !x.matches(".small")), left), box("col", now || grid));
 }
 function draw() {
   if (quick && (live.on || live.err)) { quick = false; if (live.on) tab = running() ? "hit" : "home"; }
@@ -1173,8 +1200,8 @@ function draw() {
   const y = $("#tv .strip")?.scrollLeft;
   keepBack();
   if (tvOn) { $("#tv").innerHTML = S_tv(); if (y && $("#tv .strip")) $("#tv .strip").scrollLeft = y; field(); return; }
-  const el = $("#app"); el.dataset.at = tab; el.innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + movedBar() + { home: S_home, hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]()); twoUp(el);
-  $("#nav").innerHTML = TABS().map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${n}</button>`).join("");
+  const el = $("#app"), kept = [...el.querySelectorAll(".col,.names")].map(x => [x.scrollTop, x.scrollLeft]), same = el.dataset.at === tab; el.dataset.at = tab; el.innerHTML = cards((practice ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + (saveBad ? `<div class="msg"><b>This phone isn't saving hits</b>Its storage is full or blocked.</div>` : "") + movedBar() + { home: S_home, hit: S_hit, progress: S_progress, team: S_team, setup: S_setup }[tab]()); twoUp(el); if (wasWide && same) [...el.querySelectorAll(".col,.names")].forEach((x, i) => { if (kept[i]) [x.scrollTop, x.scrollLeft] = kept[i]; });
+  $("#nav").innerHTML = wasWide ? wideNav() : TABS().map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${n}</button>`).join("");
   const up = $("#app .many .up"); if (up) up.parentNode.scrollLeft = up.offsetLeft - up.parentNode.offsetLeft - 40;
   charts();
 }
@@ -1388,13 +1415,13 @@ const act = {
     const now = m == null && tonight(), was = tonight() || []; let md = m || mode(), ids = (now || db.tonight?.who || []).map(x => x.p).filter(player), sides = now ? !!db.tonight.sides : db.cfg.sides !== false; const side = new Map((db.tonight?.who || []).map(x => [x.p, x.d]));
     const two = () => md === "game" && sides && ids.length > 1, count = d => ids.filter(p => side.get(p) === d).length;
     const deal = () => { for (const p of [...side.keys()]) if (!ids.includes(p)) side.delete(p); for (const p of ids) if (side.get(p) == null) side.set(p, count(1) < count(0) ? 1 : 0); };
-    const html = () => { deal(); const bad = two() && !(count(0) && count(1)); return `<h2 class="strip art ${md}">${now ? "Tonight's hitters" : "Start a session"}</h2>${now ? "" : `${seg("kind", md, Object.entries(MODES).map(([k, v]) => [k, v[0]]), "Kind of session")}<p class="dim small">${MODES[md][1]}</p>${md === "game" ? `<div class="bats"><span>Count starts at</span>${seg("strikes", String(strikes0()), [["0", "0-0"], ["1", "0-1"], ["2", "0-2"]], "Count")}</div>` : ""}`}
-      <div class="lab"><b>Who's hitting</b><span>${ids.length ? `${ids.length} picked` : "In batting order"}</span><button type="button" class="txt" data-lin="*">${ids.length && ids.length === db.players.length ? "Clear" : "Everyone"}</button></div>
+    const html = () => { deal(); const bad = two() && !(count(0) && count(1)); return `<div class="L"><h2 class="strip art ${md}">${now ? "Tonight's hitters" : "Start a session"}</h2>${now ? "" : `${seg("kind", md, Object.entries(MODES).map(([k, v]) => [k, v[0]]), "Kind of session")}<p class="dim small">${MODES[md][1]}</p>${md === "game" ? `<div class="bats"><span>Count starts at</span>${seg("strikes", String(strikes0()), [["0", "0-0"], ["1", "0-1"], ["2", "0-2"]], "Count")}</div>` : ""}`}</div>
+      <div class="R"><div class="lab"><b>Who's hitting</b><span>${ids.length ? `${ids.length} picked` : "In batting order"}</span><button type="button" class="txt" data-lin="*">${ids.length && ids.length === db.players.length ? "Clear" : "Everyone"}</button></div>
       <div class="names" id="lin">${db.players.map(p => { const i = ids.indexOf(p.id); return `<button type="button" data-lin="${p.id}" class="${i < 0 ? "" : "up"}" aria-pressed="${i >= 0}">${i < 0 ? "" : `<em>${i + 1}</em>`}${esc(p.name)}</button>`; }).join("")}<button type="button" class="more" data-lin="+">Add new</button></div>
-      ${md === "game" && ids.length > 1 ? `<div class="lab"><b>Sides</b><span>Just for this game</span></div>${seg("sides", sides ? "2" : "0", [["2", "Two sides"], ["0", "No sides"]], "Sides")}` : ""}
+      ${md === "game" && ids.length > 1 ? `<div class="sds"><div class="lab"><b>Sides</b><span>Just for this game</span></div>${seg("sides", sides ? "2" : "0", [["2", "Two sides"], ["0", "No sides"]], "Sides")}</div>` : ""}
       ${two() ? `<div class="pickside">${SIDES.map((n, d) => `<div class="s${d}"><b>${n}</b>${ids.filter(p => side.get(p) === d).map(p => `<button type="button" data-sides="${p}" aria-label="Move ${esc(player(p).name)} to ${SIDES[1 - d]}">${esc(player(p).name)}</button>`).join("") || "<p>Nobody yet</p>"}</div>`).join("")}</div><div class="lab"><span>${bad ? "Put at least one on each side." : "Tap a name to switch sides."}</span><button type="button" class="txt" data-sides="mix">Mix them up</button></div>${!bad && count(0) !== count(1) ? `<p class="dim small">Uneven is fine. Sides take turns, so the smaller side's kids hit more often.</p>` : ""}` : ""}
-      <button class="rnd go" ${ids.length && !bad ? "" : "disabled"}>${now ? "Save" : `Start ${MODES[md][0].toLowerCase()} session`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
-      <div class="row">${now ? `<button type="button" data-act="nightover">End the session</button>` : ""}<button type="button" data-act="shut">Cancel</button></div>`; };
+      </div><div class="F"><button class="rnd go" ${ids.length && !bad ? "" : "disabled"}>${now ? "Save" : `Start ${MODES[md][0].toLowerCase()} session`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
+      <div class="row">${now ? `<button type="button" data-act="nightover">End the session</button>` : ""}<button type="button" data-act="shut">Cancel</button></div></div>`; };
     const go = () => {
       if (!ids.length || two() && !(count(0) && count(1))) return; if (!now && md === "game" && ids.length > 1) db.cfg.sides = sides;
       if (now) {
@@ -1468,7 +1495,8 @@ const act = {
 document.addEventListener("click", e => {
   if (tvOn && e.target.closest("#tv")) { const b = e.target.closest("button"), out = $("#tv").classList.contains("show"); if (b && (b.closest(".cnt") || b.classList.contains("rnd"))) { if (out) tuck(); } else if (b ? b.dataset.up || b.dataset.act === "menu" && out : out) tuck(); else peek(); }
   const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
-  if (d.tab) { tab = d.tab; quick = false; sure = null; draw(); scrollTo(0, 0); }
+  if (d.part != null) { part_ = d.part || null; draw(); }
+  else if (d.tab) { tab = d.tab; part_ = null; quick = false; sure = null; draw(); scrollTo(0, 0); }
   else if (d.up) { demo = null; pickUp(d.up); live.miss = null; save(); draw(); }
   else if (d.prog) { prog = d.prog; draw(); }
   else if (d.look) { const same = tab === "progress"; if (tab === "hit") prog = "night"; look = d.look; topAt = recapAt = null; tab = "progress"; draw(); if (!same) scrollTo(0, 0); }
@@ -1586,6 +1614,7 @@ if (G.home && G.cloud && !framed && typeof TeamSync !== "undefined") {
 }
 if (canWatch()) { if (watches().length) loadFeed(); setInterval(() => { if (feed && watches().some(w => w.on || w.open)) feed.send(); }, 5000); }
 if (framed) act.sample();
+cover();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
