@@ -1191,7 +1191,7 @@ function twoUp(el) {
   const keyOf = x => x.querySelector(":scope>details")?.dataset.fold || (x.querySelector('[data-cfg="ball"]') ? "tonight" : /Kids' own pages/.test(x.querySelector("h2")?.textContent || "") ? "kids" : ""), left = cards_.filter(x => !keyOf(x)), more = cards_.filter(keyOf), now = more.find(x => keyOf(x) === part_);
   if (!now) part_ = null; const name = x => x.querySelector("summary,h2").textContent;
   if (now) { const d = now.querySelector(":scope>details"); if (d) d.open = true; now.classList.add("one"); now.prepend(Object.assign(document.createElement("button"), { className: "txt backto", textContent: "Back to Setup" })); now.firstChild.dataset.part = ""; }
-  const grid = box("tiles"); if (!now) grid.innerHTML = more.map(x => `<button data-part="${keyOf(x)}">${icon(keyOf(x))}<span>${name(x)}</span></button>`).join("");
+  more.forEach(x => x !== now && x.remove()); const grid = box("tiles"); if (!now) grid.innerHTML = more.map(x => `<button data-part="${keyOf(x)}">${icon(keyOf(x))}<span>${name(x)}</span></button>`).join("");
   el.append(box("col", top.filter(x => !x.matches(".small")), left), box("col", now || grid));
 }
 function draw() {
