@@ -180,7 +180,7 @@ function addHit({ mph, up, side, src }, who) {
   const s = session(), before = of(who).filter(h => (sess(h.s) || {}).ball === s.ball);
   const h = { id: uid(), p: who, s: s.id, t: Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src };
   h.pb = before.length >= 5 && h.mph > Math.max(...before.map(x => x.mph));
-  joinIn(who); h.n = roundFor(who, s); tag(h, player(who)); db.hits.push(h); if (derbyOn()) enter(h); gameHit(h); save(); return h;
+  joinIn(who); h.n = roundFor(who, s); tag(h, player(who)); db.hits.push(h); if (derbyOn()) enter(h); gameHit(h); feed?.changed(true); save(); return h;
 }
 function board() {
   const s = cur(), night = db.cfg.board === "night";
@@ -742,7 +742,7 @@ function S_team() {
 const canWatch = () => !!(G.home && G.cloud && !framed && !guest()), watches = () => store.get(KEY.watch) || [];
 let feed = null, feedAt = 0;
 function loadFeed() {
-  if (feed || feedAt === 1 || !canWatch()) return; const go = () => { feed = WatchFeed.make({ cloud: G.cloud, list: watches, keep: l => store.set(KEY.watch, l), live: () => live.on || live.state === "busy" || running(), night: watchNight, name: id => player(id)?.name || "", show: watchHit }); feedAt = 2; feed.changed(); if (tab === "setup") draw(); };
+  if (feed || feedAt === 1 || !canWatch()) return; const go = () => { feed = WatchFeed.make({ cloud: G.cloud, list: watches, keep: l => store.set(KEY.watch, l), live: () => live.on || live.state === "busy" || running(), night: watchNight, name: id => player(id)?.name || "", show: watchHit, saved: watchSaved }); feedAt = 2; feed.changed(); if (tab === "setup") draw(); };
   if (typeof WatchFeed !== "undefined") return go();
   feedAt = 1; const s = document.createElement("script"); s.src = "watchfeed.js"; s.onload = go; s.onerror = () => { feedAt = 3; if (tab === "setup") draw(); }; document.head.appendChild(s);
 }
@@ -757,13 +757,21 @@ function watchHit(h) {
   const m = old.length >= 5 && h.mph > Math.max(...old.map(x => x.mph)), f = ft != null && fts.length >= 5 && ft > Math.max(...fts);
   return { mph: h.mph, deg: h.up == null ? null : Math.round(h.up), ft, bat: h.bat || null, best: m && f ? "both" : m ? "mph" : f ? "ft" : null };
 }
+/* Earlier nights for a watch: the last 20 days with hits, newest first. A name, and each hit's speed, angle and distance. No ages, teams, levels or birth dates. */
+function watchSaved(who) {
+  if (practice || running() || tvOn) return null; const days = new Map(), far = h => h.up != null && real(h) ? Math.round(fly(h).ft) : null, keep = 20;
+  const hs = db.hits.filter(h => who == null || h.p === who).map(h => [new Date(sess(h.s)?.start || h.t).toLocaleDateString("en-CA"), h]), last = new Set([...new Set(hs.map(x => x[0]))].sort().slice(-keep));
+  for (const [d, h] of hs) { if (!last.has(d) || !player(h.p)) continue; if (!days.has(d)) days.set(d, new Map()); const D = days.get(d); if (!D.has(h.p)) D.set(h.p, []); D.get(h.p).push(h); }
+  const one = ([p, l]) => { const hits = l.sort((a, b) => a.t - b.t).map(h => [h.mph, h.up == null ? null : Math.round(h.up), far(h)]), v = hits.map(x => x[0]), f = hits.map(x => x[2]).filter(x => x != null); return { who: player(p).name, n: hits.length, top: Math.max(...v), avg: +avg(v).toFixed(1), far: f.length ? Math.max(...f) : null, hits }; };
+  const nights = [...days].sort((a, b) => a[0] < b[0] ? 1 : -1).map(([d, m]) => ({ d, hitters: [...m].map(one) })); let j; do j = JSON.stringify({ v: 1, nights }); while (j.length > 300000 && nights.pop()); return j;
+}
 const toWatch = () => { if (feed) feed.changed(); };
 function watchBox() {
   if (!canWatch()) return ""; loadFeed(); const l = watches(), sending = live.on || live.state === "busy" || running(), st = feed?.state;
   const row = w => { const n = w.who == null ? "Every hitter" : player(w.who)?.name ? `${esc(player(w.who).name)} only` : practice ? "One player only" : "A player who was removed"; return `<div class="pl"><span><b>${n}</b><small>${!w.on ? "Off" : st === "no" ? "Turned away online" : !sending ? "Waiting for a session" : practice && w.who != null ? "Not in pretend mode" : st === "wait" ? "Waiting for a signal" : "On, sending"}</small></span><button data-wfl="${w.id}">${w.on ? "Turn off" : "Turn on"}</button><button data-wrm="${w.id}">${sure === w.id ? "Tap again" : "Remove"}</button></div>`; };
   return fold("watch", "Hits on a watch", `<p class="dim">Each hit shows up on your wrist a few seconds after the R10 reads it: who hit it, how hard, the angle, how far, and a mark for a new best.</p>${l.map(row).join("")}
   ${feedAt === 3 ? `<p class="dim">This part needs a signal the first time. Close Cage Night and open it again once you have one.</p>` : `<button data-act="watchadd" class="full ${l.length ? "" : "go"}" ${feed ? "" : "disabled"}>${l.length ? "Add another watch" : "Add a watch"}</button>`}
-  <p class="dim small">Only that watch can see it, and it clears when the session ends. ${practice ? "Pretend mode is on, so the watch gets the pretend swings." : "To try it without the R10, turn on Pretend mode below, tap the light, start a session, and tap Pretend swing."}</p>`);
+  <p class="dim small">The watch also gets the names and hits from your last 20 nights. Only that watch can see any of it, and Turn off or Remove takes it all back. ${practice ? "Pretend mode is on, so the watch gets the pretend swings." : "To try it without the R10, turn on Pretend mode below, tap the light, start a session, and tap Pretend swing."}</p>`);
 }
 /* Kids' own pages live in cards.js, which loads the first time Setup opens. Nothing here waits on it. */
 let cardsAt = 0;
@@ -1176,7 +1184,7 @@ const act = {
   watchadd() {
     if (!feed) return; let msg = "", busy = false, code = "", who = "";
     const html = () => `<h2 style="margin-top:0">Add a watch</h2><ol class="how"><li>On the watch, open Cage Night. It shows 8 letters and numbers.</li><li>Type them here.</li></ol><label><span>From the watch</span><input id="wcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" value="${esc(code)}" ${busy ? "disabled" : ""}></label>
-    ${practice || !db.players.length ? "" : `<label><span>What it shows</span><select id="wwho" ${busy ? "disabled" : ""}><option value="">Every hitter</option>${db.players.map(p => `<option value="${p.id}" ${who === p.id ? "selected" : ""}>${esc(p.name)} only</option>`).join("")}</select></label><p class="dim small">Every hitter is for a coach's watch. A kid's own watch gets that kid only.</p>`}${msg ? `<p role="status">${msg}</p>` : ""}${busy ? "" : btns("Add it")}`;
+    ${practice || !db.players.length ? "" : `<label><span>What it shows</span><select id="wwho" ${busy ? "disabled" : ""}><option value="">Every hitter</option>${db.players.map(p => `<option value="${p.id}" ${who === p.id ? "selected" : ""}>${esc(p.name)} only</option>`).join("")}</select></label><p class="dim small">Every hitter is for a coach's watch. A kid's own watch gets that kid only. Either way it gets the live hits and the last 20 nights.</p>`}${msg ? `<p role="status">${msg}</p>` : ""}${busy ? "" : btns("Add it")}`;
     const go = async () => {
       if (busy) return; code = $("#wcode").value; who = $("#wwho")?.value || ""; busy = true; msg = "Looking for the watch. This can take 20 seconds."; show();
       try { await feed.add(code, who || null); busy = false; opened.add("watch"); if (mine()) { shut(); draw(); say("That watch is in. It shows the light now, and each hit once a session is going."); } else draw(); }
@@ -1297,5 +1305,5 @@ if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ watchNight, watchHit, get feed() { return feed; }, profile, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
