@@ -107,8 +107,17 @@ const player = id => db.players.find(p => p.id === id);
 const gone3 = s => { const last = db.hits.at(-1); return Date.now() - Math.max(s.start, last && last.s === s.id ? last.t : 0) > 3 * 36e5; };
 function session() {
   let s = cur();
-  if (!s || gone3(s) || s.closed || s.ball !== db.cfg.ball) { s = { id: uid(), start: Date.now(), ball: db.cfg.ball, aim: 0, tilt: live.tilt || null, ft: db.cfg.ft }; db.sessions.push(s); }
+  if (!s || gone3(s) || s.closed || s.ball !== db.cfg.ball) { s = { id: uid(), start: Date.now(), ball: db.cfg.ball, aim: 0, tilt: live.tilt || null, ft: db.cfg.ft, ...(tonight() && db.tonight.temp ? { temp: db.tonight.temp } : {}) }; db.sessions.push(s); }
   return s;
+}
+/* How warm the cage was, in Fahrenheit. It's only kept for the record: no speed, distance or best ever looks at it. */
+const ongoing = () => { const s = cur(); return s && !gone3(s) && !s.closed && s.ball === db.cfg.ball ? s : null; };
+const readTemp = t => { t = String(t ?? "").replace(/[°f\s]/gi, ""); if (!t) return 0; const n = Math.round(+t); return n >= 20 && n <= 120 ? n : null; }, BADTEMP = "The temperature should be between 20 and 120, or left blank.";
+function setTemp(s, n) { if (s) n ? s.temp = n : delete s.temp; if (db.tonight && (!s || s === ongoing())) n ? db.tonight.temp = n : delete db.tonight.temp; }
+const tempField = v => `<label class="tmp"><span>Cage temperature, °F<small>Not required</small></span><input id="cagetemp" inputmode="numeric" maxlength="3" autocomplete="off" value="${esc(v || "")}"></label>`;
+function tempSheet(sid) {
+  const s = sess(sid); if (!ownNight(s)) return;
+  sheet(`<h2 style="margin-top:0">How warm was the cage?</h2><p class="dim">${day(s.start)}. This is only for the record. No hit changes.</p>${tempField(s.temp)}<p id="bad" class="dn"></p>${btns("Save")}`, () => { const n = readTemp($("#cagetemp").value); if (n == null) return $("#bad").textContent = BADTEMP; setTemp(s, n); save(); shut(); draw(); });
 }
 /* ---------- bats ----------
    A bat with no name is only its kind, USA or USSSA. A kid can also have their own named ones: p.bats is [{ id, n: name, k: kind }].
@@ -726,7 +735,7 @@ function S_home() {
   <!--open-->${running() ? `<div class="lab"><b>Start a different one</b></div>` : `<div class="go2"><button class="rnd go" data-start="">Start a session</button><button data-act="tv">TV view</button></div>`}
   <div class="modes">${Object.entries(MODES).map(([k, [n, , t]]) => `<button data-start="${k}" class="art ${k}"><b>${n}</b><span>${t}</span></button>`).join("")}</div>
   ${ended && !running() ? `<!--card--><div class="did plain"><span><b>Session ended</b><small>${bySides() && score().some(Boolean) ? `${scoreLine().replace(" leads ", " won ")}. ` : ""}Every hit is saved.</small></span><button data-act="reopen">Undo</button></div>` : ""}
-  ${s && !running() ? `<!--card--><button class="lastone" data-tab="progress"><span><b>Last session, ${day(s.start)}</b><small>${plural(kids, "hitter", "hitters")}, ${plural(hs.length, "hit", "hits")}</small></span><i>See progress</i></button>${bare ? `<button class="full batgo" data-batnight="${s.id}">Mark their bats<small>${bare === hs.length ? "None of these hits has one yet" : `${plural(bare, "hit has", "hits have")} none yet`}</small></button>` : ""}` : ""}`}`;
+  ${s && !running() ? `<!--card--><button class="lastone" data-tab="progress"><span><b>Last session, ${day(s.start)}</b><small>${plural(kids, "hitter", "hitters")}, ${plural(hs.length, "hit", "hits")}${s.temp ? `, ${s.temp}° in the cage` : ""}</small></span><i>See progress</i></button>${bare ? `<button class="full batgo" data-batnight="${s.id}">Mark their bats<small>${bare === hs.length ? "None of these hits has one yet" : `${plural(bare, "hit has", "hits have")} none yet`}</small></button>` : ""}` : ""}`}`;
 }
 const wrongBat = (p, h) => p?.bat && h?.n ? of(p.id, h.s).filter(x => x.n === h.n && batKey(x, p) !== batKey(p, p)) : [];
 function S_hit() {
@@ -806,7 +815,8 @@ function recapBox(p) {
   const bat = !ownNight(sess(sid)) ? `<p class="dim small">Bat: ${esc(batSum(hs, p))}. The other coach's phone recorded this, so a bat gets marked there.</p>`
     : `<div class="ask"><span>${marks > 1 ? "Bats" : "Bat"}: <b>${esc(batSum(hs, p))}</b></span><button class="txt" data-batnight="${sid}">Mark by bucket</button>${marks > 1 ? "" : batChips(p, batOne(hs, p), `${sid}|${p.id}|${nid || "*"}`)}</div>`;
   const most = Math.max(1, ...c.kinds.map(k => k[1])), bars = c.angles ? `<div class="kinds">${c.kinds.map(([k, q]) => `<span>${k}</span><i><em style="width:${q / most * 100}%"></em></i><b>${q}</b>`).join("")}</div>` : "";
-  return `<h2>How ${esc(p.name)} did</h2>${pick}${facts}${bat}${c.early ? `<p>${plural(FEW - c.n, "more hit", "more hits")} and this says how it went.</p>` : `${bars}<h3>What went well</h3><ul class="well">${c.well.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Against ${esc(p.name)}'s own past ${at.includes("#") ? "rounds" : "nights"}</h3><p>${esc(c.past)}</p><h3>One thing to work on</h3><p>${esc(c.work)}</p>${c.goal ? `<p class="goal"><b>Goal for next time</b>${esc(c.goal)}</p>` : ""}<div class="row"><button data-act="recapcopy">Copy this recap</button></div>`}`;
+  const warm = ownNight(sess(sid)) ? `<p class="deg"><span>Cage temperature: <b>${sess(sid).temp ? `${sess(sid).temp}°` : "not marked"}</b></span><button class="txt" data-temp="${sid}">${sess(sid).temp ? "Change" : "Add"}</button></p>` : "";
+  return `<h2>How ${esc(p.name)} did</h2>${pick}${facts}${warm}${bat}${c.early ? `<p>${plural(FEW - c.n, "more hit", "more hits")} and this says how it went.</p>` : `${bars}<h3>What went well</h3><ul class="well">${c.well.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Against ${esc(p.name)}'s own past ${at.includes("#") ? "rounds" : "nights"}</h3><p>${esc(c.past)}</p><h3>One thing to work on</h3><p>${esc(c.work)}</p>${c.goal ? `<p class="goal"><b>Goal for next time</b>${esc(c.goal)}</p>` : ""}<div class="row"><button data-act="recapcopy">Copy this recap</button></div>`}`;
 }
 /* ---------- the kind of hitter ----------
    Every hit a kid has with one ball, read together. It says how many hits it rests on, and calls itself a first look until there are
@@ -1420,7 +1430,7 @@ async function share(name, text, type) {
 }
 /* One line a hit, for Sheets or Excel. A name can't start a formula. */
 const cell = v => { let t = v == null ? "" : String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "Launch angle", "Direction", "Degrees right of center", "Estimated distance ft", "From", "Bat", "Age", "Bat name"], ...hs.map(h => { const s = sess(h.s) || {}, d = new Date(h.t), a = dir(h); return [player(h.p)?.name, d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), s.ball, +h.mph.toFixed(1), h.up == null ? null : +h.up.toFixed(1), a == null ? null : where(h), a == null ? null : +a.toFixed(1), h.up != null && real(h) ? Math.round(fly(h).ft) : null, h.src === "typed" ? "Typed in" : "R10", h.bat || null, h.age || null, (k => batNamed(k, player(h.p)) || batOwner(k) ? [batShort(k, player(h.p)), batAbout(batNamed(k, player(h.p)))].filter(Boolean).join(", ") : null)(batKey(h, player(h.p)))]; })].map(l => l.map(cell).join(",")).join("\r\n");
+const table = hs => [["Player", "Date", "Time", "Ball", "Exit velocity mph", "Launch angle", "Direction", "Degrees right of center", "Estimated distance ft", "From", "Bat", "Age", "Bat name", "Cage temperature F"], ...hs.map(h => { const s = sess(h.s) || {}, d = new Date(h.t), a = dir(h); return [player(h.p)?.name, d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), s.ball, +h.mph.toFixed(1), h.up == null ? null : +h.up.toFixed(1), a == null ? null : where(h), a == null ? null : +a.toFixed(1), h.up != null && real(h) ? Math.round(fly(h).ft) : null, h.src === "typed" ? "Typed in" : "R10", h.bat || null, h.age || null, (k => batNamed(k, player(h.p)) || batOwner(k) ? [batShort(k, player(h.p)), batAbout(batNamed(k, player(h.p)))].filter(Boolean).join(", ") : null)(batKey(h, player(h.p))), s.temp || null]; })].map(l => l.map(cell).join(",")).join("\r\n");
 const saveTable = (hs, who) => hs.length ? share(`cage-night-${who}-${stamp()}.csv`, "\ufeff" + table(hs), "text/csv") : say("No hits to save yet.");
 const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
 
@@ -1435,6 +1445,7 @@ function merge(d) {
   for (const q of d.players) { const p = player(q.id); if (p && !p.born && q.born) { p.born = q.born; p.age = yrs(q.born); } }
   for (const q of d.players) { const p = player(q.id); if (p && !p.web && q.web) p.web = q.web; }
   for (const q of d.players) { const p = player(q.id), more = p && p !== q ? batsOf(q).filter(b => b && b.id && !batNamed(b.id, p) && db.hits.some(h => h.bid === b.id)) : []; if (more.length) p.bats = [...batsOf(p), ...more]; }
+  for (const q of d.sessions) { const x = q && sess(q.id); if (x && x !== q && !x.temp && q.temp) x.temp = q.temp; }
   if (d.gone) db.gone = [...new Set([...(db.gone || []), ...d.gone])];
   if (Array.isArray(d.rounds)) { const have = new Set((db.rounds || []).map(r => r.id)), more = d.rounds.filter(r => r && r.id != null && !have.has(r.id) && player(r.p)).map(r => r.e ? r : { ...r, e: r.t + QUIET }); if (more.length) db.rounds = [...(db.rounds || []), ...more].sort((a, b) => !a.e - !b.e || a.t - b.t); }
   if (n.hits) db.hits.sort((a, b) => a.t - b.t);
@@ -1472,6 +1483,7 @@ const act = {
   skip() { skipTurn(db.up); db.up = nextUp(db.up) || db.up; save(); draw(); },
   lineup(m) {
     const now = m == null && tonight(), was = tonight() || []; let md = m || mode(), ids = (now || db.tonight?.who || []).map(x => x.p).filter(player), sides = now ? !!db.tonight.sides : db.cfg.sides !== false; const side = new Map((db.tonight?.who || []).map(x => [x.p, x.d]));
+    let warm = String(ongoing()?.temp || now && db.tonight.temp || ""); const keepWarm = () => { const e = $("#cagetemp"); if (e) warm = e.value; };
     const two = () => md === "game" && sides && ids.length > 1, count = d => ids.filter(p => side.get(p) === d).length;
     const deal = () => { for (const p of [...side.keys()]) if (!ids.includes(p)) side.delete(p); for (const p of ids) if (side.get(p) == null) side.set(p, count(1) < count(0) ? 1 : 0); };
     const html = () => { deal(); const bad = two() && !(count(0) && count(1)); return `<div class="L"><h2 class="strip art ${md}">${now ? "Tonight's hitters" : "Start a session"}</h2>${now ? "" : `${seg("kind", md, Object.entries(MODES).map(([k, v]) => [k, v[0]]), "Kind of session")}<p class="dim small">${MODES[md][1]}</p>${md === "game" ? `<div class="bats"><span>Count starts at</span>${seg("strikes", String(strikes0()), [["0", "0-0"], ["1", "0-1"], ["2", "0-2"]], "Count")}</div>` : ""}`}</div>
@@ -1479,10 +1491,10 @@ const act = {
       <div class="names" id="lin">${db.players.map(p => { const i = ids.indexOf(p.id); return `<button type="button" data-lin="${p.id}" class="${i < 0 ? "" : "up"}" aria-pressed="${i >= 0}">${i < 0 ? "" : `<em>${i + 1}</em>`}${esc(p.name)}</button>`; }).join("")}<button type="button" class="more" data-lin="+">Add new</button></div>
       ${md === "game" && ids.length > 1 ? `<div class="sds"><div class="lab"><b>Sides</b><span>Just for this game</span></div>${seg("sides", sides ? "2" : "0", [["2", "Two sides"], ["0", "No sides"]], "Sides")}</div>` : ""}
       ${two() ? `<div class="pickside">${SIDES.map((n, d) => `<div class="s${d}"><b>${n}</b>${ids.filter(p => side.get(p) === d).map(p => `<button type="button" data-sides="${p}" aria-label="Move ${esc(player(p).name)} to ${SIDES[1 - d]}">${esc(player(p).name)}</button>`).join("") || "<p>Nobody yet</p>"}</div>`).join("")}</div><div class="lab"><span>${bad ? "Put at least one on each side." : "Tap a name to switch sides."}</span><button type="button" class="txt" data-sides="mix">Mix them up</button></div>${!bad && count(0) !== count(1) ? `<p class="dim small">Uneven is fine. Sides take turns, so the smaller side's kids hit more often.</p>` : ""}` : ""}
-      </div><div class="F"><button class="rnd go" ${ids.length && !bad ? "" : "disabled"}>${now ? "Save" : `Start ${MODES[md][0].toLowerCase()} session`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
+      ${tempField(warm)}<p id="bad" class="dn"></p></div><div class="F"><button class="rnd go" ${ids.length && !bad ? "" : "disabled"}>${now ? "Save" : `Start ${MODES[md][0].toLowerCase()} session`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
       <div class="row">${now ? `<button type="button" data-act="nightover">End the session</button>` : ""}<button type="button" data-act="shut">Cancel</button></div></div>`; };
     const go = () => {
-      if (!ids.length || two() && !(count(0) && count(1))) return; if (!now && md === "game" && ids.length > 1) db.cfg.sides = sides;
+      if (!ids.length || two() && !(count(0) && count(1))) return; keepWarm(); const deg = readTemp(warm); if (deg == null) { $("#bad").textContent = BADTEMP; return $("#cagetemp").focus(); } if (!now && md === "game" && ids.length > 1) db.cfg.sides = sides;
       if (now) {
         const L = lap(); db.tonight = { ...db.tonight, who: ids.map(p => was.find(x => x.p === p) || { p, c: 0 }) };
         const had = db.tonight.sides; if (two()) { db.tonight.sides = 1; for (const x of db.tonight.who) x.d = side.get(x.p); } else delete db.tonight.sides;
@@ -1490,10 +1502,11 @@ const act = {
         else if (L) for (const x of db.tonight.who) if (!was.some(y => y.p === x.p)) x.c = L.no - 1 - (went(x) - x.c);   /* a late arrival joins this time through */
         if (!openRound() && !ids.includes(db.up)) db.up = nextUp() || ids[0];
       } else { endRound(); over = null; setMode(md); db.tonight = { at: Date.now(), ...(two() ? { sides: 1 } : {}), who: ids.map(p => ({ p, c: 0, ...(two() ? { d: side.get(p) } : {}) })) }; db.up = ids[0]; demo = null; tab = "hit"; }
-      save(); shut(); draw(); if (!now) scrollTo(0, 0);
+      setTemp(ongoing(), deg); save(); shut(); draw(); if (!now) scrollTo(0, 0);
     };
     const show = () => { const f = $("#sheet form"); if (f && f.dataset.lin) f.innerHTML = html(); else { sheet(html(), go); $("#sheet form").dataset.lin = 1; } };
     linPick = (v, k) => {
+      keepWarm();
       if (k === "kind") md = v; else if (k === "sides") { if (v === "2" || v === "0") sides = v === "2"; else if (v === "mix") { const l = ids.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]); l.forEach(([, p], i) => side.set(p, i % 2)); } else side.set(v, 1 - side.get(v)); } else if (k === "strikes") db.cfg.strikes = +v;
       else if (v === "+") return editPlayer(null, "", "", undefined, "", q => { ids.push(q.id); show(); });
       else ids = v === "*" ? ids.length === db.players.length ? [] : [...ids, ...db.players.map(p => p.id).filter(p => !ids.includes(p))] : ids.includes(v) ? ids.filter(x => x !== v) : [...ids, v]; show();
@@ -1565,6 +1578,7 @@ document.addEventListener("click", e => {
   else if (d.other) otherBat(d.other);
   else if (d.split) batSplitUp(...d.split.split("|"));
   else if (d.bt != null) { batSeen = batSeen === d.bt ? null : d.bt; draw(); }
+  else if (d.temp) tempSheet(d.temp);
   else if (d.batnight) batNight(d.batnight);
   else if (d.batopen) batOpen(d.batopen);
   else if (d.batback) batUndo();
