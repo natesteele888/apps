@@ -21,14 +21,18 @@ if m: a, b, c, d = map(int, m.groups()); print((a + c) // 2, (b + d) // 2)' "$1"
 }
 xy=$(at "Try pretend hits")
 echo "Try pretend hits at: ${xy:-not found}"
-if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot waiting; sleep 6; shot hit; sleep 27; shot later
+if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot waiting; sleep 6; shot hit
+  # where the ball went: swipe left, watch it fly, and swipe back
+  adb shell input swipe 330 200 60 200 250; sleep 0.4; shot flying; sleep 2; shot field; adb shell input swipe 60 200 330 200 250; sleep 2; shot hit2
+  adb shell dumpsys gfxinfo com.steele.family | grep -iE 'Total frames|Janky|percentile' | head -8 || true
+  sleep 20; shot later
   # looking back at earlier nights: under tonight's hits, then a night, then a hitter
   for i in 1 2 3 4 5; do xy=$(at "Saved hits"); [ -n "$xy" ] && break; adb shell input swipe 192 320 192 60 300; sleep 1; done
   echo "Saved hits at: ${xy:-not found}"
   if [ -n "$xy" ]; then
     adb shell input tap $xy; sleep 2; shot nights; adb shell input tap 192 220; sleep 2; shot night; adb shell input tap 192 220; sleep 2; shot hitter
-    adb shell input swipe 192 320 192 60 300; sleep 2; shot swings; adb shell input swipe 90 200 380 200 700; sleep 2; shot back
-    adb shell input swipe 90 200 380 200 250; sleep 2; shot back2; adb shell input keyevent KEYCODE_BACK; sleep 2; shot back3
+    adb shell input swipe 192 320 192 60 300; sleep 2; shot spray; adb shell input swipe 192 330 192 40 300; sleep 2; shot swings; adb shell input swipe 90 200 380 200 700; sleep 2; shot back
+    adb shell input swipe 90 200 380 200 250; sleep 2; shot back2; adb shell input keyevent KEYCODE_BACK; sleep 2
   fi
 fi
 adb logcat -d | grep -A25 'FATAL EXCEPTION' | head -60 || true

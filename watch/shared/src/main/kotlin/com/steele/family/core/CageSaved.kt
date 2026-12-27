@@ -9,13 +9,13 @@ import kotlin.math.sin
 
 /**
  * Hits from earlier cage nights, looked back at on the watch. The phone writes them in one piece, past/<this watch>, as
- * text: {"v":1,"nights":[{"d":"2026-12-26","hitters":[{"who":"Rocket",…,"hits":[[57,null,null],[71.2,18,199]]}]}]}.
+ * text: {"v":1,"nights":[{"d":"2026-12-26","hitters":[{"who":"Rocket",…,"hits":[[57,null,null,null],[71.2,18,199,-12.5]]}]}]}.
  * A one-player watch is only ever sent that player. The watch asks when Saved hits is opened, and keeps the last copy
  * for a place with no signal; a refusal erases that copy, because the phone turned this watch off or removed it.
  */
 object CageSaved {
-    /** one swing: speed, and the launch angle and feet when the R10 read them */
-    data class Swing(val mph: Double, val up: Double?, val ft: Int?)
+    /** one swing: speed, and the launch angle, feet and direction when the R10 read them (a night saved by an older phone app has no direction) */
+    data class Swing(val mph: Double, val up: Double?, val ft: Int?, val dir: Double? = null)
     data class Hitter(val who: String, val swings: List<Swing>) {
         val top: Double get() = swings.maxOf { it.mph }
         val avg: Double get() = swings.map { it.mph }.average()
@@ -49,7 +49,7 @@ object CageSaved {
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
     private fun swing(a: JSONArray?): Swing? {
         val mph = a?.optDouble(0)?.takeIf { it > 0 && it < 200 } ?: return null
-        return Swing(mph, a.optDouble(1).takeIf { it.isFinite() }, a.optDouble(2).takeIf { it.isFinite() }?.let { Math.round(it).toInt() })
+        return Swing(mph, a.optDouble(1).takeIf { it.isFinite() }, a.optDouble(2).takeIf { it.isFinite() }?.let { Math.round(it).toInt() }, a.optDouble(3).takeIf { it in -180.0..180.0 })
     }
 
     /** asks the phone's storage, and falls back on the kept copy when there's no getting through */
@@ -79,7 +79,7 @@ object CageSaved {
             Hitter(who, List(14 + rnd.nextInt(12)) {
                 val mph = Math.round((56 - p * 3 + rnd.nextInt(20) + rnd.nextDouble()) * 10) / 10.0
                 val up = if (rnd.nextInt(9) == 0) null else (rnd.nextInt(46) - 6).toDouble()
-                Swing(mph, up, up?.let { a -> val v = mph * 1.467; maxOf(12, (v * v / 32.2 * sin(Math.toRadians(2 * a)) * 0.65).toInt()) })
+                Swing(mph, up, up?.let { a -> val v = mph * 1.467; maxOf(12, (v * v / 32.2 * sin(Math.toRadians(2 * a)) * 0.65).toInt()) }, if (rnd.nextInt(8) == 0) null else Math.round(rnd.nextGaussian() * 20).toDouble().coerceIn(-70.0, 70.0))
             })
         }.sortedByDescending { it.top })
     }

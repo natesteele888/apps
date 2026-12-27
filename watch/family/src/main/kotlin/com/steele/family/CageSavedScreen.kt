@@ -44,9 +44,9 @@ internal fun SavedHits(pretend: Boolean, onBack: () -> Unit) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 CageQuiet(
                     title = if (l == null) "One second" else if (l.offline) "No connection" else "No saved hits yet",
-                    line = if (l == null) "Getting your cage nights." else if (l.offline) "Keep your phone close." else "They come over once a session ends on your phone.",
-                    side = min(maxWidth, maxHeight), modifier = Modifier.fillMaxSize(),
-                ) { if (l != null) Small("Back", onBack) }
+                    line = if (l == null) "Getting your cage nights." else if (l.offline) "Keep your phone close." else "They come over when a session ends.",
+                    side = min(maxWidth, maxHeight), modifier = Modifier.fillMaxSize(), picture = Art.BUCKET,
+                ) { if (l != null) CageButton("Back", onClick = onBack) }
             }
         }
         else -> Page("nights", onBack) { _, _ -> SavedNights(l, today, pretend, open) }
@@ -63,7 +63,7 @@ private fun Page(name: String, onBack: () -> Unit, content: @Composable ColumnSc
                 val side = min(maxWidth, tall)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                     content(side, tall)
-                    Small("Back", onBack)
+                    CageButton("Back", onClick = onBack)
                     Box(Modifier.height(44.dp))
                 }
             }

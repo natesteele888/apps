@@ -56,6 +56,8 @@ class CageLinkTest {
         c.calls.clear(); c.live = 200 to doc(); assertNotNull(link(s, c).read(t + 90_000)); assertEquals(listOf("refresh", "live/watch1"), c.calls)
     }
 
+    @Test fun letters_nobody_can_mistake() = repeat(200) { assertTrue(Regex("[a-hjkmnp-z2-7]{8}").matches(CageLink.plainCode())) }
+
     @Test fun leaves_exactly_the_two_fields() {
         val w = JSONObject(CageLink.leave("abcd2345", "watch1")).getJSONArray("writes").getJSONObject(0)
         assertEquals("projects/cagenight-cards/databases/(default)/documents/wcode/abcd2345", w.getJSONObject("update").getString("name"))

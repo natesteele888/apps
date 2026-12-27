@@ -10,7 +10,7 @@ import kotlin.math.sin
  * family/Cage.kt and CageFace.kt, and the loop that keeps reading (screen on or off) is family/CageService.kt.
  *
  * The phone by the R10 writes one small document per watch, with only the latest hit in it:
- *   { on, until, at, for, sid, state, up, n, hit: { n, t, who, mph, deg, ft, bat, best } }
+ *   { on, until, at, for, sid, state, wall, base, up, n, hit: { n, t, who, mph, deg, ft, dir, bat, best } }
  * [parse] reads it, [Session] keeps the watch's own list of hits as they arrive, and [forWatch] is what may be shown.
  * The phone decides what a best is, because it has every hit a player ever took; the watch only shows the mark.
  */
@@ -18,10 +18,11 @@ object CageCore {
     /** the launch monitor, as the phone sees it: "off", "wait", "ready" and "trouble" in the document */
     enum class Radar { OFF, BUSY, READY, TROUBLE }
 
-    /** one hit. [who] is the hitter's name, [up] the launch angle and [ft] the distance; the R10 doesn't always read an angle, so both can be missing */
+    /** one hit. [who] is the hitter's name, [up] the launch angle and [ft] the distance; the R10 doesn't always read an angle, so both can be missing.
+     * [dir] is where it went, in degrees from center: minus is left field, plus is right. Missing when the R10 read none, or the phone is too old to say. */
     data class Hit(
         val id: String, val n: Int, val at: Long, val who: String, val mph: Double, val up: Double? = null, val ft: Int? = null,
-        val bestMph: Boolean = false, val bestFt: Boolean = false,
+        val bestMph: Boolean = false, val bestFt: Boolean = false, val dir: Double? = null,
     ) {
         val best: Boolean get() = bestMph || bestFt
     }
@@ -33,12 +34,12 @@ object CageCore {
     }
 
     /** the phone's document: [at] is when the phone last wrote, [until] when it stops counting, [hit] the latest hit and [n] its number (0 with no hits) */
-    data class Feed(val on: Boolean, val until: Long, val at: Long, val view: View, val sid: String, val radar: Radar, val up: String?, val n: Int, val hit: Hit?) {
+    data class Feed(val on: Boolean, val until: Long, val at: Long, val view: View, val sid: String, val radar: Radar, val up: String?, val n: Int, val hit: Hit?, val park: CageField.Park? = null) {
         fun open(now: Long) = on && now < until
     }
 
     /** what the watch shows: the light, who's up, and the hits it has seen this session, newest first */
-    data class Night(val at: Long, val radar: Radar, val up: String?, val hits: List<Hit>, val view: View) {
+    data class Night(val at: Long, val radar: Radar, val up: String?, val hits: List<Hit>, val view: View, val park: CageField.Park? = null) {
         val newest: Hit? get() = hits.firstOrNull()
     }
 
@@ -53,6 +54,7 @@ object CageCore {
             radar = when (f.text("state")) { "ready" -> Radar.READY; "wait" -> Radar.BUSY; "trouble" -> Radar.TROUBLE; else -> Radar.OFF },
             up = f.text("up"), n = f.number("n")?.toInt() ?: Int.MAX_VALUE,
             hit = f.optJSONObject("hit")?.optJSONObject("mapValue")?.optJSONObject("fields")?.let { hit(sid, it) },
+            park = CageField.park(f.optJSONObject("wall")?.optJSONObject("arrayValue")?.optJSONArray("values").let { a -> (0 until (a?.length() ?: 0)).map { a!!.optJSONObject(it)?.let { v -> num(v) } } }, f.number("base")),
         )
     } catch (e: Exception) { null }
 
@@ -61,11 +63,12 @@ object CageCore {
         val mph = h.number("mph")?.takeIf { it > 0 && it < 200 } ?: return null
         val best = h.text("best")
         return Hit("$sid-$n", n, h.time("t") ?: 0L, h.text("who") ?: "Hitter", mph, h.number("deg"), h.number("ft")?.let { Math.round(it).toInt() },
-            bestMph = best == "mph" || best == "both", bestFt = best == "ft" || best == "both")
+            bestMph = best == "mph" || best == "both", bestFt = best == "ft" || best == "both", dir = h.number("dir")?.takeIf { it in -180.0..180.0 })
     }
 
     private fun JSONObject.text(k: String): String? = optJSONObject(k)?.optString("stringValue")?.trim()?.take(40)?.ifBlank { null }
-    private fun JSONObject.number(k: String): Double? = optJSONObject(k)?.let { v -> listOf("integerValue", "doubleValue").firstOrNull { v.has(it) }?.let { v.optDouble(it) } }?.takeIf { it.isFinite() }
+    private fun JSONObject.number(k: String): Double? = optJSONObject(k)?.let { num(it) }
+    private fun num(v: JSONObject): Double? = listOf("integerValue", "doubleValue").firstOrNull { v.has(it) }?.let { v.optDouble(it) }?.takeIf { it.isFinite() }
     /** milliseconds, or one of Firestore's own times */
     private fun JSONObject.time(k: String): Long? = number(k)?.toLong() ?: optJSONObject(k)?.optString("timestampValue")?.ifBlank { null }?.let { Instant.parse(it).toEpochMilli() }
 
@@ -83,7 +86,7 @@ object CageCore {
             hits = hits.filter { it.n <= f.n }
             // the same hit again was given to the right hitter, or its best mark changed: the new word wins
             f.hit?.let { h -> hits = (hits.filter { it.n < h.n } + h).sortedByDescending { it.n }.take(MAX) }
-            return Night(f.at, f.radar, f.up, hits, f.view)
+            return Night(f.at, f.radar, f.up, hits, f.view, f.park)
         }
     }
 
@@ -135,6 +138,17 @@ object CageCore {
         else -> "Pop-up"
     }
 
+    /** where it went, in the phone's words and with its limits */
+    fun where(dir: Double): String = when {
+        dir < -45 -> "Foul, left"
+        dir > 45 -> "Foul, right"
+        dir < -27 -> "Left field"
+        dir < -9 -> "Left center"
+        dir <= 9 -> "Middle"
+        dir <= 27 -> "Right center"
+        else -> "Right field"
+    }
+
     /** how far round the ring a speed goes, 0 to 1: 30 mph is empty and 90 is full */
     fun heat(mph: Double): Float = ((mph - 30) / 60).coerceIn(0.0, 1.0).toFloat()
 
@@ -173,10 +187,11 @@ class DemoFeed(private val start: Long, private val view: CageCore.View = CageCo
             // now and then the R10 gets a speed and nothing else
             val up = if (i % 11 == 10) null else (rnd.nextInt(46) - 6).toDouble()
             val ft = up?.let { a -> val v = mph * 1.467; maxOf(12, (v * v / 32.2 * sin(Math.toRadians(2 * a)) * 0.65).toInt()) }
+            val dir = if (i % 7 == 5) null else Math.round(rnd.nextGaussian() * 22).toDouble().coerceIn(-70.0, 70.0)
             val before = filter { it.who == who }
             add(CageCore.Hit("demo-${i + 1}", i + 1, start + i * CYCLE + READY_FOR, who, mph, up, ft,
                 bestMph = before.isNotEmpty() && mph > before.maxOf { it.mph },
-                bestFt = ft != null && before.any { it.ft != null } && ft > before.maxOf { it.ft ?: 0 }))
+                bestFt = ft != null && before.any { it.ft != null } && ft > before.maxOf { it.ft ?: 0 }, dir = dir))
         }
     }
     fun over(now: Long) = now - start > SWINGS * CYCLE
@@ -185,7 +200,7 @@ class DemoFeed(private val start: Long, private val view: CageCore.View = CageCo
         val i = ((now - start) / CYCLE).coerceIn(0, SWINGS - 1L).toInt()
         val ready = (now - start) % CYCLE < READY_FOR
         return CageCore.Feed(!over(now), Long.MAX_VALUE, now, view, "demo", if (ready) CageCore.Radar.READY else CageCore.Radar.BUSY,
-            hits[i].who, hits.count { it.at <= now }, hits.lastOrNull { it.at <= now })
+            hits[i].who, hits.count { it.at <= now }, hits.lastOrNull { it.at <= now }, CageField.Park(listOf(195, 199, 203, 205, 203, 199, 195), 60))
     }
 
     companion object {

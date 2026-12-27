@@ -48,6 +48,36 @@ class CageCoreTest {
         assertEquals(100_000L, CageCore.parse(stamped)!!.at)
     }
 
+    @Test fun which_way_it_went() {
+        val dir = { v: String -> CageCore.parse(doc(hit = hit().dropLast(1) + ""","dir":$v}"""))!!.hit!!.dir }
+        assertEquals(-18.5, dir("""{"doubleValue":-18.5}""")); assertEquals(0.0, dir("""{"integerValue":"0"}"""))
+        assertNull(dir("""{"nullValue":null}""")); assertNull(dir("""{"stringValue":"left"}""")); assertNull(dir("""{"integerValue":"900"}"""))
+        assertNull(CageCore.parse(doc())!!.hit!!.dir) // a phone that doesn't send it yet
+        assertEquals(listOf("Foul, left", "Left field", "Left center", "Middle", "Middle", "Right center", "Right field", "Foul, right"),
+            listOf(-46.0, -45.0, -27.0, -9.0, 9.0, 27.0, 45.0, 45.1).map { CageCore.where(it) })
+    }
+
+    @Test fun the_phones_park() {
+        val n = { v: Any? -> if (v == null) """{"nullValue":null}""" else """{"integerValue":"$v"}""" }
+        val with = { wall: List<Any?>, base: Any? -> CageCore.parse(doc().replace(""""state":{""", """"wall":{"arrayValue":{"values":[${wall.joinToString { n(it) }}]}},"base":${n(base)},"state":{"""))!!.park }
+        val p = assertNotNull(with(listOf(195, 199, 203, 205, 203, 199, 190), 60))
+        assertEquals(CageField.Park(listOf(195, 199, 203, 205, 203, 199, 190), 60), p)
+        assertEquals(listOf(195.0, 197.0, 205.0, 190.0, 190.0), listOf(-45.0, -37.5, 0.0, 45.0, 80.0).map { p.fence(it) })
+        assertTrue(CageField.over(0.0, 206, p)); assertFalse(CageField.over(0.0, 205, p)); assertFalse(CageField.over(60.0, 300, p)); assertFalse(CageField.over(null, 300, p)); assertFalse(CageField.over(0.0, 300, null))
+        assertNull(with(listOf(195, 199), 60)); assertNull(with(listOf(195, 199, 203, null, 203, 199, 190), 60)); assertEquals(60, with(List(7) { 200 }, null)!!.base)
+        assertNull(CageCore.parse(doc())!!.park); assertNull(CageCore.parse(doc().replace(""""state":{""", """"wall":{"nullValue":null},"base":{"nullValue":null},"state":{"""))!!.park)
+        assertEquals(p, CageCore.Session().take(CageCore.parse(doc())!!.copy(park = p)).park)
+    }
+
+    @Test fun the_field_fits_the_hit() {
+        val p = CageField.Park(List(7) { 200 }, 60)
+        assertEquals(206.0, CageField.far(emptyList(), p)); assertEquals(206.0, CageField.far(listOf(0.0 to null, -20.0 to 171), p)); assertEquals(150.0, CageField.far(emptyList(), null)); assertEquals(200.0, CageField.far(listOf(0.0 to 171), null))
+        // every dot lands on the round face, foul balls and long ones too
+        for (park in listOf(p, null)) for (d in -90..90 step 5) for (ft in 0..460 step 20) CageField.spot(d.toDouble(), ft.toDouble(), CageField.far(listOf(d.toDouble() to ft), park)).let { (x, y) -> assertTrue(Math.hypot(x - 0.5, y - 0.5) <= 0.421, "$d $ft: $x $y") }
+        val (x, y) = CageField.spot(-30.0, 100.0, 200.0); assertTrue(x < 0.5 && y < CageField.HOME) // left is left
+        assertEquals(0.0, CageField.up(30.0, 200, 0.0)); assertEquals(0.0, CageField.up(30.0, 200, 1.0), 1e-9); assertEquals(200 * Math.tan(Math.toRadians(30.0)) / 4, CageField.up(30.0, 200, 0.5), 0.01); assertEquals(0.0, CageField.up(3.0, 40, 0.5))
+    }
+
     @Test fun a_document_that_doesnt_say_who_its_for_shows_nothing() {
         assertNull(CageCore.parse(doc(forWho = null)))
         assertNull(CageCore.parse(doc(forWho = " ")))

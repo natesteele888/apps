@@ -10,14 +10,14 @@ import kotlin.test.assertTrue
 /** the nights the phone writes for a watch, in the shape the phone side wrote down; every hitter is made up */
 class CageSavedTest {
     private val text = """{"v":1,"nights":[{"d":"2026-12-19","hitters":[{"who":"Lefty","n":1,"top":60,"avg":60,"far":null,"hits":[[60,null,null]]}]},
-        {"d":"2026-12-26","hitters":[{"who":"Lefty","n":1,"top":58,"avg":58,"far":80,"hits":[[58,12,80]]},{"who":"Rocket","n":2,"top":71.2,"avg":64.1,"far":199,"hits":[[57,null,null],[71.2,18,199]]}]}]}"""
+        {"d":"2026-12-26","hitters":[{"who":"Lefty","n":1,"top":58,"avg":58,"far":80,"hits":[[58,12,80]]},{"who":"Rocket","n":2,"top":71.2,"avg":64.1,"far":199,"hits":[[57,null,null],[71.2,18,199,-12.5]]}]}]}"""
 
     @Test fun reads_the_phones_nights() {
         val n = CageSaved.parse(text)
         assertEquals(listOf(LocalDate.of(2026, 12, 26), LocalDate.of(2026, 12, 19)), n.map { it.day })
         val r = n[0].best
         assertEquals("Rocket", r.who); assertEquals(71.2, r.top); assertEquals(64.1, r.avg, 0.001); assertEquals(199, r.far)
-        assertEquals(CageSaved.Swing(57.0, null, null), r.swings[0]); assertEquals(CageSaved.Swing(71.2, 18.0, 199), r.hardest[0])
+        assertEquals(CageSaved.Swing(57.0, null, null), r.swings[0]); assertEquals(CageSaved.Swing(71.2, 18.0, 199, -12.5), r.hardest[0])
         assertEquals(3, n[0].swings.size); assertNull(n[1].best.far)
     }
 
