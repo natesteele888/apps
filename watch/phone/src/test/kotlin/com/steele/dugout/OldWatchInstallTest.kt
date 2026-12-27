@@ -2,6 +2,7 @@ package com.steele.dugout
 
 import dadb.AdbKeyPair
 import dadb.Dadb
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -17,7 +18,16 @@ class OldWatchInstallTest {
     private val apk = System.getenv("WATCH_APK")?.let { File(it) }
     private val version = System.getenv("WATCH_VERSION")?.toLongOrNull() ?: 0L
     private val pkg = "com.steele.family"
-    private fun watch() = Dadb.create("127.0.0.1", 5555, AdbKeyPair.readDefault(), 8_000, 8 * 60_000)
+    private val wire = WatchWire("127.0.0.1", 5555)
+    private fun watch() = wire.dadb(AdbKeyPair.readDefault(), 8 * 60_000)
+    @After fun hangUp() = wire.close()
+
+    /** the way it was, for the record: what the watch does with dadb straight on */
+    @Test fun straightOn() {
+        assumeTrue(apk?.exists() == true)
+        val said = try { Dadb.create("127.0.0.1", 5555, AdbKeyPair.readDefault(), 8_000, 60_000).use { it.install(apk!!, "-r").toString() } } catch (e: Exception) { e.toString() }
+        println("OLDWATCH without the wire: $said")
+    }
 
     @Test fun installsBothWays() {
         assumeTrue(apk?.exists() == true)

@@ -3,8 +3,6 @@ package com.steele.dugout
 import dadb.Dadb
 import dadb.InstallResult
 import dadb.SyncResult
-import okio.Buffer
-import okio.ForwardingSource
 import okio.source
 import java.io.File
 
@@ -16,7 +14,8 @@ import java.io.File
  * the other is tried:
  *  - **stream**: the app goes straight into the watch's installer ("cmd package install -S"). It's what newer watches like.
  *  - **copy**: the app is copied to the watch first, installed from there ("pm install"), and the copy is deleted. Watches
- *    before Android 9, like the Huawei Watch 2, get this one first: streaming to one got no answer at all.
+ *    before Android 9, like the Huawei Watch 2, get this one first.
+ * WatchWire is what makes either way work on a watch that old.
  * Nothing is ever uninstalled from the watch.
  */
 object WatchPush {
@@ -48,8 +47,8 @@ object WatchPush {
         Regex("versionCode=(\\d+)").find(d.shell("dumpsys package $pkg").allOutput)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
     /** sends the app over. The tries come back in order; it worked when the last one has no answer to explain. */
-    fun install(d: Dadb, apk: File, pkg: String, version: Long, sdk: Int, sent: (Int) -> Unit = {}): List<Try> {
-        val ways = listOf("stream" to { stream(d, apk, sent) }, "copy" to { copy(d, apk, sent) }).let { if (sdk < NEW_ENOUGH_TO_STREAM) it.reversed() else it }
+    fun install(d: Dadb, apk: File, pkg: String, version: Long, sdk: Int): List<Try> {
+        val ways = listOf("stream" to { stream(d, apk) }, "copy" to { copy(d, apk) }).let { if (sdk < NEW_ENOUGH_TO_STREAM) it.reversed() else it }
         val tries = mutableListOf<Try>()
         for ((name, go) in ways) {
             val said = try { go() } catch (e: Exception) { "the connection stopped (${e.message ?: e.javaClass.simpleName})" }
@@ -62,30 +61,18 @@ object WatchPush {
         return tries
     }
 
-    private fun stream(d: Dadb, apk: File, sent: (Int) -> Unit): String? =
-        when (val r = counted(apk, sent).use { d.install(it, apk.length(), "-r") }) { is InstallResult.Failure -> r.reason; InstallResult.Success -> null }
+    private fun stream(d: Dadb, apk: File): String? =
+        when (val r = apk.source().use { d.install(it, apk.length(), "-r") }) { is InstallResult.Failure -> r.reason; InstallResult.Success -> null }
 
-    private fun copy(d: Dadb, apk: File, sent: (Int) -> Unit): String? {
+    private fun copy(d: Dadb, apk: File): String? {
         try {
-            val pushed = counted(apk, sent).use { d.push(it, COPY, FILE_MODE, System.currentTimeMillis()) }
+            val pushed = apk.source().use { d.push(it, COPY, FILE_MODE, System.currentTimeMillis()) }
             if (pushed is SyncResult.Failure) return "couldn't copy the app over: " + pushed.reason.ifBlank { "no reason given" }
             val r = d.shell("pm install -r $COPY")
             // older watches print the file's path first, then the result on a line of its own
             return if (r.allOutput.lines().any { it.trim() == "Success" }) null else r.allOutput.trim().ifEmpty { "no answer, code ${r.exitCode}" }
         } finally {
             try { d.shell("rm -f $COPY") } catch (e: Exception) { }
-        }
-    }
-
-    /** the app's bytes, telling [sent] how far along they are in percent */
-    private fun counted(apk: File, sent: (Int) -> Unit) = object : ForwardingSource(apk.source()) {
-        private val all = apk.length().coerceAtLeast(1)
-        private var gone = 0L
-        private var shown = -1
-        override fun read(sink: Buffer, byteCount: Long): Long {
-            val n = super.read(sink, byteCount)
-            if (n > 0) { gone += n; val pct = (gone * 100 / all).toInt(); if (pct != shown) { shown = pct; sent(pct) } }
-            return n
         }
     }
 

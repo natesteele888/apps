@@ -31,7 +31,7 @@ class WatchInstallTest {
     }
 
     @Test fun talksToAdbAndInstalls() {
-        WatchInstaller.connect(ctx, "127.0.0.1", 5555).use { d ->
+        WatchInstaller.withWatch(ctx, "127.0.0.1", 5555) { d ->
             val sdk = d.shell("getprop ro.build.version.sdk").output.trim()
             Log.i("WatchInstallTest", "connected, sdk=$sdk")
             assertEquals(Build.VERSION.SDK_INT.toString(), sdk)
