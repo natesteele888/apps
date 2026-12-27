@@ -960,7 +960,7 @@ const nameOf = k => PARKS[k][0], parkRow = cls => { const k = parkKey(), real = 
 const parkList = () => `<label><span>Park</span><select data-cfg="field">${[["Local", k => !!cityOf(k)?.own], ["MLB", k => k === "mini" || k.startsWith("c_") && !cityOf(k).own], ["Just grass", k => k !== "mini" && !k.startsWith("c_")]].map(([t, f]) => `<optgroup label="${t}">${Object.keys(PARKS).filter(f).sort((a, b) => t === "MLB" ? nameOf(a).localeCompare(nameOf(b)) : 0).map(k => `<option value="${k}" ${parkKey() === k ? "selected" : ""}>${nameOf(k)}</option>`).join("")}</optgroup>`).join("")}</select></label>`;
 let parksAt = null, touring = false;
 const parksReady = () => { CageParks.start(PARKHOOKS); parksAt = Promise.resolve(true); };
-const parksFile = () => parksAt ||= new Promise(done => { const s = document.createElement("script"), t = setTimeout(() => done(false), 4000); s.src = "/apps/cagenight-try/parks.js?v=1798411388"; s.onload = () => { clearTimeout(t); if (!window.CageParks) { parksAt = null; return done(false); } parksReady(); done(true); }; s.onerror = () => { clearTimeout(t); parksAt = null; done(false); }; document.head.append(s); });
+const parksFile = () => parksAt ||= new Promise(done => { const s = document.createElement("script"), t = setTimeout(() => done(false), 4000); s.src = "/apps/cagenight-try/parks.js?v=1798411643"; s.onload = () => { clearTimeout(t); if (!window.CageParks) { parksAt = null; return done(false); } parksReady(); done(true); }; s.onerror = () => { clearTimeout(t); parksAt = null; done(false); }; document.head.append(s); });
 const PARKHOOKS = {
   esc, city: cityOf, keys: () => Object.keys(PARKS), name: nameOf, now: parkKey, opened: () => keepBack(), back: () => { const y = window.scrollY; draw(); if (!tvOn) scrollTo(0, y); },
   feet: () => [-45, 0, 45].map(d => r0(fence(d))), pick(k) { db.cfg.field = k; kept = null; hot = null; anim = 0; save(); parkKey(); },
@@ -1075,7 +1075,7 @@ function load3d(ahead) {
   if (P3.state === "ready" && P3.built !== parkKey()) { try { P3.park.stop(); } catch (e) {} P3.cv.remove(); Object.assign(P3, { state: "none", park: null, cv: null }); }   /* another park was picked */
   if (P3.state !== "none" || !want3d()) return;
   if (typeof Park3D !== "undefined") return ahead ? 0 : make3d();
-  P3.state = "loading"; const el = document.createElement("script"); el.src = "/apps/cagenight-try/park3d.js?v=1798411388"; el.onload = () => { P3.state = "none"; if (tvOn || touring) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
+  P3.state = "loading"; const el = document.createElement("script"); el.src = "/apps/cagenight-try/park3d.js?v=1798411643"; el.onload = () => { P3.state = "none"; if (tvOn || touring) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
 }
 const spec3d = () => { const base = park()[3], C = cityOf(onNow), seats = MINIWALL.slice(0, -1).map((_, i) => seatsAt(i)); return C ? { wall: MINIWALL, seats, base, tall: -1, colors: { seat: C.s, seat2: C.s, wall: C.w }, board: C.b, tex: C.t, props: C.p, berm: C.berm, city: C.c, seed: 11 + [...C.n].reduce((a, c) => a * 31 + c.charCodeAt(0) & 65535, 7), hiTop: C.hi, own: C.own, name: C.own && C.n.toUpperCase() } : { wall: MINIWALL, seats, base, tall: 0, boston: true, props: [["flag", -9], ["pens", 16.5, 38.5], ["ladder"], ["redseat", 30.5], ["backwall", -8, 38]] }; };
 function make3d() {
