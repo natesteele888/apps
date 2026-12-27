@@ -749,20 +749,22 @@ function loadFeed() {
 /* Tonight's hits only, and the same light people pitch by. */
 function watchNight() {
   const on = running(), at = !on ? 0 : db.tonight && !db.tonight.over && tonight() ? db.tonight.at : openRound().t, s = cur(), c = light()[0];
-  return { ses: `${practice ? "p" : "r"}${at}`, state: { on: "ready", mid: "wait", bad: "trouble" }[c] || "off", up: db.up, hits: on && s ? db.hits.filter(h => h.s === s.id && h.t >= at - 3000) : [] };
+  return { ses: `${practice ? "p" : "r"}${at}`, state: { on: "ready", mid: "wait", bad: "trouble" }[c] || "off", up: db.up, wall: [-45, -30, -15, 0, 15, 30, 45].map(d => Math.round(fence(d))), base: Math.round(park()[3]), hits: on && s ? db.hits.filter(h => h.s === s.id && h.t >= at - 3000) : [] };
 }
+/* Which way it went, for the dot on the watch's field: degrees from straight up the middle, right is plus, the same as this phone draws it. */
+const aimFor = h => { const d = dir(h); return d == null ? null : +d.toFixed(1); };
 /* One hit as the watch shows it. A best is only ever against that player's own earlier hits with the same kind of ball, and only once there are 5. */
 function watchHit(h) {
   const far = x => x.up != null && real(x) ? Math.round(fly(x).ft) : null, ball = (sess(h.s) || {}).ball, old = of(h.p).filter(x => x.id !== h.id && x.t < h.t && (sess(x.s) || {}).ball === ball), ft = far(h), fts = old.map(far).filter(x => x != null);
   const m = old.length >= 5 && h.mph > Math.max(...old.map(x => x.mph)), f = ft != null && fts.length >= 5 && ft > Math.max(...fts);
-  return { mph: h.mph, deg: h.up == null ? null : Math.round(h.up), ft, bat: h.bat || null, best: m && f ? "both" : m ? "mph" : f ? "ft" : null };
+  return { mph: h.mph, deg: h.up == null ? null : Math.round(h.up), ft, dir: aimFor(h), bat: h.bat || null, best: m && f ? "both" : m ? "mph" : f ? "ft" : null };
 }
-/* Earlier nights for a watch: the last 20 days with hits, newest first. A name, and each hit's speed, angle and distance. No ages, teams, levels or birth dates. */
+/* Earlier nights for a watch: the last 20 days with hits, newest first. A name, and each hit's speed, angle, distance and direction. No ages, teams, levels or birth dates. */
 function watchSaved(who) {
   if (practice || running() || tvOn) return null; const days = new Map(), far = h => h.up != null && real(h) ? Math.round(fly(h).ft) : null, keep = 20;
   const hs = db.hits.filter(h => who == null || h.p === who).map(h => [new Date(sess(h.s)?.start || h.t).toLocaleDateString("en-CA"), h]), last = new Set([...new Set(hs.map(x => x[0]))].sort().slice(-keep));
   for (const [d, h] of hs) { if (!last.has(d) || !player(h.p)) continue; if (!days.has(d)) days.set(d, new Map()); const D = days.get(d); if (!D.has(h.p)) D.set(h.p, []); D.get(h.p).push(h); }
-  const one = ([p, l]) => { const hits = l.sort((a, b) => a.t - b.t).map(h => [h.mph, h.up == null ? null : Math.round(h.up), far(h)]), v = hits.map(x => x[0]), f = hits.map(x => x[2]).filter(x => x != null); return { who: player(p).name, n: hits.length, top: Math.max(...v), avg: +avg(v).toFixed(1), far: f.length ? Math.max(...f) : null, hits }; };
+  const one = ([p, l]) => { const hits = l.sort((a, b) => a.t - b.t).map(h => [h.mph, h.up == null ? null : Math.round(h.up), far(h), aimFor(h)]), v = hits.map(x => x[0]), f = hits.map(x => x[2]).filter(x => x != null); return { who: player(p).name, n: hits.length, top: Math.max(...v), avg: +avg(v).toFixed(1), far: f.length ? Math.max(...f) : null, hits }; };
   const nights = [...days].sort((a, b) => a[0] < b[0] ? 1 : -1).map(([d, m]) => ({ d, hitters: [...m].map(one) })); let j; do j = JSON.stringify({ v: 1, nights }); while (j.length > 300000 && nights.pop()); return j;
 }
 const toWatch = () => { if (feed) feed.changed(); };

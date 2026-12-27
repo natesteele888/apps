@@ -12,7 +12,7 @@ var WatchFeed = (() => {
   /* what the watch shows, typed any way, as the code it stands for */
   const clean = s => { const c = String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/0/g, "o").replace(/1/g, "l"); return /^[a-z2-7]{8}$/.test(c) ? c : ""; };
   const sig = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = Math.imul(h, 33) ^ t.charCodeAt(i); return (h >>> 0).toString(36) + t.length; };
-  /* night: { ses, state, up, hits: this session's, newest last }. show(hit): { mph, deg, ft, bat, best }. name(id).
+  /* night: { ses, state, up, hits: this session's, newest last }. show(hit): { mph, deg, ft, dir, bat, best }. name(id).
      Gives back the watch's own numbering (which hit is number what, so a deleted one is noticed) and the words to send. */
   function pack(w, night, name, show) {
     const all = w.who == null, mine = all ? night.hits : night.hits.filter(h => h.p === w.who); let { sid, ses, c, ns } = w;
@@ -20,14 +20,14 @@ var WatchFeed = (() => {
     const had = new Map(ns); let from = mine.length; while (from > 0 && !had.has(mine[from - 1].id) && mine.length - from < 20) from--;
     for (const h of c ? mine.slice(from) : mine.slice(-1)) { had.set(h.id, ++c); }
     ns = [...had].slice(-REMEMBER); const h = mine.at(-1), n = h ? had.get(h.id) : 0;
-    return { mem: { sid, ses, c, ns }, body: { for: all ? "all" : name(w.who), sid, state: night.state, up: night.up != null && (all || night.up === w.who) ? name(night.up) || null : null, n, hit: h ? { n, t: h.t, who: name(h.p), ...show(h) } : null } };
+    return { mem: { sid, ses, c, ns }, body: { for: all ? "all" : name(w.who), sid, state: night.state, wall: night.wall || null, base: night.base || null, up: night.up != null && (all || night.up === w.who) ? name(night.up) || null : null, n, hit: h ? { n, t: h.t, who: name(h.p), ...show(h) } : null } };
   }
   /* H: { cloud() gives { fs, stamp, at }, list(), keep(list), night(), name(id), show(hit), live(), saved(who) }. A watch is { id, who, on, open, shut, sid, ses, c, ns } */
   function make(H) {
     const last = new Map(); let timer = 0, busy = false, state = "", sent = 0, hold = 0, looked = 0;
     const line = (c, id) => c.fs.collection("live").doc(id), old = (c, id) => c.fs.collection("past").doc(id), get = id => H.list().find(w => w.id === id), set = (id, x) => H.keep(H.list().map(w => w.id === id ? { ...w, ...x } : w));
     const put = (c, w, body) => soon(line(c, w.id).set({ on: true, until: c.at(Date.now() + KEEP), at: c.stamp(), ...body }));
-    const NONE = { for: "", sid: "", state: "off", up: null, n: 0, hit: null };
+    const NONE = { for: "", sid: "", state: "off", wall: null, base: null, up: null, n: 0, hit: null };
     async function blank(w, x) { const c = await H.cloud(); last.delete(w.id); await soon(line(c, w.id).set({ on: false, until: c.at(0), at: c.stamp(), ...NONE })); set(w.id, { open: 0, ...x }); }
     /* Earlier nights. Never during a session, so it can't get in the way of a live hit. H.saved(who) is null when now isn't the time. */
     async function erase(w) { const c = await H.cloud(); await soon(old(c, w.id).set({ on: false, until: c.at(0), at: c.stamp(), j: "" })); set(w.id, { pz: "", pt: 0 }); }
