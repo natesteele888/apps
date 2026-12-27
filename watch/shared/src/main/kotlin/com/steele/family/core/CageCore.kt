@@ -117,7 +117,7 @@ object CageCore {
 
     /** "Best exit velo", "Best distance", "Best of both", or "" */
     fun bestText(h: Hit): String = when {
-        h.bestMph && h.bestFt -> "Best velo + distance"
+        h.bestMph && h.bestFt -> "Best of both"
         h.bestMph -> "Best exit velo"
         h.bestFt -> "Best distance"
         else -> ""

@@ -118,7 +118,7 @@ class CageCoreTest {
         assertEquals("22°", CageCore.angle(21.6)); assertEquals("--", CageCore.angle(null))
         assertEquals("171 ft", CageCore.feet(171)); assertEquals("--", CageCore.feet(null))
         val h = Hit("1", 1, 1, "Rocket", 60.0)
-        assertEquals(listOf("Best velo + distance", "Best exit velo", "Best distance", ""),
+        assertEquals(listOf("Best of both", "Best exit velo", "Best distance", ""),
             listOf(h.copy(bestMph = true, bestFt = true), h.copy(bestMph = true), h.copy(bestFt = true), h).map { CageCore.bestText(it) })
         assertEquals(listOf("Grounder", "Line drive", "Fly ball", "Pop-up", ""), listOf(9.9, 10.0, 25.0, 50.0, null).map { CageCore.kind(it) })
         assertEquals(listOf(0f, 0.5f, 1f), listOf(20.0, 60.0, 101.0).map { CageCore.heat(it) })

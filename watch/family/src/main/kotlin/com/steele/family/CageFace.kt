@@ -95,7 +95,7 @@ internal fun CageFace(n: CageCore.Night, light: Radar, lightText: String, side: 
             // one line either way, so the numbers don't jump
             when {
                 h.best -> Text("★ " + CageCore.bestText(h), style = type(12 * k, CageColors.Gold, FontWeight.Bold), maxLines = 1,
-                    modifier = Modifier.offset(y = (-3 * k).dp).clip(RoundedCornerShape(50)).background(CageColors.Navy).padding(horizontal = (9 * k).dp, vertical = (2 * k).dp))
+                    modifier = Modifier.offset(y = (-5 * k).dp).clip(RoundedCornerShape(50)).background(CageColors.Navy).padding(horizontal = (9 * k).dp, vertical = (2 * k).dp))
                 else -> Line(if (up.isBlank()) " " else "Up: $up", 14 * k, Color.White, FontWeight.Bold, Modifier.offset(y = (-3 * k).dp).padding(vertical = (2 * k).dp))
             }
         }
@@ -107,7 +107,7 @@ internal fun CageFace(n: CageCore.Night, light: Radar, lightText: String, side: 
 private fun Waiting(n: CageCore.Night, light: Radar, lightText: String, k: Float, modifier: Modifier) {
     val glow = lightColor(light)
     Box(modifier.background(Brush.verticalGradient(listOf(CageColors.Navy, lerp(CageColors.Navy, glow, if (light == Radar.READY) 0.75f else 0.3f)))), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) { flight(28.0, k, 1f, Color.White); ring(1f, k, glow, glow) }
+        Canvas(Modifier.fillMaxSize()) { ring(1f, k, glow, glow) }
         Column(Modifier.padding(horizontal = (20 * k).dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Light(light, lightText, k, onGold = false)
             Line(n.up ?: "Cage Night", 32 * k, Color.White, FontWeight.Bold, Modifier.padding(top = (8 * k).dp))
@@ -136,7 +136,7 @@ internal fun CageRow(h: CageCore.Hit) {
 @Composable
 private fun Light(r: Radar, text: String, k: Float, onGold: Boolean) {
     val c = lightColor(r)
-    Row(Modifier.clip(RoundedCornerShape(50)).background(if (onGold) CageColors.Navy else c.copy(alpha = if (r == Radar.READY) 1f else 0.28f)).padding(horizontal = (8 * k).dp, vertical = (1.5f * k).dp),
+    Row(Modifier.clip(RoundedCornerShape(50)).background(if (onGold) CageColors.Navy else if (r == Radar.READY) c else lerp(CageColors.Navy, c, 0.35f)).padding(horizontal = (8 * k).dp, vertical = (1.5f * k).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((4 * k).dp)) {
         val solid = r == Radar.READY && !onGold
         Box(Modifier.size((8 * k).dp).clip(CircleShape).background(if (solid) CageColors.Navy else c))
@@ -171,10 +171,10 @@ private fun DrawScope.ring(part: Float, k: Float, color: Color, track: Color) {
 private fun DrawScope.flight(up: Double?, k: Float, grow: Float, color: Color) {
     if (up == null) return
     val a = Math.toRadians(up.coerceIn(-10.0, 75.0))
-    val x0 = size.width * 0.14f; val y0 = size.height * 0.80f; val span = size.width * 0.74f
-    // the real shape of a throw, scaled so it ends inside the face; a grounder just rolls
+    val x0 = size.width * 0.14f; val y0 = size.height * 0.635f; val span = size.width * 0.74f
+    // the real shape of a throw, from just under the speed, scaled so it ends inside the face; a grounder just rolls
     val drop = if (up < 5) 0f else (sin(a) / cos(a)).toFloat() * span
-    val tall = min(drop / 4f, size.height * 0.62f)
+    val tall = min(drop / 4f, size.height * 0.5f)
     val p = Path().apply { moveTo(x0, y0) }
     var x = x0; var y = y0
     val steps = 40

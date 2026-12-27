@@ -138,7 +138,7 @@ private fun Night(n: CageCore.Night, s: CageLive.State, onStop: () -> Unit) {
     val lightText = when {
         s.offline -> "No connection"
         s.demo -> if (s.open) CageCore.radarText(light) + " · pretend" else "Pretend hits done"
-        s.running && !s.open -> "No session right now"
+        s.running && !s.open -> "No session"
         else -> CageCore.radarText(light)
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(CageColors.Navy)) {
