@@ -1232,7 +1232,7 @@ function charts() { for (const cv of document.querySelectorAll("canvas[data-char
   for (const cv of document.querySelectorAll("canvas[data-batchart]")) { const c = byBat(cv.dataset.batchart); if (!c) continue; const l = c.list.some(x => x.key === batSeen) ? c.list.filter(x => x.key === batSeen) : c.list, of_ = new Map(l.flatMap(x => x.hs.map(h => [h, x.tint]))); chart(cv, [...of_.keys()].sort((a, b) => a.t - b.t), null, h => of_.get(h)); } }
 function field() {
   cancelAnimationFrame(raf); clearTimeout(again); const cv = $("#tvfield"), s = cur(); if (!cv || !fit()) return;
-  const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], seen = !demo && newUp(player(db.up)) ? undefined : hs.at(-1), flying = hot && seen && hot.id === seen.id, last = inGame() && !flying ? undefined : seen;
+  const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], seen = !demo && newUp(player(db.up)) ? undefined : hs.at(-1), flying = hot && seen && hot.id === seen.id, last = inGame() && !flying ? undefined : seen; if (hot && !flying) { hot = null; anim = 0; }
   const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = show(last).text; el.className = "call " + show(last).call; } };
   plan(); if (P3.state === "ready" && P3.built !== parkKey()) load3d(); const real3 = in3d(); $("#tv").classList.toggle("real", real3); if (P3.cv && !real3) P3.cv.remove();
   if (!view3d) { tell(); return chart(cv, hs, last); }
