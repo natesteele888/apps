@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.AtomicFile
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.steele.family.core.CageCore
 import com.steele.family.core.CageFeed
 import com.steele.family.core.CageLink
+import com.steele.family.core.CageSaved
 import com.steele.family.core.DemoFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -41,6 +45,8 @@ object PhoneFeed : CageFeed {
 
     private var link: CageLink? = null
     private val lock = Mutex()
+    /** the last copy of the earlier nights, a file of its own because it can be long */
+    private var shelf: CageSaved.Shelf? = null
 
     fun load(ctx: Context) {
         if (link != null) return
@@ -49,6 +55,15 @@ object PhoneFeed : CageFeed {
             override fun get(k: String): String? = prefs.getString(k, null)
             override fun set(k: String, v: String?) { prefs.edit().putString(k, v).apply() }
         }, ::http)
+        val f = AtomicFile(File(ctx.applicationContext.filesDir, "cage-past.json"))
+        shelf = object : CageSaved.Shelf {
+            override fun get(): String? = try { f.readFully().toString(Charsets.UTF_8) } catch (e: IOException) { null }
+            override fun put(text: String?) {
+                if (text == null) { f.delete(); return }
+                val out = f.startWrite()
+                try { out.write(text.toByteArray()); f.finishWrite(out) } catch (e: IOException) { f.failWrite(out) }
+            }
+        }
         tell(false)
     }
     private fun tell(offline: Boolean) { link?.let { flow.value = State(it.paired, it.code, offline) } }
@@ -56,9 +71,16 @@ object PhoneFeed : CageFeed {
     /** one round of pairing, while the letters show */
     suspend fun pair() = round { it.pair(System.currentTimeMillis()) }
     /** back to the letters: for a phone that forgot this watch, or to change who it's for */
-    suspend fun again() = round { it.again(System.currentTimeMillis()) }
+    suspend fun again() = round { shelf?.put(null); it.again(System.currentTimeMillis()) } // it may be for someone else next
     private suspend fun round(go: (CageLink) -> Unit) = lock.withLock {
         withContext(Dispatchers.IO) { val l = link ?: return@withContext; try { go(l); tell(false) } catch (e: Exception) { tell(true) } }
+    }
+
+    /** the hits from earlier nights, asked for once, each time Saved hits is opened */
+    suspend fun saved(): CageSaved.Look = withContext(Dispatchers.IO) {
+        val l = link; val s = shelf
+        if (l == null || s == null || !l.paired) CageSaved.Look(emptyList(), false)
+        else try { CageSaved.look(l, s, System.currentTimeMillis()) } catch (e: IOException) { CageSaved.Look(emptyList(), true) }
     }
 
     override fun read(now: Long): CageCore.Feed? = link?.let { l -> l.read(now).also { if (!l.paired) tell(false) } }

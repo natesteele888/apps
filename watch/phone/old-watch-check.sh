@@ -11,13 +11,26 @@ adb logcat -c || true # an old watch sometimes refuses this, and it only tidies 
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell am start -W -n com.steele.family/.CageActivity
 sleep 8; shot open
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-xy=$(adb shell cat /sdcard/ui.xml | python3 -I -c '
+# where some words are on the screen, or nothing
+at() {
+  adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /sdcard/ui.xml | python3 -I -c '
 import re, sys
-m = re.search(r"text=\"Try pretend hits\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", sys.stdin.read())
-if m: a, b, c, d = map(int, m.groups()); print((a + c) // 2, (b + d) // 2)' || true)
+m = re.search(r"text=\"" + re.escape(sys.argv[1]) + r"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", sys.stdin.read())
+if m: a, b, c, d = map(int, m.groups()); print((a + c) // 2, (b + d) // 2)' "$1" || true
+}
+xy=$(at "Try pretend hits")
 echo "Try pretend hits at: ${xy:-not found}"
-if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot waiting; sleep 6; shot hit; sleep 27; shot later; fi
+if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot waiting; sleep 6; shot hit; sleep 27; shot later
+  # looking back at earlier nights: under tonight's hits, then a night, then a hitter
+  for i in 1 2 3 4 5; do xy=$(at "Saved hits"); [ -n "$xy" ] && break; adb shell input swipe 192 320 192 60 300; sleep 1; done
+  echo "Saved hits at: ${xy:-not found}"
+  if [ -n "$xy" ]; then
+    adb shell input tap $xy; sleep 2; shot nights; adb shell input tap 192 220; sleep 2; shot night; adb shell input tap 192 220; sleep 2; shot hitter
+    adb shell input swipe 192 320 192 60 300; sleep 2; shot swings; adb shell input swipe 90 200 380 200 700; sleep 2; shot back
+    adb shell input swipe 90 200 380 200 250; sleep 2; shot back2; adb shell input keyevent KEYCODE_BACK; sleep 2; shot back3
+  fi
+fi
 adb logcat -d | grep -A25 'FATAL EXCEPTION' | head -60 || true
 adb shell dumpsys activity services com.steele.family | grep -m1 -i CageService || echo "the listening service isn't running"
 ! adb logcat -d | grep -q 'FATAL EXCEPTION'
