@@ -582,7 +582,7 @@ const troubles = () => `${live.on && live.fault ? `<div class="msg"><b>${FAULT[l
 /* Where the app opens: the R10, the session that's running if there is one, and the ways to start one. */
 function S_home() {
   const T = tonight(), L = lap(), p = player(db.up), r = openRound(), s = [...db.sessions].sort((a, b) => a.start - b.start).filter(x => db.hits.some(h => h.s === x.id)).at(-1), hs = s ? db.hits.filter(h => h.s === s.id) : [], kids = new Set(hs.map(h => h.p)).size, ended = db.tonight?.over && Date.now() - db.tonight.over < 36e5;
-  return `<div class="hero"><h1>Cage <span>Night</span></h1></div>${lightBar()}${troubles()}
+  return `<div class="hero${running() ? " low" : ""}"><h1>Cage <span>Night</span></h1></div>${lightBar()}${troubles()}
   ${firstUp() ? `<!--card--><div class="lab"><b>First, connect the R10</b></div><ol class="how"><li>Close any other app that uses the R10. Only one can have it at a time.</li><li>With the R10 off, hold its button until the light is solid blue.</li><li>Tap the button, pick Approach R10, then tap Pair if your iPhone asks.</li></ol><button class="rnd go" data-act="quick">Connect to the R10</button>` : ""}
   ${!db.players.length ? `<!--card--><div class="lab"><b>${live.on ? "Now add who's hitting" : firstUp() ? "Then add who's hitting" : "Add your hitters first"}</b></div><p class="dim">Names stay on this phone.</p><button class="${firstUp() ? "full" : "rnd go"}" data-act="add">Add a player</button>`
     : `${running() ? `<!--card--><div class="now"><div class="lab"><b>${MODES[mode()][0]} session running</b></div><p>${p ? `${esc(p.name)} is up${r ? `, ${plural(hitsIn(r).length, "hit", "hits")} so far` : ""}. ` : ""}${L ? `${L.gone.length} of ${L.gone.length + L.left.length} have gone.` : ""}</p><button class="rnd go" data-tab="hit">Back to hitting</button><button class="txt full" data-act="nightover">End this session</button></div>` : ""}
@@ -593,7 +593,7 @@ function S_home() {
 }
 function S_hit() {
   const p = player(db.up), s = cur(), mine = p && s ? of(p.id, s.id) : [], t = sum(mine), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, was = p && !newUp(p) && lastMine(p.id), h = was && s && was.s === s.id ? was : null, stat = (b, n) => `<div><b>${b}</b><span>${n}</span></div>`;
-  return `<header class="art ${mode()}"><button class="back" data-tab="home">Home</button><h1>${MODES[mode()][0]}</h1><button data-act="tv">TV view</button></header>${lightBar()}${troubles()}
+  return `<header><button class="back" data-tab="home">Home</button><h1>${MODES[mode()][0]}</h1><button data-act="tv">TV view</button></header>${lightBar()}${troubles()}
   <!--card-->${upBox(p)}
   ${p ? `<!--card--><section class="last"><div class="lab"><b>${esc(p.name)}'s last hit</b>${h?.pb ? `<span class="best">New best!</span>` : h ? "" : `<span>Waiting for the first one</span>`}</div>
   ${h ? `<div class="hit1"><div class="big">${r1(h.mph)}<small>mph</small></div>${drawn(h) ? callLine(h) : ""}</div>
@@ -1080,7 +1080,7 @@ const act = {
   lineup(m) {
     const now = m == null && tonight(), was = tonight() || []; let md = m || mode(), ids = (now || db.tonight?.who || []).map(x => x.p).filter(player);
     const html = () => `<h2 class="strip art ${md}">${now ? "Tonight's hitters" : "Start a session"}</h2>${now ? "" : `${seg("kind", md, Object.entries(MODES).map(([k, v]) => [k, v[0]]), "Kind of session")}<p class="dim small">${MODES[md][1]}</p>${md === "game" ? `<div class="bats"><span>Count starts at</span>${seg("strikes", String(strikes0()), [["0", "0-0"], ["1", "0-1"], ["2", "0-2"]], "Count")}</div>` : ""}`}
-      <div class="lab"><b>Who's hitting</b><span>${ids.length ? `${ids.length} picked` : "Tap in batting order"}</span><button type="button" class="txt" data-lin="*">${ids.length && ids.length === db.players.length ? "Clear" : "Everyone"}</button></div>
+      <div class="lab"><b>Who's hitting</b><span>${ids.length ? `${ids.length} picked` : "In batting order"}</span><button type="button" class="txt" data-lin="*">${ids.length && ids.length === db.players.length ? "Clear" : "Everyone"}</button></div>
       <div class="names" id="lin">${db.players.map(p => { const i = ids.indexOf(p.id); return `<button type="button" data-lin="${p.id}" class="${i < 0 ? "" : "up"}" aria-pressed="${i >= 0}">${i < 0 ? "" : `<em>${i + 1}</em>`}${esc(p.name)}</button>`; }).join("")}<button type="button" class="more" data-lin="+">Add new</button></div>
       <button class="rnd go" ${ids.length ? "" : "disabled"}>${now ? "Save" : `Start ${MODES[md][0].toLowerCase()} session`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
       <div class="row">${now ? `<button type="button" data-act="nightover">End the session</button>` : ""}<button type="button" data-act="shut">Cancel</button></div>`;
