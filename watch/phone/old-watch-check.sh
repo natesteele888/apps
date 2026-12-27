@@ -36,6 +36,8 @@ if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot waiting; sleep 6; s
   fi
 fi
 # LYBS Quick Look on made-up numbers: the three faces, one face's details, and back
+# (off the network first: opening it online would leave a nameless sign-in at the league's real Dashboard on every run)
+adb shell svc wifi disable; adb shell svc data disable; sleep 3
 adb shell input keyevent KEYCODE_HOME; adb shell am start -W -n com.steele.family/.QuickLookActivity; sleep 6; shot quick-letters
 xy=$(at "Try made-up numbers"); echo "Try made-up numbers at: ${xy:-not found}"
 if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot quick-signups
