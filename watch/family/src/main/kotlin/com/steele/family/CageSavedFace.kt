@@ -2,7 +2,6 @@ package com.steele.family
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,11 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -90,10 +87,7 @@ private fun Head(picture: Art, title: String, line: String) {
 
 @Composable
 private fun Card(title: String, line: String, top: Double, swings: List<CageSaved.Swing>, star: Boolean, open: () -> Unit) {
-    val heat = CageColors.heat(top); val shape = RoundedCornerShape(20.dp)
-    Column(Modifier.fillMaxWidth(0.89f).padding(top = 7.dp).clip(shape)
-        .background(Brush.linearGradient(listOf(lerp(CageColors.Navy, heat, 0.85f), lerp(CageColors.Navy, heat, 0.16f)), Offset(Float.POSITIVE_INFINITY, 0f), Offset(0f, Float.POSITIVE_INFINITY)))
-        .border(1.dp, lerp(heat, Color.White, 0.3f).copy(alpha = 0.45f), shape).clickable(onClick = open)
+    Column(Modifier.fillMaxWidth(0.89f).padding(top = 7.dp).lit(CageColors.heat(top), 20.dp).clickable(onClick = open)
         .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

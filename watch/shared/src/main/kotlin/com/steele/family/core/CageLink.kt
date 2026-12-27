@@ -12,7 +12,7 @@ import java.net.URLEncoder
  * watch only reads its own two documents. "Refused" is never an error to show: before pairing it means not yet, and after it
  * means no session right now.
  */
-class CageLink(private val store: Store, private val http: Http, private val newCode: () -> String = { WatchLog.newCode() }) {
+class CageLink(private val store: Store, private val http: Http, private val newCode: () -> String = ::plainCode) {
     /** a few words kept on the watch */
     interface Store { operator fun get(k: String): String?; operator fun set(k: String, v: String?) }
     /** one web request: the answer's status and text. No connection is an exception. */
@@ -116,6 +116,9 @@ class CageLink(private val store: Store, private val http: Http, private val new
         const val CODE_LIFE = 10 * 60_000L
         const val LEAVE_MS = 5_000L
         private val GONE = listOf("TOKEN_EXPIRED", "USER_NOT_FOUND", "USER_DISABLED", "INVALID_REFRESH_TOKEN")
+
+        /** 8 letters and numbers with no I, L or O in them: on the watch's face those look like a 1 and a 0, which a code never has */
+        fun plainCode(): String = generateSequence { WatchLog.newCode() }.first { c -> c.none { it in "ilo" } }
 
         /** leaves the letters for the phone: exactly who the watch is and when, and only if nobody has left the same ones */
         fun leave(code: String, uid: String): String =

@@ -20,8 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -194,15 +192,16 @@ internal fun CageRow(h: CageCore.Hit) =
 internal fun details(up: Double?, ft: Int?, dir: Double?): String =
     listOfNotNull(ft?.let { CageCore.feet(it) }, dir?.let { CageCore.where(it) } ?: up?.let { CageCore.angle(it) }).joinToString("  ").ifBlank { "Speed only" }
 
-/** a gauge that fills with the speed, in the speed's color; [gold] and a star for the one to look at first */
+/** what a card is made of: its speed's color coming in from the top right, with a lit edge */
+internal fun Modifier.lit(heat: Color, corner: Dp): Modifier = RoundedCornerShape(corner).let { shape ->
+    clip(shape).background(Brush.linearGradient(listOf(lerp(CageColors.Navy, heat, 0.85f), lerp(CageColors.Navy, heat, 0.16f)), Offset(Float.POSITIVE_INFINITY, 0f), Offset(0f, Float.POSITIVE_INFINITY)))
+        .border(1.dp, lerp(heat, Color.White, 0.3f).copy(alpha = 0.45f), shape)
+}
+
+/** one hit as a small card in its speed's color; [gold] and a star for the one to look at first */
 @Composable
 internal fun HitBar(title: String, line: String, mph: Double, gold: Boolean) {
-    val heat = if (gold) CageColors.Gold else CageColors.heat(mph)
-    Row(Modifier.fillMaxWidth(0.86f).padding(top = 6.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF12213D))
-        .drawBehind {
-            val w = size.width * (0.25f + 0.75f * CageCore.heat(mph))
-            drawRoundRect(Brush.horizontalGradient(listOf(heat.copy(alpha = 0.28f), heat.copy(alpha = 0.85f)), endX = w), size = Size(w, size.height), cornerRadius = CornerRadius(16.dp.toPx()))
-        }
+    Row(Modifier.fillMaxWidth(0.86f).padding(top = 6.dp).lit(if (gold) CageColors.Gold else CageColors.heat(mph), 16.dp)
         .padding(start = 12.dp, end = 12.dp, top = 7.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { if (gold) Star(11f, CageColors.Sun); Big(title, fit(title, 18f, 84f), Color.White) }
