@@ -35,7 +35,7 @@ async function round(job) {
   if (!link.on || practice || link.busy) return false;
   clearTimeout(link.timer); link.timer = 0; link.busy = true; link.again = false; let ok = false, r = null;
   try {
-    const c = await G.cloud(); link.T = TeamSync.make({ fs: c.fs, stamp: c.stamp, at: c.at, side: sideOf, day: s => new Date(s.start).toLocaleDateString("en-CA"), db: () => { if (practice) throw new Error("pretend mode"); return db; }, keep: () => { link.quiet = true; save(); link.quiet = false; } }, link.calm = link.calm || new Map());
+    const c = await G.cloud(); link.T = TeamSync.make({ fs: c.fs, stamp: c.stamp, at: c.at, side: sideOf, day: s => new Date(s.start).toLocaleDateString("en-CA"), db: () => { if (practice) throw new Error("pretend mode"); return db; }, keep: () => { link.quiet = true; save(); link.quiet = false; }, rang: (t, p) => ringUp(c.fs, t, p) }, link.calm = link.calm || new Map());
     r = await (job ? job(link.T) : link.T.sync()); ok = true; link.state = "ok"; if (!guest()) await linkPages(c.fs);
   } catch (e) { link.state = e && e.code === "permission-denied" ? "no" : "wait"; }
   link.busy = false; link.last = Date.now(); if (link.again) touch(2000);
@@ -44,6 +44,10 @@ async function round(job) {
   if (!tvOn && $("#sheet").hidden && !$("#app").contains(document.activeElement?.closest?.("select,input"))) { if (r?.changed || tab === "team") { const y = window.scrollY; draw(); if (y) scrollTo(0, y); } }
   return ok;
 }
+/* A kid who turned alerts on, on their own page, gets one when their round is done. It says the same thing every time: no name and no number.
+   The phone's code for it is read from the locked storage, and the small sender passes it on. No signal, or no alerts turned on: nothing happens. */
+const SENDER = "https://script.google.com/macros/s/AKfycbzEbDdKKngJSL3_Tzp1pgHVH6HhK9CHWjg3LPJWqbsuWd_JgJ-QSGrH3TWfjEixp4cMLg/exec";
+async function ringUp(fs, t, p) { try { const r = await fs.collection("teams").doc(t).collection("bells").where("p", "==", p).get({ source: "server" }), k = r.docs.map(d => d.data().k).filter(Boolean).slice(0, 5); if (k.length) await fetch(SENDER, { method: "POST", mode: "no-cors", body: JSON.stringify({ k }) }); } catch (e) { log("The alert didn't go: " + (e.code || e.message)); } }
 /* A kid with a page (a parent said yes, and it's online) on a shared team: their page may read their own hits there as they come in, whichever
    coach's phone is recording. Only the owner's phone sets this, once, and it goes away with the card or the sharing. */
 const liveFor = p => { const t = teamOf(p); return t?.on ? { t: t.id, p: p.id } : null; };
