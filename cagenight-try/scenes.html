@@ -16,6 +16,9 @@ const bucket=async(o,n=3,fresh)=>{start(o,"bucket",n);if(fresh){}go(o);ready(o);
 const TV={
  tparks:["Picking a park from the TV view",async o=>{await game(o);o.T.act.tv();o.T.act.park();await wait(3500)}],
  tmenu:["The TV view's buttons",async o=>{await game(o);o.T.act.tv();o.T.draw();await wait(500);o.q("#tv").classList.add("show");o.w.setTimeout=()=>0}],
+ whome:["Home, sideways",async o=>{o.T.db.cfg.turn="all";o.T.draw()}],
+ wset:["Setup, sideways",async o=>{o.click('[data-tab="setup"]');o.q('[data-part="tonight"]')?.click()}],
+ tlook2:["The look around, on the TV",async o=>{o.T.act.park();await wait(1200);o.click(`#parks [data-park="${Q.get("p")||"c_marshall"}"]`);await wait(+(Q.get("at")||6000));o.w.requestAnimationFrame=()=>0;o.w.setTimeout=()=>0}],
  tlook:["The look around, on the TV",async o=>{await game(o);o.T.act.tv();o.T.act.park();await wait(1200);o.click(`#parks [data-park="${Q.get("p")||"c_marshall"}"]`);await wait(+(Q.get("at")||6000));o.w.requestAnimationFrame=()=>0;o.w.setTimeout=()=>0}],
  mbefore:["Batter's view, waiting on the pitch",async o=>{o.T.db.cfg.field="c_marshall";await game(o);tv(o,"m-plate2");o.T.draw()}],
  mfly:["A home run into the woods",async o=>{o.T.db.cfg.field="c_marshall";const p=await game(o);tv(o,"m-fly");const h=hit(o,p,72,33,-16,/Over/);await freeze(o,h,2)}],
