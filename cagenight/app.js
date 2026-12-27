@@ -103,10 +103,11 @@ function turns(p) { const ids = [...new Set(of(p).map(h => h.s))]; return db.ses
 function pair(p) { const t = turns(p), now = t.at(-1); if (!now) return {}; return { now, then: t.slice(0, -1).filter(s => s.ball === now.ball).at(-1) }; }
 const day = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const player = id => db.players.find(p => p.id === id);
+/* Three hours with nothing means the next hit starts a new night. Until that first hit, the last night's numbers aren't tonight's. */
+const gone3 = s => { const last = db.hits.at(-1); return Date.now() - Math.max(s.start, last && last.s === s.id ? last.t : 0) > 3 * 36e5; };
 function session() {
-  let s = cur(); const last = db.hits.at(-1);
-  const stale = s && Date.now() - Math.max(s.start, last && last.s === s.id ? last.t : 0) > 3 * 36e5;
-  if (!s || stale || s.closed || s.ball !== db.cfg.ball) { s = { id: uid(), start: Date.now(), ball: db.cfg.ball, aim: 0, tilt: live.tilt || null, ft: db.cfg.ft }; db.sessions.push(s); }
+  let s = cur();
+  if (!s || gone3(s) || s.closed || s.ball !== db.cfg.ball) { s = { id: uid(), start: Date.now(), ball: db.cfg.ball, aim: 0, tilt: live.tilt || null, ft: db.cfg.ft }; db.sessions.push(s); }
   return s;
 }
 /* ---------- bats ----------
@@ -193,6 +194,7 @@ const runnersOn = () => db.cfg.runs !== "off";
 const basesAfter = ab => { let b = [0, 0, 0]; for (const o of ab) { if (o === "BB") { if (b[0]) { if (b[1]) b[2] = 1; b[1] = 1; } b[0] = 1; continue; } const n = BASES[o] || 0; if (!n) continue; const c = [0, 0, 0]; b.forEach((on, i) => { if (on && i + n < 3) c[i + n] = 1; }); if (n < 4) c[n - 1] = 1; b = c; } return b; };
 const basesNow = g => runnersOn() && g ? basesAfter(g.ab) : [0, 0, 0];
 const SAID = ["first", "second", "third"], basesSay = b => { const l = SAID.filter((_, i) => b[i]); return !l.length ? "Bases empty" : l.length === 3 ? "Bases loaded" : `Runner${l.length > 1 ? "s" : ""} on ${l.join(" and ")}`; };
+const onBases = b => { const l = ["1st", "2nd", "3rd"].filter((_, i) => b[i]); return !l.length ? "Bases empty" : l.length === 3 ? "Bases loaded" : `On ${l.join(" & ")}`; };
 const diamond = b => `<svg class="dia" viewBox="0 0 64 50" role="img" aria-label="${basesSay(b)}">${[[47, 32], [32, 17], [17, 32]].map(([x, y], i) => `<rect x="${x - 8.5}" y="${y - 8.5}" width="17" height="17" rx="2" transform="rotate(45 ${x} ${y})" class="${b[i] ? "on" : ""}"/>`).join("")}</svg>`;
 const COUNT = g => `${plural(g.b, "ball", "balls")}, ${plural(g.s, "strike", "strikes")}`;
 const gameKeys = g => g.ask ? `<button data-game="hit">Hit</button><button data-game="out">Out</button><button data-game="foul">Foul</button>` : `<button data-game="ball">Ball</button><button data-game="strike">Strike</button><button data-game="foul">Foul</button>`;
@@ -245,8 +247,8 @@ const mayUndo = () => { const r = over && db.rounds?.find(x => x.id === over); i
 function addHit({ mph, up, side, src }, who) {
   const s = session(), before = of(who).filter(h => (sess(h.s) || {}).ball === s.ball);
   const h = { id: uid(), p: who, s: s.id, t: Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src };
-  h.pb = before.length >= 5 && h.mph > Math.max(...before.map(x => x.mph));
-  joinIn(who); h.n = roundFor(who, s); tag(h, player(who)); db.hits.push(h); if (derbyOn()) enter(h); gameHit(h); feed?.changed(true); save(); return h;
+  h.pb = before.length >= 5 && before.some(x => x.s !== s.id) && h.mph > Math.max(...before.map(x => x.mph));
+  joinIn(who); h.n = roundFor(who, s); tag(h, player(who)); db.hits.push(h); reached(h); if (derbyOn()) enter(h); gameHit(h); feed?.changed(true); save(); return h;
 }
 function board() {
   const s = cur(), night = db.cfg.board === "night";
@@ -888,9 +890,9 @@ function topBox(p) {
 function S_team() {
   const b = board();
   return `<h1>Team</h1><h2>Players</h2><p class="dim">Tap Edit to set a player's birth date and team.</p>${roster()}<button class="go full" data-act="add">Add a player</button>
-  <h2>Top exit velocity</h2>${seg("board", db.cfg.board === "night" ? "night" : "ever", [["ever", "All nights"], ["night", "Tonight"]], "Which nights")}
+  ${/* every kid's numbers: closed until it's tapped, since a TV may be mirroring this phone */ ""}${fold("board", "Top exit velocity", `${seg("board", db.cfg.board === "night" ? "night" : "ever", [["ever", "All nights"], ["night", "Tonight"]], "Which nights")}
   <table>${b.map((x, i) => `<tr><td>${i + 1}. ${esc(x.p.name)}</td><td class="n">${r1(x.top)}</td></tr>`).join("") || `<tr><td class="dim">No hits yet</td></tr>`}</table>
-  <div class="row sm" style="margin-top:8px"><button data-act="tops">Copy tonight's bests</button><button data-act="lb">${db.cfg.lb === false ? "Show this on the TV" : "Hide this on the TV"}</button></div>
+  <div class="row sm" style="margin-top:8px"><button data-act="tops">Copy tonight's bests</button><button data-act="lb">${db.cfg.lbtv ? "Take this off the TV" : "Show this on the TV"}</button></div>`)}
   <h2>Backup</h2><p class="dim">${teams().some(t => t.on) ? "Players who aren't on a shared team are only on this phone." : "Players and hits are only on this phone."} ${isApple ? "Deleting Bluefy or clearing its data erases them, so save a backup after each night." : "Clearing Chrome's data erases them."}</p><div class="row sm"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button><button data-act="sheetall">Save a spreadsheet</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 }
 /* ---------- hits on a watch ----------
@@ -976,7 +978,7 @@ function S_setup() {
   ${fold("log", "If it won't connect", `<p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>`)}
   ${guest() ? "" : fold("kids", "Kids' own pages", cardsBox().replace("<h2>Kids' own pages</h2>", ""))}
   ${watchBox()}
-  ${canTurn || framed ? fold("turn", "Sideways screen", `<label><span>Keep it sideways</span><select data-cfg="turn"><option value="on">Yes, full screen</option><option value="off" ${db.cfg.turn === "off" ? "selected" : ""}>No, let it turn</option></select></label><p class="dim">A TV that mirrors this phone then stays filled. If it ever turns upright, tap any button at the side and it turns back.</p>`) : ""}
+  ${canTurn || framed ? fold("turn", "Turning the phone", `<label><span>Sideways for</span><select data-cfg="turn"><option value="on">Hitting and the TV</option><option value="all" ${db.cfg.turn === "all" ? "selected" : ""}>Every screen</option><option value="off" ${db.cfg.turn === "off" ? "selected" : ""}>Let me turn it myself</option></select></label><p class="dim">Menus stand upright, so a TV that mirrors this phone shows them small. Stay on Hit or in the TV view while kids are hitting.</p>`) : ""}
   ${isApple ? "" : fold("iphone", "On an iPhone", iSteps())}
   ${fold("pretend", "Pretend mode", `<p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>`)}
   ${window.cageGate ? fold("sign", "Sign-in", `<p class="dim">Signing out locks Cage Night. ${guest() || G.home ? "" : "It signs this phone out of your other private apps too. "}Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>`) : ""}`;
@@ -1002,16 +1004,17 @@ const deck = (n, cls = "") => { const l = demo ? [] : coming(); return l.length 
 const lamps = (n, of, k) => Array.from({ length: of }, (_, i) => `<i class="${i < n ? k : ""}"></i>`).join("");
 const bug = g => `<div class="bug">${runnersOn() ? diamond(basesNow(g)) : ""}<div class="ct"><b aria-label="${COUNT(g)}">${g.b}-${g.s}</b><p>Balls<span>${lamps(g.b, 3, "ba")}</span></p><p>Strikes<span>${lamps(g.s, 2, "st")}</span></p></div></div>`;
 function S_tv() {
-  const p = player(db.up), s = cur(), hs = p && s ? of(p.id, s.id) : [], fresh = newUp(p), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
+  const p = player(db.up), was = cur(), s = was && !gone3(was) && !was.closed ? was : null, hs = p && s ? of(p.id, s.id) : [], fresh = newUp(p), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s?.ball || db.cfg.ball))) : null, ball = s?.ball || db.cfg.ball, past = !!p && of(p.id).some(h => h.s !== s?.id && (sess(h.s) || {}).ball === ball), beat = past ? ever : t;
   const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = light(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null;
   $("#tv").classList.toggle("flat", !view3d); $("#tv").classList.toggle("game", !!G);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
   <div class="tag">${top ? `<span>No. ${top}</span>` : ""}<b>${demo && !top ? "Sample hitter" : q ? esc(q.name) : ""}</b>${last ? `<span>${r1(last.mph)}<i>mph</i></span>` : ""}</div>
   <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i class="${top ? "long" : ""}">${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample<span> hit</span>" : "Pretend<span> mode</span>"}</i>` : ""}${p && !demo ? openRound()?.p === p.id ? `<button class="rnd" data-act="roundend">End<span> round</span></button>` : `<button class="rnd" data-act="roundstart">Start<span> round</span></button>` : ""}<button data-act="menu" aria-label="Buttons">Menu</button><button data-act="tvoff" aria-label="Leave the TV view">Exit</button></div>
   <div class="rdy ${dot}" role="status"><span class="lamp"></span>${txt}</div>
-  <div class="me"><div class="eye">${top ? `No. ${top} of ${reel.of}${demo.bat ? `, ${demo.bat} bat` : ""}` : !demo && p && roundLine(p) || !demo && facts(p) || (p || demo) && "Now hitting" ? !demo && p && roundLine(p) || !demo && facts(p) || "Now hitting" : "Tap to pick"}</div><h2>${demo && !top ? "Sample hitter" : q ? esc(q.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
-  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : G ? bug(G) : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div>${deck(8, "under")}</div>
-  ${db.cfg.lb === false ? "" : bySides() && tonight() && !demo ? `<div class="lb sides"><h2>The game</h2><div class="vs">${SIDES.map((n, d) => `<div class="s${d}${p && sideIn(p.id) === d ? " on" : ""}"><span>${n}</span><b>${score()[d]}</b></div>`).join("")}</div>${deck(5, "one")}</div>` : `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : b).slice(0, coming().length && !demo ? 4 : 6).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}${deck(6)}</div>`}
+  <div class="me"><div class="eye">${top ? `No. ${top} of ${reel.of}${demo.bat ? `, ${demo.bat} bat` : ""}` : !demo && p && roundLine(p) || !demo && facts(p) || (p || demo) && "Now hitting" ? !demo && p && roundLine(p) || !demo && facts(p) || "Now hitting" : "Tap to pick"}</div><h2>${demo && !top ? "Sample hitter" : q ? esc(q.name) : "Who's up?"}</h2>${!last && beat ? `<div class="ev beat">${r1(beat.top)}</div><div class="evl">mph, ${past ? "your best ever" : "your best tonight"}</div>` : `<div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo</div>`}${bestOf(last) ? `<p class="pb ${bestOf(last)}">${BEST[bestOf(last)]}</p>` : ""}
+  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : G ? bug(G) + `<div class="wo"><b>${t ? r1(t.top) : "--"}</b><span>top tonight</span></div><div class="wo"><b>${past && ever ? r1(ever.top) : hs.length}</b><span>${past ? "best ever" : "hits tonight"}</span></div>` : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + (past ? row(ever ? r1(ever.top) : "--", "best ever") : row(hs.length, hs.length === 1 ? "hit tonight" : "hits tonight"))}</div>${deck(8, "under")}</div>
+  ${tonight() && !demo && (G || bySides()) ? `<div class="lb sit">${bySides() ? `<div class="sides"><h2>The game</h2><div class="vs">${SIDES.map((n, d) => `<div class="s${d}${p && sideIn(p.id) === d ? " on" : ""}"><span>${n}</span><b>${score()[d]}</b></div>`).join("")}</div></div>` : ""}${G ? bug(G) + (runnersOn() ? `<p class="on">${onBases(basesNow(G))}</p>` : "") : ""}${G ? "" : deck(4, "one")}</div>` : game && db.cfg.lb !== false || !game && db.cfg.lbtv ? `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : board()).slice(0, coming().length && !demo ? 3 : 5).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}${deck(4)}</div>` : coming().length && !demo ? `<div class="lb only">${deck(4, "one")}</div>` : ""}
+  <div id="best" role="status"></div>
   <div id="ump" role="status"></div>
   <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button>${top && reel.list.length > 1 ? reel.i < reel.list.length - 1 ? `<button data-act="next">Next</button>` : `<button data-act="reel">Play them all again</button>` : ""}<button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button>${top ? `${reels(reel.p, reel.s, reel.by === "far" ? "hard" : "far").length ? `<button data-act="flipreel">${BY[reel.by === "far" ? "hard" : "far"]}</button>` : ""}<button data-act="reeloff">${reel.live ? "Back to hitting" : "Close"}</button>` : `<button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button>`}</div>` : ""}</div>
   ${G ? `<div class="cnt">${gameKeys(G)}</div>` : ""}
@@ -1073,6 +1076,17 @@ function field3d(last, flying, still, tell) {
   }; go();
 }
 
+/* ---------- a personal best ----------
+   By exit speed. Only ever against their own hits. An all-time best needs saved hits from an earlier night, and at least five in all. A best of the night needs three hits
+   earlier that night, so a first swing never sets one off. */
+const tonightBest = h => { const l = of(h.p, h.s), b = l.slice(0, l.findIndex(x => x.id === h.id)); return b.length >= 3 && r0(h.mph * 10) > Math.max(...b.map(x => r0(x.mph * 10))); };
+const bestOf = h => !h || demo ? "" : h.pb ? "ever" : tonightBest(h) ? "day" : "", BEST = { ever: "All-time best", day: "Best tonight" };
+/* Every hit that kid has saved counts. Each number pops up once: db.miles remembers the hit that did it. */
+const MILES = [100, 300, 500], mileOf = h => { const m = h && !demo && db.miles?.[h.p]; return m ? +Object.keys(m).find(n => m[n] === h.id) || 0 : 0; };
+const reached = h => { const n = of(h.p).length, m = (db.miles ||= {})[h.p] ||= {}; if (MILES.includes(n) && !m[n]) m[n] = h.id; else if (!Object.keys(m).length) delete db.miles[h.p]; };
+const season = t => [10, 11, 0, 1, 2].includes(new Date(t).getMonth()) ? "this off season" : "so far";
+const popsOf = h => { const b = bestOf(h), m = mileOf(h); return [b && [b, `<b>${BEST[b]}</b><span>${r1(h.mph)}<i>mph</i></span>`], m && ["mile", `<b>${m} balls hit ${season(h.t)}</b><span>${m}</span><b>Way to go, ${esc(player(h.p)?.name || "")}!</b>`]].filter(Boolean); };
+const BESTFOR = 3.6, landed = t => t ? (t.call === "over" ? playFor(t) : Math.max(t.secs + .5, t.ump ? t.ump.at + 2 : 0)) + .15 : .4;
 /* ---------- a home run ---------- */
 /* Shown from the moment the ball clears the wall. The next hit replaces it at once, so nobody waits. */
 const PARTY = 4.15, partyAt = t => t.call === "over" ? t.secs + .25 : t.score ? t.marks.at(-1).i * .01 : Infinity; let partyT = [];
@@ -1083,9 +1097,13 @@ function party() {
   const tv = $("#tv"), el = $("#boom"), on = hot && anim && drawn(hot), t = on ? show(hot) : null, s = on ? (performance.now() - anim) / 1000 : 0, at = on ? partyAt(t) : 0, big = on && t.call === "over", two = lookAgain(t);
   tv.classList.toggle("fly", !!on && s < (big ? playFor(t) : Math.max(t.secs + .5, t.ump ? t.ump.at + 2 : 0)));
   { const u = $("#ump"), k = !on ? "" : t.ump && s >= t.ump.at && s < t.ump.at + 2 ? (t.ump.safe ? "safe" : "out") : t.slip && s >= t.slip && s < Math.min(t.slip + 1.5, t.ump?.at ?? 99) ? "slip" : ""; if (u && u.dataset.k !== k) { u.dataset.k = k; u.className = k ? "on " + k : ""; u.textContent = { safe: "Safe!", out: "Out!", slip: "Error!" }[k] || ""; } }
+  { const u = $("#best"), l = hot && anim ? popsOf(hot) : [], n = l.length ? (performance.now() - anim) / 1000 - landed(t) : -1, x = n >= 0 && l[Math.floor(n / BESTFOR)] || ["", ""]; if (u && (u.dataset.k || "") !== x[0]) { u.dataset.k = x[0]; u.className = x[0] ? `on ${x[0]}` : ""; u.innerHTML = x[1]; if (x[0] && x[0] !== "day") hurrah(); } }
   if (el) el.classList.toggle("on", !!on && (s >= at && s < at + PARTY || s >= two + t.secs + .25 && s < playFor(t)));
 }
-function plan() { partyT.forEach(clearTimeout); partyT = []; party(); if (!hot || !drawn(hot)) return; const t = show(hot), at = partyAt(t), two = lookAgain(t), gone = anim ? (performance.now() - anim) / 1000 : 0; for (const x of [at, at + PARTY, t.secs + .5, t.slip ?? 1e5, (t.slip ?? 1e5) + 1.5, t.ump?.at ?? 1e5, (t.ump?.at ?? 1e5) + 2, two, two + t.secs + .25, playFor(t)]) if (x < 1e4 && x > gone) partyT.push(setTimeout(party, (x - gone) * 1000 + 20)); }
+/* In a game, once the hit has been seen, the picture goes back behind the plate for the next pitch: the bases, the count and who's up. The line comes back with Replay. */
+const LINGER = 2.4, inGame = () => !demo && !!openRound()?.g && openRound().p === db.up, plate = () => { if (!tvOn || demo || !inGame()) return; hot = null; anim = 0; draw(); };
+function plan() { partyT.forEach(clearTimeout); partyT = []; party(); if (!hot) return; const been = anim ? (performance.now() - anim) / 1000 : 0; const pops = popsOf(hot).length; if (pops) for (const x of Array.from({ length: pops + 1 }, (_, i) => landed(drawn(hot) ? show(hot) : null) + i * BESTFOR)) if (x > been) partyT.push(setTimeout(party, (x - been) * 1000 + 30)); if (inGame()) { const x = landed(drawn(hot) ? show(hot) : null) + pops * BESTFOR + LINGER; partyT.push(setTimeout(plate, Math.max(0, x - been) * 1000 + 60)); }
+  if (!drawn(hot)) return; const t = show(hot), at = partyAt(t), two = lookAgain(t), gone = anim ? (performance.now() - anim) / 1000 : 0; for (const x of [at, at + PARTY, t.secs + .5, t.slip ?? 1e5, (t.slip ?? 1e5) + 1.5, t.ump?.at ?? 1e5, (t.ump?.at ?? 1e5) + 2, two, two + t.secs + .25, playFor(t)]) if (x < 1e4 && x > gone) partyT.push(setTimeout(party, (x - gone) * 1000 + 20)); }
 /* Fireworks for the drawn park. The 3D park sets off its own. */
 function sparks(cv, s) {
   const c = cv.getContext("2d"), w = cv.clientWidth, h = cv.clientHeight, rnd = n => { const v = Math.sin(n * 127.1) * 43758.5; return v - Math.floor(v); }; c.save(); c.globalCompositeOperation = "lighter";
@@ -1121,6 +1139,8 @@ function cheer(t, k = 1) {
   g.cancelScheduledValues(n); g.setValueAtTime(Math.max(.05, g.value), n); g.linearRampToValueAtTime(peak, n + Math.max(.3, at)); g.setTargetAtTime(.22, n + at + (big ? 4 : .4), big ? 1.4 : .8);
   if ((big || t.call === "wall" || t.score || t.base > 1) && SND.buf.roar.duration) { const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = SND.buf.roar; if (!big) src.playbackRate.value = .93; v.gain.value = big ? 1 : .32; v.gain.value *= k; src.connect(v).connect(SND.out); src.start(n + at); if (!big) v.gain.setTargetAtTime(0, n + at + 1, .5); SND.roar = { src, g: v }; }
 }
+/* A short roar for a best or a milestone, over whatever the crowd is doing. */
+function hurrah() { if (!SND.bed || !SND.buf.roar?.duration || !soundOn()) return; const src = SND.ac.createBufferSource(), v = SND.ac.createGain(), n = SND.ac.currentTime; src.buffer = SND.buf.roar; v.gain.value = .55; src.connect(v).connect(SND.out); src.start(n); v.gain.setTargetAtTime(0, n + 2, .6); }
 document.addEventListener("visibilitychange", () => { if (!SND.ac) return; document.visibilityState === "visible" ? tvOn && soundOn() && SND.ac.resume().catch(() => {}) : SND.ac.suspend().catch(() => {}); });
 
 document.fonts?.load?.("20px 'Bebas Neue'").catch(() => {});   /* the stadium paints its signs with it */
@@ -1143,19 +1163,23 @@ addEventListener("popstate", () => {
 });
 let raf = 0, quick = false, wasFull = false;
 /* ---------- sideways ----------
-   On an Android phone the whole app stays sideways and full screen, so a TV that mirrors the phone never flips to a small upright picture.
+   On an Android phone, hitting and the TV view turn the phone sideways, and the menus (Home, picking hitters, Team, Progress, Setup) stand upright. All of it is full screen.
    Going full screen uses up the tap that asked for it, and so does Bluetooth, sharing or picking a file. So only plain taps ask: never one that connects, saves or sends.
    An iPhone's browser doesn't let a page turn the phone. There, turning it by hand gives the same sideways screens. */
 const canTurn = !framed && /Android/.test(navigator.userAgent) && !!document.documentElement.requestFullscreen, stayWide = () => canTurn && db.cfg.turn !== "off";
 const bare = () => { try { return matchMedia("(display-mode:fullscreen)").matches; } catch (e) { return false; } }, isWide = () => { try { return matchMedia("(orientation:landscape) and (min-width:600px) and (max-height:560px)").matches; } catch (e) { return false; } };
-const lockWide = () => { try { return Promise.resolve(screen.orientation.lock(stayWide() || tvOn ? "landscape" : "any")).catch(() => {}); } catch (e) { return Promise.resolve(); } };
+/* Which way this screen wants the phone. */
+const wantWay = () => tvOn ? "landscape" : !stayWide() ? "any" : db.cfg.turn === "all" || tab === "hit" && running() ? "landscape" : "portrait"; let way = "";
+const lockWide = () => { way = wantWay(); try { return Promise.resolve(screen.orientation.lock(way)).catch(() => {}); } catch (e) { return Promise.resolve(); } };
+const turnTo = () => { if (canTurn && way !== wantWay() && (document.fullscreenElement || bare())) lockWide(); };
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) way = ""; });
 function goWide() {
-  if (framed || !(stayWide() || tvOn)) return; if (document.fullscreenElement || bare()) return lockWide();
+  if (framed || !(stayWide() || tvOn)) return; if (document.fullscreenElement || bare()) return turnTo();
   try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(lockWide).catch(() => {}); } catch (e) {}
 }
 /* Opened upright on a phone that keeps it sideways: one big button first, so the screens are only ever seen the way they'll stay. The tap turns it. */
 function cover() {
-  if (!stayWide() || bare() || document.fullscreenElement || $("#turn")) return; try { if (!matchMedia("(orientation:portrait) and (max-width:560px)").matches) return; } catch (e) { return; }
+  if (db.cfg.turn !== "all") return turnTo(); if (!stayWide() || bare() || document.fullscreenElement || $("#turn")) return; try { if (!matchMedia("(orientation:portrait) and (max-width:560px)").matches) return; } catch (e) { return; }
   const c = document.createElement("section"); c.id = "turn"; c.innerHTML = `<div class="hero"><h1>Cage <span>Night</span></h1></div><p>Turn your phone sideways</p><button class="rnd go">Start</button>`;
   const off = () => { c.remove(); draw(); }; c.querySelector("button").onclick = e => { e.stopPropagation(); goWide(); setTimeout(off, 700); }; document.body.append(c);
   try { matchMedia("(orientation:landscape)").addEventListener?.("change", e => { if (e.matches) off(); }, { once: true }); } catch (e) {}
@@ -1197,6 +1221,7 @@ function twoUp(el) {
 function draw() {
   if (quick && (live.on || live.err)) { quick = false; if (live.on) tab = running() ? "hit" : "home"; }
   if (tab === "hit" && !running()) tab = "home";
+  turnTo();
   const y = $("#tv .strip")?.scrollLeft;
   keepBack();
   if (tvOn) { $("#tv").innerHTML = S_tv(); if (y && $("#tv .strip")) $("#tv .strip").scrollLeft = y; field(); return; }
@@ -1209,7 +1234,7 @@ function charts() { for (const cv of document.querySelectorAll("canvas[data-char
   for (const cv of document.querySelectorAll("canvas[data-batchart]")) { const c = byBat(cv.dataset.batchart); if (!c) continue; const l = c.list.some(x => x.key === batSeen) ? c.list.filter(x => x.key === batSeen) : c.list, of_ = new Map(l.flatMap(x => x.hs.map(h => [h, x.tint]))); chart(cv, [...of_.keys()].sort((a, b) => a.t - b.t), null, h => of_.get(h)); } }
 function field() {
   cancelAnimationFrame(raf); clearTimeout(again); const cv = $("#tvfield"), s = cur(); if (!cv || !fit()) return;
-  const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], last = !demo && newUp(player(db.up)) ? undefined : hs.at(-1), flying = hot && last && hot.id === last.id;
+  const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], seen = !demo && newUp(player(db.up)) ? undefined : hs.at(-1), flying = hot && seen && hot.id === seen.id, last = inGame() && !flying ? undefined : seen; if (hot && !flying) { hot = null; anim = 0; }
   const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = show(last).text; el.className = "call " + show(last).call; } };
   plan(); if (P3.state === "ready" && P3.built !== parkKey()) load3d(); const real3 = in3d(); $("#tv").classList.toggle("real", real3); if (P3.cv && !real3) P3.cv.remove();
   if (!view3d) { tell(); return chart(cv, hs, last); }
@@ -1267,34 +1292,63 @@ function roster() {
   return teams().map(t => `<div class="pl tm"><h3>${esc(t.name)}</h3>${canShare(t) ? `<button data-share="${t.id}" class="${t.on ? "" : "go"}">${t.on ? "Shared" : "Share"}</button>` : ""}<button data-team="${t.id}">Rename</button></div>${t.on ? `<p class="dim small" role="status" style="margin:0">Shared ${t.o ? "by" : "with"} the other coach. ${linkLine()}</p>` : ""}${db.players.filter(p => p.team === t.id).map(row).join("") || `<p class="dim">Nobody yet.</p>`}`).join("") + (off.length ? `${teams().length ? `<div class="pl tm"><h3>No team yet</h3></div>` : ""}${off.map(row).join("")}` : "");
 }
 const localDay = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+let who_ = null;   /* whose sheet is open */
 function editPlayer(id, draft, old, team, lvl, then) {
-  const p = player(id);
-  sheet(`<h2 style="margin-top:0">${p ? "Edit player" : "Add a player"}</h2><label><span>First name or nickname</span><input id="pname" maxlength="16" required autocomplete="off" value="${esc(draft || p?.name || "")}"></label><label><span>Birth date (optional)</span><input id="pborn" type="date" min="1930-01-01" max="${localDay(Date.now())}" autocomplete="off" value="${esc(old ?? p?.born ?? "")}"></label><p class="dim small" style="margin-top:-6px">${p?.age && !p.born ? `Age ${p.age} stays until you pick a birth date. ` : ""}Only the age shows, and only to coaches. The date stays on this phone.</p>${p?.o ? "" : `<label><span>Level (optional)</span><input id="plevel" maxlength="24" autocomplete="off" placeholder="Majors" value="${esc(lvl ?? p?.level ?? "")}"></label><p class="dim small" style="margin-top:-6px">Shows under their name on their own page, in place of an age.</p>`}${p ? `<div class="bats" style="margin:12px 0"><span>Bats: ${esc(batsOf(p).map(b => b.n).join(", ") || "none named")}</span><button type="button" data-editbats="${p.id}">Edit bats</button></div>` : ""}${teamPick(team ?? teamOf(p)?.id, p?.o)}${teams().some(t => t.on) && !p?.o ? `<p class="dim small" style="margin-top:-6px">Anyone you put on a shared team shows on both coaches' phones.</p>` : ""}${btns(p ? "Save" : "Add", p && !p.o ? `<button type="button" class="warn" data-del="${p.id}">${sure === p.id ? "Tap again to erase their " + of(p.id).length + " hits" : "Remove"}</button>` : "")}`, () => {
+  const p = player(id); who_ = id;
+  sheet(`<h2 style="margin-top:0">${p ? esc(p.name) : "Add a player"}</h2><label><span>First name or nickname</span><input id="pname" maxlength="16" required autocomplete="off" value="${esc(draft || p?.name || "")}"></label>
+  ${p ? `<div class="lab" style="margin-top:14px"><b>Bats</b></div>${batsOf(p).map(b => batRow(p, b, "data-editbat")).join("")}<button type="button" class="full addbat" data-editbat="">Add a bat</button>` : ""}
+  <div class="pick2" style="margin-top:14px"><label><span>Birth date</span><input id="pborn" type="date" min="1930-01-01" max="${localDay(Date.now())}" autocomplete="off" value="${esc(old ?? p?.born ?? "")}"></label>${p?.o ? "" : `<label><span>Level</span><input id="plevel" maxlength="24" autocomplete="off" placeholder="Majors" value="${esc(lvl ?? p?.level ?? "")}"></label>`}</div>${teamPick(team ?? teamOf(p)?.id, p?.o)}<p class="dim small">${p?.age && !p.born ? `Age ${p.age} stays until you pick a birth date. ` : ""}Birth date, level and team are optional. The date stays on this phone; coaches see only the age.${p?.o ? "" : " The level shows on their own page."}${teams().some(t => t.on) && !p?.o ? " Anyone on a shared team shows on both coaches' phones." : ""}</p>${btns(p ? "Save" : "Add", p && !p.o ? `<button type="button" class="warn" data-del="${p.id}">${sure === p.id ? "Tap again to erase their " + of(p.id).length + " hits" : "Remove"}</button>` : "")}`, () => {
     const n = $("#pname").value.trim(); if (!n) return; const born = $("#pborn").value, age = born ? yrs(born) : 0; if (born && !(age >= 1 && age <= 99)) return say("That birth date doesn't look right. Tap Edit and pick it again.");
     const q = p || { id: uid() }; q.name = n; { const l = $("#plevel")?.value.trim().replace(/\s+/g, " "); if (l) q.level = l; else if (l === "") delete q.level; } if (born) { q.born = born; q.age = age; } else if (q.born) { delete q.born; delete q.age; } if (!q.o) { const pick = $("#pteam"), on = pick && pick.value !== "new" ? pick.value || null : teamId($("#pnew").value); if (q.team && q.team !== on) offTeam(q); if (on) q.team = on; else delete q.team; } if (!p) { db.players.push(q); db.up = db.up || q.id; } save(); shut(); draw(); then?.(q);
   });
 }
+const batRow = (p, b, attr) => `<button type="button" class="batrow" ${attr}="${b.id}"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 34 31 7a4 4 0 0 1 5 5L10 36z"/><path d="M5 32l6 6"/></svg><span><b>${esc(b.n)}</b><small>${esc([same(b.m || "", b.n) ? "" : b.m, b.z].filter(Boolean).join(", ") || "No make or size yet")}</small></span><em class="${b.k === "USA" ? "usa" : ""}">${b.k}</em></button>`;
 /* ---------- naming bats, and marking them afterwards ---------- */
 let sheetDo = {};   /* what the buttons on the open bat sheet do */
 const batCount = (p, id) => db.hits.filter(h => h.bid === id).length;
 function batSheet(pid, back) {
   const p = player(pid); if (!p) return shut(); const done = back || (() => { shut(); draw(); });
-  sheet(`<h2 style="margin-top:0">${esc(p.name)}'s bats</h2>${batsOf(p).map(b => `<div class="pl"><span><b>${esc(b.n)}</b><small>${esc([b.k, batAbout(b), plural(batCount(p, b.id), "hit", "hits")].filter(Boolean).join(", "))}</small></span><button type="button" data-sheetdo="edit" data-v="${b.id}">Edit</button></div>`).join("") || `<p class="dim">No named bats yet. Without a name, a bat is just USA or USSSA.</p>`}<button type="button" class="full" data-sheetdo="add" style="margin-top:10px">Add a bat</button><p class="dim small">Bats stay on this phone.</p><div class="row"><button class="go">Done</button></div>`, done);
+  sheet(`<h2 style="margin-top:0">${esc(p.name)}'s bats</h2>${batsOf(p).map(b => batRow(p, b, 'data-sheetdo="edit" data-v')).join("") || `<p class="dim">No named bats yet. Without a name, a bat is just USA or USSSA.</p>`}<button type="button" class="full" data-sheetdo="add" style="margin-top:10px">Add a bat</button><p class="dim small">Bats stay on this phone.</p><div class="row"><button class="go">Done</button></div>`, done);
   sheetDo = { edit: id => batForm(pid, id, () => batSheet(pid, back)), add: () => batForm(pid, null, () => batSheet(pid, back)) };
 }
-/* No name is fine: it gets a number, so nobody has to type at the cage. */
+/* Bats sold for youth ball lately (2025 to 2027 models, looked up at bat shops on Dec 27, 2026). Anything else goes in by hand under Another one. */
+const SHELF = {
+  Easton: ["Hype Fire", "The Dub", "Speed", "Speed Comp", "MAV1", "Havoc", "Typhoon", "Reflex", "Sundae Slammer", "Ghost (softball)"],
+  "Louisville Slugger": ["Supra", "Atlas", "Select PWR", "Meta", "Omaha", "Dynasty", "LXT (softball)"],
+  Rawlings: ["Icon", "Clout AI", "Mach AI", "Machine", "Threat", "Mantra (softball)"],
+  Marucci: ["RCKLESS", "CATX RCKLESS", "CATX2", "CATX", "F5", "Code"],
+  DeMarini: ["Zen", "The Goods", "Voodoo One", "Exile", "CF (softball)"],
+  Victus: ["Vibe", "Vibe Pencil", "Vibe Warhawk", "Nova Lit"],
+  Warstic: ["Bonesaber"], StringKing: ["Metal", "Metal Pro"], Soldier: ["Tank"] };
+const INCHES = Array.from({ length: 11 }, (_, i) => 24 + i), OUNCES = Array.from({ length: 21 }, (_, i) => 11 + i);
+/* What an older, typed-in bat means in the pickers. Whatever doesn't match stays exactly as it was typed. */
+function unpack(b) {
+  const m = b?.m || "", brand = Object.keys(SHELF).find(k => same(m.slice(0, k.length), k) && /^(\s|$)/.test(m.slice(k.length))) || (m ? "*" : ""), rest = brand && brand !== "*" ? m.slice(brand.length).trim() : m, model = brand && brand !== "*" ? SHELF[brand].find(x => same(x, rest)) || (rest ? "*" : "") : "";
+  const z = b?.z || "", two = z.match(/^\D*(\d{2}(?:\.\d+)?)\D+(\d{2}(?:\.\d+)?)\D*$/), one = z.match(/^\D*(\d{2}(?:\.\d+)?)\s*(in\b|inch|inches|"|”|oz|ounce)/i), inch = two ? +two[1] : one && !/^o/i.test(one[2]) ? +one[1] : "", oz = two ? +two[2] : one && /^o/i.test(one[2]) ? +one[1] : "";
+  return { brand, model, own: brand === "*" ? m : model === "*" ? rest : "", inch, oz, odd: z && inch === "" && oz === "" ? z : "" };
+}
+const bestSize = (i, o) => [i && `${i} inch`, o && `${o} oz`].filter(Boolean).join(", ");
+/* No name is fine: it takes the model's, or a number, so nobody has to type at the cage. */
 function batForm(pid, id, back, took) {
-  const p = player(pid), old = batNamed(id, p), n = old ? batCount(p, id) : 0; if (!p) return; let kind = old?.k || "", sureOff = false; const go = back || (() => { shut(); draw(); });
-  sheet(`<h2 style="margin-top:0">${old ? "Edit this bat" : `Add a bat for ${esc(p.name)}`}</h2><div class="lab" style="margin-top:12px"><b>Which kind</b></div><div class="seg" role="group" aria-label="Kind of bat">${BATS.map(k => `<button type="button" data-sheetdo="kind" data-v="${k}" aria-pressed="${k === kind}">${k}</button>`).join("")}</div>
-  <label><span>What you call it (optional)</span><input id="bname" maxlength="16" autocomplete="off" value="${esc(old?.n || "")}"></label><div class="chips">${["This year's", "Last year's"].map(t => `<button type="button" data-sheetdo="name" data-v="${t}">${t}</button>`).join("")}</div><label><span>Make and model (optional)</span><input id="bmake" maxlength="36" autocomplete="off" value="${esc(old?.m || "")}"></label><label><span>Size (optional)</span><input id="bsize" maxlength="20" autocomplete="off" placeholder="30 inch, 20 oz" value="${esc(old?.z || "")}"></label><p id="bad" class="dn" role="alert"></p>${n ? `<p class="dim small">Changes here show on its ${plural(n, "hit", "hits")} too.</p>` : ""}
+  const p = player(pid), old = batNamed(id, p), n = old ? batCount(p, id) : 0; if (!p) return; let kind = old?.k || "", sureOff = false; const go = back || (() => { shut(); draw(); }), u = unpack(old);
+  const opts = (l, on, none, more) => `<option value="">${none}</option>${l.map(x => `<option value="${esc(x)}" ${String(x) === String(on) ? "selected" : ""}>${esc(x)}</option>`).join("")}${more ? `<option value="*" ${on === "*" ? "selected" : ""}>${more}</option>` : ""}`, has = (l, x) => x === "" || l.includes(x) ? l : [...l, x].sort((a, b) => a - b);
+  const models = b => b && b !== "*" ? opts(SHELF[b], b === u.brand ? u.model : "", "Pick one", "Another one") : `<option value="">Pick one</option>`;
+  sheet(`<h2 style="margin-top:0">${old ? "Edit this bat" : `${esc(p.name)}'s new bat`}</h2><div class="seg" role="group" aria-label="Kind of bat">${BATS.map(k => `<button type="button" data-sheetdo="kind" data-v="${k}" aria-pressed="${k === kind}">${k}</button>`).join("")}</div>
+  <div class="pick2"><label><span>Brand</span><select id="bbrand" data-batpick="brand">${opts(Object.keys(SHELF), u.brand, "Pick one", "Another one")}</select></label><label id="bmodelbox" ${u.brand === "*" ? "hidden" : ""}><span>Model</span><select id="bmodel" data-batpick="model" ${u.brand && u.brand !== "*" ? "" : "disabled"}>${models(u.brand)}</select></label></div>
+  <label id="bownbox" ${u.brand === "*" || u.model === "*" ? "" : "hidden"}><span>Which one is it?</span><input id="bown" maxlength="36" autocomplete="off" value="${esc(u.own)}"></label>
+  <div class="pick2"><label><span>Length</span><select id="binch">${opts(has(INCHES, u.inch), u.inch, "Inches").replace(/>(\d[\d.]*)<\/option>/g, ">$1 inches</option>")}</select></label><label><span>Weight</span><select id="boz">${opts(has(OUNCES, u.oz), u.oz, "Ounces").replace(/>(\d[\d.]*)<\/option>/g, ">$1 ounces</option>")}</select></label></div>${u.odd ? `<p class="dim small">You typed: ${esc(u.odd)}. That stays until you pick a size.</p>` : ""}
+  <label><span>Nickname (optional)</span><input id="bname" maxlength="16" autocomplete="off" placeholder="Uses the model's name" value="${esc(old?.n || "")}"></label><div class="chips">${["This year's", "Last year's"].map(t => `<button type="button" data-sheetdo="name" data-v="${t}">${t}</button>`).join("")}</div><p id="bad" class="dn" role="alert"></p>${n ? `<p class="dim small">Changes here show on its ${plural(n, "hit", "hits")} too.</p>` : ""}
   <div class="row" style="margin-top:14px"><button class="go">${old ? "Save" : "Add it"}</button><button type="button" data-sheetdo="back">Back</button>${old ? `<button type="button" class="warn" data-sheetdo="off">Remove</button>` : ""}</div>`, () => {
-    if (!kind) return $("#bad").textContent = "Tap USA or USSSA first."; const tidy = q => $(q).value.trim().replace(/\s+/g, " "), m = tidy("#bmake"), z = tidy("#bsize"); let t = tidy("#bname"); if (!t && m && !batsOf(p).some(b => b !== old && same(b.n, m))) t = m; if (!t) { let i = batsOf(p).length + (old ? 0 : 1); while (batsOf(p).some(b => b !== old && same(b.n, "Bat " + i))) i++; t = "Bat " + i; }
-    if (batsOf(p).some(b => b !== old && same(b.n, t))) return $("#bad").textContent = `${p.name} already has a bat called ${t}.`;
+    if (!kind) return $("#bad").textContent = "Tap USA or USSSA first."; const tidy = q => $(q).value.trim().replace(/\s+/g, " "), brand = $("#bbrand").value, pick = $("#bmodel").value, own = tidy("#bown"), model = pick === "*" ? own : pick, inch = $("#binch").value, oz = $("#boz").value;
+    const m = old && brand === u.brand && pick === u.model && own === u.own ? old.m || "" : brand === "*" ? own : [brand, brand && model].filter(Boolean).join(" "), z = String(u.inch) === inch && String(u.oz) === oz ? old?.z || "" : bestSize(inch, oz), call = ((brand === "*" ? own : model) || brand && brand !== "*" && brand || "").replace(" (softball)", "").slice(0, 16).trim(), free = t => !batsOf(p).some(b => b !== old && same(b.n, t));
+    let t = tidy("#bname"); if (!t && call && free(call)) t = call; if (!t) { let i = batsOf(p).length + (old ? 0 : 1); while (!free("Bat " + i)) i++; t = "Bat " + i; }
+    if (!free(t)) return $("#bad").textContent = `${p.name} already has a bat called ${t}.`;
     if (old) { old.n = t; m ? old.m = m : delete old.m; z ? old.z = z : delete old.z; if (old.k !== kind) { old.k = kind; for (const x of [...db.hits, ...db.players]) if (x.bid === old.id) x.bat = kind; } }
     else { const b = { id: "b" + uid(), n: t, k: kind, ...(m ? { m } : {}), ...(z ? { z } : {}) }; p.bats = [...batsOf(p), b]; if (took) return save(), took(b.id); if (!back) giveBat(p, b.id, p); }
     save(); go();
   });
   sheetDo = { kind: (k, el) => { kind = k; for (const b of el.parentNode.children) b.setAttribute("aria-pressed", b === el); $("#bad").textContent = ""; }, name: t => { $("#bname").value = t; }, back: go,
+    pick: k => { const b = $("#bbrand").value; if (k === "brand") { $("#bmodel").innerHTML = models(b); $("#bmodel").disabled = !b || b === "*"; $("#bmodelbox").hidden = b === "*"; } const own = b === "*" || $("#bmodel").value === "*"; if ($("#bownbox").hidden === own) { $("#bownbox").hidden = !own; if (own) $("#bown").focus(); else $("#bown").value = ""; } },
     off: (_, el) => { if (!sureOff && n) { sureOff = true; el.textContent = "Tap again to remove it"; $("#bad").textContent = `Its ${plural(n, "hit stays", "hits stay")}, marked ${old.k}.`; return; } p.bats = batsOf(p).filter(b => b !== old); if (!p.bats.length) delete p.bats; for (const x of [...db.hits, ...db.players]) if (x.bid === id) delete x.bid; save(); go(); } };
 }
 /* A whole night at once: one tap a kid, or open one up and mark each bucket. */
@@ -1469,7 +1523,7 @@ const act = {
   async fakehit() { if (!live.on) { await connect(); } if (!db.up) return; const g = () => (Math.random() + Math.random() + Math.random()) / 3 - .5, p = player(db.up); fake.hit(Math.max(35, (p.base || 60) + g() * 26), 14 + g() * 70, g() * 85); },
   newsession() { endRound(); over = null; const s = cur(); if (s) s.closed = true; save(); say("The next hit starts a new night."); draw(); },
   practice() { if (r10) r10.disconnect(); practice = !practice; store.set(KEY.mode, practice ? "practice" : "real"); fake = null; r10 = null; Object.assign(live, { on: false, state: "off", step: null, phase: null, tilt: null, err: null, fault: null, read: 0, gotHit: false, miss: null }); db = load(); memo.clear(); draw(); },
-  lb() { db.cfg.lb = db.cfg.lb === false; save(); draw(); },
+  lb() { db.cfg.lbtv = !db.cfg.lbtv; save(); draw(); },
   sheetall: () => saveTable([...db.hits].sort((a, b) => a.p < b.p ? -1 : a.p > b.p ? 1 : a.t - b.t), "all-hits"),
   sheetone() { const p = player(look); if (p) saveTable(of(p.id), p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "player"); },
   sharelog: () => share(`cage-night-log-${stamp()}.txt`, logText(), "text/plain"), copylog: () => copy(logText(), "Log copied."),
@@ -1496,7 +1550,7 @@ document.addEventListener("click", e => {
   if (tvOn && e.target.closest("#tv")) { const b = e.target.closest("button"), out = $("#tv").classList.contains("show"); if (b && (b.closest(".cnt") || b.classList.contains("rnd"))) { if (out) tuck(); } else if (b ? b.dataset.up || b.dataset.act === "menu" && out : out) tuck(); else peek(); }
   const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
   if (d.part != null) { part_ = d.part || null; draw(); }
-  else if (d.tab) { tab = d.tab; part_ = null; quick = false; sure = null; draw(); scrollTo(0, 0); }
+  else if (d.tab) { opened.delete("board"); tab = d.tab; part_ = null; quick = false; sure = null; draw(); scrollTo(0, 0); }
   else if (d.up) { demo = null; pickUp(d.up); live.miss = null; save(); draw(); }
   else if (d.prog) { prog = d.prog; draw(); }
   else if (d.look) { const same = tab === "progress"; if (tab === "hit") prog = "night"; look = d.look; topAt = recapAt = null; tab = "progress"; draw(); if (!same) scrollTo(0, 0); }
@@ -1510,7 +1564,7 @@ document.addEventListener("click", e => {
   else if (d.batopen) batOpen(d.batopen);
   else if (d.batback) batUndo();
   else if (d.bats) batsOf(player(d.bats)).length ? batSheet(d.bats) : batForm(d.bats);
-  else if (d.editbats) { const k = [$("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value]; batSheet(d.editbats, () => editPlayer(d.editbats, ...k)); }
+  else if (d.editbat != null) { const id = who_, k = [$("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value]; batForm(id, d.editbat || null, () => editPlayer(id, ...k)); }
   else if (d.sheetdo) sheetDo[d.sheetdo]?.(d.v, b);
   else if (d.by) { topBy = d.by; draw(); }
   else if (d.top) { const hit = tab === "hit", p = hit ? db.up : look, s = hit ? cur()?.id : topNight(p); if (p && s) startReel(p, s, d.top === "all" ? null : d.top); }
@@ -1539,6 +1593,7 @@ document.addEventListener("change", async e => {
   else if (t.id === "recapnight") { recapAt = t.value; draw(); }
   else if (t.id === "topnight") { topAt = t.value; draw(); }
   else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings") d.swings = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
+  else if (t.dataset.batpick) sheetDo.pick?.(t.dataset.batpick);
   else if (t.dataset.cfg) { db.cfg[t.dataset.cfg] = t.dataset.cfg === "ft" ? +t.value : t.value; if (t.dataset.cfg === "ft") r10?.setTee(+t.value); if (t.dataset.cfg === "real") store.set(SLOW, false); save(); if (t.dataset.cfg === "kids" || t.dataset.cfg === "runs") kept = null; if (t.dataset.cfg === "turn") { if (stayWide()) goWide(); else if (canTurn) { lockWide(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } } }
   else if (t.id === "pteam") { $("#pnew").hidden = t.value !== "new"; if (t.value === "new") $("#pnew").focus(); }
   else if (t.id === "file" && t.files[0]) { const f = t.files[0]; t.value = ""; loadBackup(await f.text()); }
