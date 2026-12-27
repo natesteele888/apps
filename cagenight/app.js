@@ -10,7 +10,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const avg = a => a.reduce((x, y) => x + y, 0) / a.length, r1 = n => n.toFixed(1), r0 = n => String(Math.round(n));
 
 /* ---------- storage ---------- */
-const KEY = { real: "cagenight.v1", practice: "cagenight.practice.v1", mode: "cagenight.mode", log: "cagenight.log.v1" };
+const KEY = { real: "cagenight.v1", practice: "cagenight.practice.v1", mode: "cagenight.mode", log: "cagenight.log.v1", watch: "cagenight.watch.v1" };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
 const BATS = ["USA", "USSSA"];   /* up here because made-up players need it while the app is still starting */
 const blank = () => ({ v: 1, players: [], sessions: [], hits: [], cfg: { ball: "Baseball", ft: 7, park: "small", board: "ever" }, up: null });
@@ -21,7 +21,7 @@ function load() { const d = store.get(practice ? KEY.practice : KEY.real); if (d
    An age typed in before there were birth dates stays until one is entered. */
 function yrs(born, at) { const [y, m, d] = born.split("-").map(Number), t = new Date(at || Date.now()); return t.getFullYear() - y - (t.getMonth() + 1 < m || t.getMonth() + 1 === m && t.getDate() < d ? 1 : 0); }
 function grow(d) { for (const p of d.players || []) if (p.born) p.age = yrs(p.born); return d; }
-function save() { saveBad = !store.set(practice ? KEY.practice : KEY.real, db); touch(); }
+function save() { saveBad = !store.set(practice ? KEY.practice : KEY.real, db); touch(); toWatch(); }
 /* This phone's own latest night. A night that came from the other coach's phone (o) is never the one being hit in. */
 const cur = () => { const s = db.sessions.at(-1); return s && !s.o ? s : undefined; };
 
@@ -217,7 +217,7 @@ function heard(e) {
     else { live.miss = null; live.read++; if (tab === "home" && !running()) tab = "hit"; const h = addHit({ mph: b.mph, up: b.up, side: b.side, src: "r10" }, who); shown(h); }
     if (live.read) live.gotHit = true;
   }
-  draw();
+  toWatch(); draw();
 }
 const HOLD = "Only one phone or tablet can hold the R10. Close Drop N Launch and Garmin Golf on every phone nearby, and turn Bluetooth off on the phone that used it last.";
 function why(e) {
@@ -736,6 +736,35 @@ function S_team() {
   <div class="row sm" style="margin-top:8px"><button data-act="tops">Copy tonight's bests</button><button data-act="lb">${db.cfg.lb === false ? "Show this on the TV" : "Hide this on the TV"}</button></div>
   <h2>Backup</h2><p class="dim">${teams().some(t => t.on) ? "Players who aren't on a shared team are only on this phone." : "Players and hits are only on this phone."} ${isApple ? "Deleting Bluefy or clearing its data erases them, so save a backup after each night." : "Clearing Chrome's data erases them."}</p><div class="row sm"><button data-act="backup">Save a backup</button><button data-act="restore">Load a backup</button><button data-act="sheetall">Save a spreadsheet</button></div><input id="file" type="file" accept="application/json,.json" hidden>`;
 }
+/* ---------- hits on a watch ----------
+   The sending is in watchfeed.js, which only loads once there's a watch or Setup is open. Which watches there are stays in this phone's own storage,
+   apart from the players and hits. Only the owner's phone does this. In pretend mode a coach's watch gets the pretend swings, so it can be tried at home. */
+const canWatch = () => !!(G.home && G.cloud && !framed && !guest()), watches = () => store.get(KEY.watch) || [];
+let feed = null, feedAt = 0;
+function loadFeed() {
+  if (feed || feedAt === 1 || !canWatch()) return; const go = () => { feed = WatchFeed.make({ cloud: G.cloud, list: watches, keep: l => store.set(KEY.watch, l), live: () => live.on || live.state === "busy" || running(), night: watchNight, name: id => player(id)?.name || "", show: watchHit }); feedAt = 2; feed.changed(); if (tab === "setup") draw(); };
+  if (typeof WatchFeed !== "undefined") return go();
+  feedAt = 1; const s = document.createElement("script"); s.src = "watchfeed.js"; s.onload = go; s.onerror = () => { feedAt = 3; if (tab === "setup") draw(); }; document.head.appendChild(s);
+}
+/* Tonight's hits only, and the same light people pitch by. */
+function watchNight() {
+  const on = running(), at = !on ? 0 : db.tonight && !db.tonight.over && tonight() ? db.tonight.at : openRound().t, s = cur(), c = light()[0];
+  return { ses: `${practice ? "p" : "r"}${at}`, state: { on: "ready", mid: "wait", bad: "trouble" }[c] || "off", up: db.up, hits: on && s ? db.hits.filter(h => h.s === s.id && h.t >= at - 3000) : [] };
+}
+/* One hit as the watch shows it. A best is only ever against that player's own earlier hits with the same kind of ball, and only once there are 5. */
+function watchHit(h) {
+  const far = x => x.up != null && real(x) ? Math.round(fly(x).ft) : null, ball = (sess(h.s) || {}).ball, old = of(h.p).filter(x => x.id !== h.id && x.t < h.t && (sess(x.s) || {}).ball === ball), ft = far(h), fts = old.map(far).filter(x => x != null);
+  const m = old.length >= 5 && h.mph > Math.max(...old.map(x => x.mph)), f = ft != null && fts.length >= 5 && ft > Math.max(...fts);
+  return { mph: h.mph, deg: h.up == null ? null : Math.round(h.up), ft, bat: h.bat || null, best: m && f ? "both" : m ? "mph" : f ? "ft" : null };
+}
+const toWatch = () => { if (feed) feed.changed(); };
+function watchBox() {
+  if (!canWatch()) return ""; loadFeed(); const l = watches(), sending = live.on || live.state === "busy" || running(), st = feed?.state;
+  const row = w => { const n = w.who == null ? "Every hitter" : player(w.who)?.name ? `${esc(player(w.who).name)} only` : practice ? "One player only" : "A player who was removed"; return `<div class="pl"><span><b>${n}</b><small>${!w.on ? "Off" : st === "no" ? "Turned away online" : !sending ? "On, waiting for a session" : practice && w.who != null ? "Not in pretend mode" : st === "wait" ? "Waiting for a signal" : "On, sending"}</small></span><button data-wfl="${w.id}">${w.on ? "Turn off" : "Turn on"}</button><button data-wrm="${w.id}">${sure === w.id ? "Tap again" : "Remove"}</button></div>`; };
+  return fold("watch", "Hits on a watch", `<p class="dim">Each hit shows up on your wrist a few seconds after the R10 reads it: who hit it, how hard, the angle, how far, and a mark for a new best.</p>${l.map(row).join("")}
+  ${feedAt === 3 ? `<p class="dim">This part needs a signal the first time. Close Cage Night and open it again once you have one.</p>` : `<button data-act="watchadd" class="full ${l.length ? "" : "go"}" ${feed ? "" : "disabled"}>${l.length ? "Add another watch" : "Add a watch"}</button>`}
+  <p class="dim small">Only that watch can see it, and it clears when the session ends. ${practice ? "Pretend mode is on, so the watch gets the pretend swings." : "To try it without the R10, turn on Pretend mode below, tap the light, start a session, and tap Pretend swing."}</p>`);
+}
 /* Kids' own pages live in cards.js, which loads the first time Setup opens. Nothing here waits on it. */
 let cardsAt = 0;
 function cardsBox() {
@@ -778,6 +807,7 @@ function S_setup() {
   <label><span>Crowd noise</span><select data-cfg="sound"><option value="on">On</option><option value="off" ${soundOn() ? "" : "selected"}>Off</option></select></label><button class="full" data-act="sample">Watch a sample hit</button>`)}
   ${fold("log", "If it won't connect", `<p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>`)}
   ${guest() ? "" : fold("kids", "Kids' own pages", cardsBox().replace("<h2>Kids' own pages</h2>", ""))}
+  ${watchBox()}
   ${isApple ? "" : fold("iphone", "On an iPhone", iSteps())}
   ${fold("pretend", "Pretend mode", `<p class="dim">Made-up players and a pretend R10, to try things out at home. It is kept apart from your real hits, so turn it off at the cage.</p><button data-act="practice" ${framed ? "disabled" : ""}>${practice ? "Turn pretend mode off" : "Turn pretend mode on"}</button>`)}
   ${window.cageGate ? fold("sign", "Sign-in", `<p class="dim">Signing out locks Cage Night. ${guest() || G.home ? "" : "It signs this phone out of your other private apps too. "}Players and hits stay saved on this phone.</p><button data-act="signout">Sign out</button>`) : ""}`;
@@ -1142,7 +1172,19 @@ const act = {
     if (!isApple) return $("#file").click();
     sheet(`<h2 style="margin-top:0">Load a backup</h2><button type="button" data-act="pickfile">Choose the file</button><label><span>Or paste a backup you copied</span><textarea id="paste" rows="5" style="width:100%;background:var(--navy2);color:inherit"></textarea></label>${btns("Load what I pasted")}`, () => loadBackup($("#paste").value));
   },
-  pickfile: () => $("#file").click()
+  pickfile: () => $("#file").click(),
+  watchadd() {
+    if (!feed) return; let msg = "", busy = false, code = "", who = "";
+    const html = () => `<h2 style="margin-top:0">Add a watch</h2><ol class="how"><li>On the watch, open Cage Night. It shows 8 letters and numbers.</li><li>Type them here.</li></ol><label><span>From the watch</span><input id="wcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" value="${esc(code)}" ${busy ? "disabled" : ""}></label>
+    ${practice || !db.players.length ? "" : `<label><span>What it shows</span><select id="wwho" ${busy ? "disabled" : ""}><option value="">Every hitter</option>${db.players.map(p => `<option value="${p.id}" ${who === p.id ? "selected" : ""}>${esc(p.name)} only</option>`).join("")}</select></label><p class="dim small">Every hitter is for a coach's watch. A kid's own watch gets that kid only.</p>`}${msg ? `<p role="status">${msg}</p>` : ""}${busy ? "" : btns("Add it")}`;
+    const go = async () => {
+      if (busy) return; code = $("#wcode").value; who = $("#wwho")?.value || ""; busy = true; msg = "Looking for the watch. This can take 20 seconds."; show();
+      try { await feed.add(code, who || null); busy = false; opened.add("watch"); if (mine()) { shut(); draw(); say("That watch is in. It shows the light now, and each hit once a session is going."); } else draw(); }
+      catch (e) { busy = false; msg = e.code === "permission-denied" ? "The storage turned this phone away." : /signal|offline|unavailable/i.test(e.code + e.message) ? "No signal right now. Try again in a moment." : esc(e.message); if (mine()) show(); }
+    };
+    const mine = () => !!$("#sheet form")?.dataset.watch, show = () => { const f = mine() && $("#sheet form"); if (f) { f.innerHTML = html(); onSubmit = go; } else { sheet(html(), go); $("#sheet form").dataset.watch = 1; } };
+    show(); $("#wcode")?.focus(); feed.door(true).catch(() => {});
+  }
 };
 document.addEventListener("click", e => {
   if (tvOn && e.target.closest("#tv")) { const b = e.target.closest("button"); if (b ? b.dataset.up || b.dataset.act === "menu" && $("#tv").classList.contains("show") : $("#tv").classList.contains("show")) tuck(); else peek(); }
@@ -1166,6 +1208,8 @@ document.addEventListener("click", e => {
   else if (d.team) renameTeam(d.team);
   else if (d.share) shareTeam(d.share);
   else if (d.stopshare) stopSharing(d.stopshare, b);
+  else if (d.wfl) { const w = watches().find(w => w.id === d.wfl); if (!w || !feed) return; feed.flick(w.id, !w.on).catch(() => {}).then(() => draw()); draw(); }
+  else if (d.wrm) { if (sure !== d.wrm) { sure = d.wrm; draw(); } else { sure = null; feed?.remove(d.wrm).then(() => draw(), () => say("No signal right now, so it's still added. Try again in a moment.")); } }
   else if (d.noteam) { if (teams().find(t => t.id === d.noteam)?.on) return; for (const p of db.players) if (p.team === d.noteam) delete p.team; db.teams = teams().filter(t => t.id !== d.noteam); save(); shut(); draw(); }
   else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value); } else { const gone = player(d.del); if (!gone || gone.o) return; offTeam(gone); const off = gone.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); db.rounds = (db.rounds || []).filter(r => r.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
   else if (d.mv) { const [h, p] = d.mv.split("|"); const x = db.hits.find(x => x.id === h); TS.dead(db, x); x.p = p; { const R = roundsOf(p, x.s).filter(r => r.id !== x.n).at(-1), o = openRound(); if (o && o.p === p) x.n = o.id; else if (R) x.n = R.id; else delete x.n; } tag(x, player(p)); if (x.g && x.g === derby().id) enter(x); save(); shut(); draw(); }
@@ -1248,9 +1292,10 @@ if (G.home && G.cloud && !framed && typeof TeamSync !== "undefined") {
   setInterval(() => { if (document.visibilityState === "visible" && Date.now() - link.last > 110000) round(); }, 15000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - link.last > 20000) round(); });
 }
+if (canWatch()) { if (watches().length) loadFeed(); setInterval(() => { if (feed && watches().some(w => w.on || w.open)) feed.send(); }, 5000); }
 if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ profile, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ watchNight, watchHit, get feed() { return feed; }, profile, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
