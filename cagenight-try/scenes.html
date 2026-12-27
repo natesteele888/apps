@@ -1,0 +1,38 @@
+<!doctype html><meta name="viewport" content="width=device-width"><title>Scenes</title><style>body{margin:0;background:#000;color:#fff;font:600 24px system-ui;overflow:hidden}iframe{border:0;background:#0a1628}.tv{position:relative;width:1664px;height:936px}.tv iframe{position:absolute;left:0;top:60px;width:832px;height:384px;transform:scale(2);transform-origin:0 0}.tv p{position:absolute;left:0;right:0;bottom:18px;margin:0;text-align:center;font-size:40px}body.ph{background:#e5e7eb;color:#111827;display:flex;gap:28px;padding:20px 24px}.ph figure{margin:0;width:384px}.ph iframe{width:384px;height:780px;border-radius:26px;box-shadow:0 0 0 7px #111}.ph figcaption{margin-top:18px;text-align:center;line-height:1.25}</style><body>
+<script>
+const Q=new URLSearchParams(location.search),wait=ms=>new Promise(r=>setTimeout(r,ms));
+function open(src,scene){return new Promise(ok=>{const f=document.createElement("iframe");f.onload=async()=>{const w=f.contentWindow,d=w.document;await wait(600);const T=w.__test,q=s=>d.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error("missing "+s);e.dispatchEvent(new w.MouseEvent("click",{bubbles:true}))};try{if(q('[data-act="tvoff"]'))click('[data-act="tvoff"]');await scene({w,d,T,q,click,wait})}catch(e){document.title="stuck "+e.message+" "+(e.stack||"").slice(0,300)}ok()};f.src="index.html?"+Math.random();src.append(f)})}
+const start=(o,kind,n)=>{const{click,q,w}=o;if(q('[data-act="nightover"]')){click('[data-tab="home"]')}click('[data-tab="home"]');click(`[data-start="${kind}"]`);for(let i=0;i<4&&q('#lin [aria-pressed="true"]');i++)click('[data-lin="*"]');for(let i=0;i<n;i++)click(`[data-lin="s${i}"]`)};
+const go=o=>o.q("#sheet form").dispatchEvent(new o.w.Event("submit",{bubbles:true,cancelable:true}));
+const ready=o=>{Object.assign(o.T.live,{on:true,state:"ready"});};
+const bg=(o,n)=>setInterval(()=>{const t=o.q("#tv");t.classList.add("real");t.style.backgroundImage=`url(${n}.jpg)`;t.style.backgroundSize="100% 100%";t.classList.remove("show");const l=o.q("#tv .rdy");if(l){l.className="rdy on";l.lastChild.textContent="Ready"}},50);
+/* a made-up hit that ends the way the picture does */
+const hit=(o,p,mph,up,side,want)=>{const{T}=o,r=T.db.rounds.at(-1),keep=JSON.stringify(r.g||null);for(let i=0;i<3000;i++){const h=T.addHit({mph,up,side,src:"r10"},p);if(!want||want.test(T.play(h).text))return h;T.db.hits.pop();if(r.g)r.g=JSON.parse(keep)}throw Error("no such play")};
+const freeze=async(o,h,at)=>{const{w,T}=o;T.shown(h);T.draw();await wait(150);const n=w.performance.now();w.performance.now=()=>n+at*1000;w.setTimeout=()=>0;T.draw()};
+const game=async o=>{start(o,"game",5);go(o);const{T,click}=o;ready(o);/* two turns already played */
+ for(const side of[0,1]){click('[data-act="roundstart"]');const g=T.db.rounds.at(-1).g;g.ab.push(...(side?["1B"]:["1B","2B"]));T.db.rounds.at(-1).t-=1e6;click('[data-act="roundend"]')}
+ click('[data-act="roundstart"]');const g=T.db.rounds.at(-1).g;g.ab.push("3B","1B");g.b=2;g.s=1;g.was=[];return T.db.up};
+const tv=(o,b)=>{o.T.act.tv();bg(o,b)};
+const bucket=async(o,n=3,fresh)=>{start(o,"bucket",n);if(fresh){}go(o);ready(o);o.click('[data-act="roundstart"]');return o.T.db.up};
+const TV={
+ before:["Batter's view, before the swing",async o=>{await game(o);tv(o,"plate");o.T.draw()}],
+ fly:["The ball in the air",async o=>{const p=await game(o);tv(o,"fly");await freeze(o,hit(o,p,43,11,-25,/^Single/),1.6)}],
+ after:["Right after the hit",async o=>{const p=await game(o);o.T.db.rounds.at(-1).g.ab=["2B"];tv(o,"land");const h=hit(o,p,58,11,-25,/^Single/);h.pb=false;for(const x of o.T.db.hits)if(x.s===h.s&&x!==h)x.mph=70;await freeze(o,h,7.5)}],
+ safe:["A close play at first",async o=>{const p=await game(o);tv(o,"safe");const h=hit(o,p,42,-8,-32,/Beat the throw/);await freeze(o,h,o.T.play(h).ump.at+.6)}],
+ day:["Best of the night, for a kid with no earlier hits",async o=>{const{T}=o;T.db.hits=T.db.hits.filter(h=>h.p!=="s0");const p=await bucket(o);for(const m of[51,54.2,49])hit(o,p,m,14,4);tv(o,"buck");const h=hit(o,p,58.3,26,16);await freeze(o,h,T.play(h).secs+2.2)}],
+ ever:["All-time best, for a kid with earlier nights",async o=>{const p=await bucket(o);for(const m of[61,64.2])hit(o,p,m,14,4);tv(o,"buck");const h=hit(o,p,78.4,26,16);await freeze(o,h,o.T.play(h).secs+2.2)}],
+ mile:["100 balls hit",async o=>{const{T}=o,p=await bucket(o);let l=T.db.hits.filter(h=>h.p===p);while(l.length<99){hit(o,p,50+l.length%9,12,3);l=T.db.hits.filter(h=>h.p===p)}T.db.hits=T.db.hits.filter(h=>h.p!==p).concat(l.slice(-99));tv(o,"buck2");const h=hit(o,p,55,11,-25);h.pb=false;await freeze(o,h,T.play(h).secs+2.2)}],
+ bucket:["A bucket round: only the kid who's hitting",async o=>{const p=await bucket(o,4);for(const m of[61,64.2,58])hit(o,p,m,14,4);tv(o,"buck2");const h=hit(o,p,60.6,11,-25);await freeze(o,h,40)}]};
+const wide=(o)=>{};
+const PH={
+ home:["Home",async o=>{const{q,click}=o;o.T.draw()}],
+ pick:["Pick the kids and sides",async o=>{start(o,"game",5)}],
+ team:["Team",async o=>o.click('[data-tab="team"]')],
+ player:["Edit a player",async o=>{o.click('[data-tab="team"]');o.click('[data-edit="s0"]')}],
+ bat:["Add a bat: four things to pick",async o=>{o.click('[data-tab="team"]');o.click('[data-edit="s0"]');o.click('[data-editbat=""]');const{q,w}=o,set=(s,v)=>{const e=q(s);e.value=v;e.dispatchEvent(new w.Event("change",{bubbles:true}))};o.click('[data-sheetdo="kind"][data-v="USSSA"]');set("#bbrand","Easton");set("#bmodel","Hype Fire");set("#binch","30");set("#boz","20")}],
+ other:["A bat that isn't on the list",async o=>{o.click('[data-tab="team"]');o.click('[data-edit="s0"]');o.click('[data-editbat=""]');const{q,w}=o,set=(s,v)=>{const e=q(s);e.value=v;e.dispatchEvent(new w.Event("change",{bubbles:true}))};o.click('[data-sheetdo="kind"][data-v="USA"]');set("#bbrand","*");q("#bown").value="Backyard Thumper"}],
+ setup:["Setup and connecting",async o=>o.click('[data-tab="setup"]')],
+ progress:["Progress",async o=>o.click('[data-tab="progress"]')]};
+const HW={hit:["Hitting, on the phone",async o=>{await game(o)}],done:["The end of a kid's round",async o=>{const p=await game(o);hit(o,p,58,11,-25,/^Single/);o.click('[data-act="roundend"]')}]};
+(async()=>{const s=Q.get("s");if(s==="phones"){document.body.className="ph";for(const k of Q.get("k").split(",")){const f=document.createElement("figure");document.body.append(f);await open(f,PH[k][1]);f.insertAdjacentHTML("beforeend",`<figcaption>${PH[k][0]}</figcaption>`)}}else{const x=TV[s]||HW[s],v=document.createElement("div");v.className="tv";document.body.append(v);await open(v,x[1]);v.insertAdjacentHTML("beforeend",`<p>${x[0]}</p>`)}if(document.title==="Scenes")document.title="ok"})();
+</script>
