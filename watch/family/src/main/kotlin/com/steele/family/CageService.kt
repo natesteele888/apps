@@ -27,19 +27,36 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Cage Night's hits from the phone by the R10. The phone doesn't send them yet, so [LIVE] is false and the watch offers
- * pretend hits. To connect it: make [read] fetch the phone's feed (Link.firestore is there for it), turn it into a
- * CageCore.Night, and set [LIVE] to true. Nothing else on the watch changes.
+ * Cage Night's hits from the phone by the R10: one document for this watch, live/<watch>, in Cage Night's own storage
+ * (not the old watch link's). Reading and parsing it is done; how the watch gets its document and its sign-in (typing
+ * its code on the phone) isn't settled yet, so [LIVE] is false and the watch offers pretend hits. To connect it: fill in
+ * [pass] and set [LIVE] to true. Nothing else on the watch changes.
  */
 object PhoneFeed : CageFeed {
     val LIVE = false
-    override val everyMs = 2_000L
-    override fun read(now: Long): CageCore.Night? = null
+    /** Cage Night's storage, the one the kids' pages use; the only place its address is */
+    private const val PROJECT = "cagenight-cards"
+    private const val BASE = "https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/"
+
+    /** this watch's document and its sign-in, once the phone has let it in */
+    private data class Pass(val watch: String, val token: String)
+    private fun pass(): Pass? = null
+
+    override fun read(now: Long): CageCore.Feed? {
+        val p = pass() ?: return null
+        val (status, body) = Link.http("GET", BASE + "live/" + p.watch, token = p.token)
+        return when (status) {
+            200 -> CageCore.parse(body)
+            401, 403, 404 -> null // no session for this watch right now
+            else -> throw IllegalStateException("HTTP $status")
+        }
+    }
 }
 
 /** tonight on this watch, kept going by [CageService] and shown by [CageActivity] */
 object CageLive {
-    data class State(val night: CageCore.Night? = null, val running: Boolean = false, val demo: Boolean = false, val offline: Boolean = false)
+    /** [open]: the phone has a session on. [night] can outlast it, so the last hits stay on the wrist. */
+    data class State(val night: CageCore.Night? = null, val open: Boolean = false, val running: Boolean = false, val demo: Boolean = false, val offline: Boolean = false)
 
     internal val flow = MutableStateFlow(State())
     val state: StateFlow<State> = flow
@@ -86,26 +103,32 @@ class CageService : Service() {
         val demo = if (CageLive.flow.value.demo) DemoFeed(began) else null
         val feed: CageFeed = demo ?: PhoneFeed
         val arrivals = CageCore.Arrivals()
+        val session = CageCore.Session()
+        var night = CageLive.flow.value.night // hits from before a break in listening
         var last: Any? = null
         var moved = began
+        var open = false
         while (scope.isActive) {
             val now = System.currentTimeMillis()
             try {
-                val n = feed.read(now)?.let { CageCore.forWatch(it) }
-                CageLive.flow.value = CageLive.flow.value.copy(night = n, offline = false)
-                val fresh = arrivals.take(n)
+                val f = feed.read(now)?.takeIf { it.open(now) }
+                open = f != null
+                val n = f?.let { CageCore.forWatch(session.take(it)) }
+                night = n ?: night?.takeIf { !CageCore.over(it, now) }
+                CageLive.flow.value = CageLive.flow.value.copy(night = night, open = open, offline = false)
+                val fresh = arrivals.take(n, now)
                 if (fresh.isNotEmpty()) {
                     if (fresh.any { it.best }) Buzz.pattern(this, 120, 80, 120, 80, 350) else Buzz.pattern(this, 220)
                     val h = fresh.first()
-                    try { NotificationManagerCompat.from(this).notify(NOTE, note("${n?.name(h.who)} ${CageCore.mph(h.mph)} mph")) } catch (e: SecurityException) { }
+                    try { NotificationManagerCompat.from(this).notify(NOTE, note("${h.who} ${CageCore.mph(h.mph)} mph")) } catch (e: SecurityException) { }
                 }
-                val seen = listOf(n?.radar, n?.up, n?.hits?.size)
+                val seen = listOf(n?.radar, n?.up, n?.newest?.id)
                 if (seen != last) { last = seen; moved = now }
             } catch (e: Exception) {
                 CageLive.flow.value = CageLive.flow.value.copy(offline = true)
             }
             if (demo?.over(now) == true || now - moved > IDLE_MS || now - began > MAX_MS) { stopSelf(); return }
-            delay(feed.everyMs)
+            delay(if (demo != null) DEMO_MS else CageCore.wait(open))
         }
     }
 
@@ -129,6 +152,7 @@ class CageService : Service() {
     private companion object {
         const val CHANNEL = "cage"
         const val NOTE = 41
+        const val DEMO_MS = 1_000L
         const val IDLE_MS = 45 * 60_000L
         const val MAX_MS = 5 * 3600_000L
     }
