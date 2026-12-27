@@ -85,6 +85,7 @@ class WatchWire(private val host: String, private val port: Int) : AutoCloseable
                         val m = waiting.take()
                         if (m === end) break
                         if (m.command == OPEN) sent = 0
+                        if (m.command == WRTE && m.body.isEmpty()) continue // dadb sends empty ones too, and the watch has no use for them
                         if (m.command == WRTE) turn(m.from).acquire()
                         m.head.putInt(16, m.body.sumOf { it.toInt() and 0xFF })
                         write(to, m)

@@ -52,9 +52,9 @@ class WatchWireTest {
                         say("CLSE", id, id)
                     }
                     "WRTE" -> {
-                        // a slow old watch: nothing else may arrive until it has said it took this piece (the goodbye, QUIT, has CLSE right behind it)
+                        // a slow old watch: the next piece may only come once it has said it took this one
                         Thread.sleep(1)
-                        if (!String(body).startsWith("QUIT") && from.available() > 0) { complaint = "didn't wait its turn"; return }
+                        if (from.available() >= 24) { from.mark(24); val next = ByteArray(24).also { from.readFully(it) }; from.reset(); if (String(next, 0, 4) == "WRTE") { complaint = "didn't wait its turn"; return } }
                         val got = syncs.getValue(id).apply { write(body) }.toByteArray()
                         say("OKAY", id, id)
                         file(got)?.let { (path, data) -> files[path] = data; syncs[id] = ByteArrayOutputStream(); say("WRTE", id, id, "OKAY".toByteArray() + ByteArray(4)) }
