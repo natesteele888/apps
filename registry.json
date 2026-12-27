@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,12 +766,20 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 26, 2026",
-          "t": "Event sheet lines wrap; the buttons beside a month stay inside the list's edge; versions 20261226p",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/f3e21b1e728d71f114ed0528099651bc51502172"
+          "d": "Dec 27, 2026",
+          "t": "Phone alerts read far less: a quiet minute is one small read, and only new log lines and notes are read; versions 20261227b",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/11bdee223ae471d7b1d071640d468d29fb708e8f"
         },
-        "version": "1.54.2",
+        "version": "1.54.4",
         "history": [
+          {
+            "v": "1.54.4",
+            "t": "Phone alerts read far less: a quiet minute is one small read, and only new log lines and notes are read; versions 20261227b"
+          },
+          {
+            "v": "1.54.3",
+            "t": "Phone alerts: a lost test says when it was sent and to which app; Samsung Internet is pointed to Chrome; versions 20261227a"
+          },
           {
             "v": "1.54.2",
             "t": "Event sheet lines wrap; the buttons beside a month stay inside the list's edge; versions 20261226p"
@@ -783,14 +791,6 @@
           {
             "v": "1.54.0",
             "t": "The picked look: family, fan and public pages, tablet header, month and week taps open the sheet; tests for the sheet and the tabs"
-          },
-          {
-            "v": "1.53.9",
-            "t": "The picked look, continued: Requests, Coaching, Roster, Rules and the pages under More"
-          },
-          {
-            "v": "1.53.8",
-            "t": "The picked look: bottom tabs, pills, one-line rows and an event sheet (drawn screens)"
           }
         ],
         "caps": [
