@@ -6,7 +6,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,15 +23,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -56,12 +53,15 @@ import kotlinx.coroutines.launch
 class CageActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Link.load(this)
+        PhoneFeed.load(this)
         setContent { MaterialTheme { CageApp(bright = ::bright) } }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (!Link.state.value.linked) { Link.sync(); if (!Link.state.value.linked) delay(3_000) }
                 CageLive.start(this@CageActivity)
+                while (true) {
+                    if (!PhoneFeed.state.value.paired) { PhoneFeed.pair(); if (PhoneFeed.state.value.paired) CageLive.start(this@CageActivity) }
+                    delay(CageCore.OPEN_MS)
+                }
             }
         }
     }
@@ -76,14 +76,17 @@ class CageActivity : ComponentActivity() {
 fun CageApp(bright: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val s by CageLive.state.collectAsState()
-    val link by Link.state.collectAsState()
+    val phone by PhoneFeed.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val again: () -> Unit = { CageLive.stop(ctx); scope.launch { PhoneFeed.again(); PhoneFeed.pair() } }
     val n = s.night
     var touches by remember { mutableIntStateOf(0) }
 
-    KeepScreenOn(s.running)
-    LaunchedEffect(s.running, n?.newest?.id, touches) {
+    val pairing = !phone.paired && !s.demo && n == null
+    KeepScreenOn(s.running || pairing)
+    LaunchedEffect(s.running, pairing, n?.newest?.id, touches) {
         bright(true)
-        if (s.running) { delay(20_000); bright(false) }
+        if (s.running && !pairing) { delay(20_000); bright(false) }
     }
     DisposableEffect(Unit) { onDispose { bright(true) } }
 
@@ -91,40 +94,41 @@ fun CageApp(bright: (Boolean) -> Unit) {
         awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.changes.any { it.pressed && !it.previousPressed }) touches++ } }
     }) {
         when {
-            n != null -> Night(n, s, onStop = { CageLive.stop(ctx) })
-            // the code to link with; Cage Night has no Watch card of its own yet, and any app's card links them all
-            !link.linked && !s.demo -> LinkGate("Cage Night", "Get Ready › More › Watch", extra = { Pretend { CageLive.demo(ctx) } }) {}
-            else -> Waiting(s, onDemo = { CageLive.demo(ctx) }, onStop = { CageLive.stop(ctx) })
+            n != null -> Night(n, s, onStop = { val pretend = s.demo; CageLive.stop(ctx); if (pretend) CageLive.start(ctx) }, onAgain = again)
+            pairing -> CagePairing(phone.code, phone.offline) { Small("Try pretend hits") { CageLive.demo(ctx) } }
+            else -> Quiet(s, onStart = { CageLive.start(ctx) }, onStop = { CageLive.stop(ctx) }, onDemo = { CageLive.demo(ctx) }, onAgain = again)
         }
     }
 }
 
 @Composable
-private fun Pretend(onClick: () -> Unit) {
-    Chip(onClick = onClick, label = { Text("Try pretend hits", maxLines = 1, fontSize = 13.sp) }, colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.padding(top = 6.dp).height(34.dp))
+private fun Small(label: String, onClick: () -> Unit) {
+    Chip(onClick = onClick, label = { Text(label, maxLines = 1, fontSize = 13.sp) }, colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.padding(top = 6.dp).height(34.dp))
 }
 
+/** paired, and nothing on right now: it starts by itself */
 @Composable
-private fun Waiting(s: CageLive.State, onDemo: () -> Unit, onStop: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(CageColors.Navy, CageColors.Blue))).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        val quiet = !s.offline && (PhoneFeed.LIVE || s.demo)
-        Text(if (quiet) "No session right now" else "Cage Night", fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Text(
-            when {
-                s.offline -> "No connection. Keep your phone close."
-                quiet -> "Hits show here as soon as Cage Night is on."
-                else -> "The phone doesn't send hits to the watch yet."
-            },
-            fontSize = 13.sp, color = CageColors.Pale, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
-        )
-        if (s.running) Chip(onClick = onStop, label = { Text("Stop", maxLines = 1, fontSize = 13.sp) }, colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.padding(top = 6.dp).height(34.dp))
-        else if (!PhoneFeed.LIVE) Pretend(onDemo)
+private fun Quiet(s: CageLive.State, onStart: () -> Unit, onStop: () -> Unit, onDemo: () -> Unit, onAgain: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(CageColors.Navy)) {
+        val tall = maxHeight
+        val side = min(maxWidth, tall)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            CageQuiet(
+                title = if (s.offline) "No connection" else if (s.running) "No session right now" else "Not listening",
+                line = if (s.offline) "Keep your phone close." else if (s.running) "Hits show here as soon as Cage Night is on." else "Tap Start to get hits.",
+                side = side, modifier = Modifier.fillMaxWidth().height(tall),
+            ) { if (!s.running) Small("Start", onStart) }
+            if (s.running) Small("Stop", onStop)
+            Small("Try pretend hits", onDemo)
+            Small("Pair again", onAgain)
+            Box(Modifier.height(44.dp))
+        }
     }
 }
 
 /** the newest hit fills the screen; scroll down for the ones before it */
 @Composable
-private fun Night(n: CageCore.Night, s: CageLive.State, onStop: () -> Unit) {
+private fun Night(n: CageCore.Night, s: CageLive.State, onStop: () -> Unit, onAgain: () -> Unit) {
     val t = now(1_000)
     val scroll = rememberScrollState()
     // a new hit always comes to the top, wherever the list was
@@ -148,7 +152,9 @@ private fun Night(n: CageCore.Night, s: CageLive.State, onStop: () -> Unit) {
             CageFace(n, light, lightText, side, grow.value, Modifier.fillMaxWidth().height(tall))
             n.hits.drop(1).take(30).forEach { CageRow(it) }
             Chip(onClick = onStop, label = { Text(if (s.demo) "Stop pretending" else "Stop", maxLines = 1) }, colors = ChipDefaults.secondaryChipColors(),
-                modifier = Modifier.padding(top = 10.dp, bottom = 44.dp))
+                modifier = Modifier.padding(top = 10.dp))
+            if (!s.demo) Small("Pair again", onAgain)
+            Box(Modifier.height(44.dp))
         }
     }
 }

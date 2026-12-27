@@ -7,7 +7,7 @@ export WATCH_APK="$PWD/family/build/outputs/apk/debug/family-debug.apk" WATCH_VE
 adb devices; adb shell getprop ro.build.version.release
 ./gradlew --no-daemon :phone:testDebugUnitTest --tests '*OldWatchInstallTest' --rerun
 shot() { adb exec-out screencap -p > /tmp/w.png; echo "SCREENSHOT BEGIN $1"; base64 -w 0 /tmp/w.png; echo; echo "SCREENSHOT END"; }
-adb logcat -c
+adb logcat -c || true # an old watch sometimes refuses this, and it only tidies the log
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell am start -W -n com.steele.family/.CageActivity
 sleep 8; shot open

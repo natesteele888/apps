@@ -32,8 +32,8 @@ object CageCore {
         data class Own(val who: String) : View
     }
 
-    /** the phone's document: [at] is when the phone last wrote, [until] when it stops counting, [hit] the latest hit */
-    data class Feed(val on: Boolean, val until: Long, val at: Long, val view: View, val sid: String, val radar: Radar, val up: String?, val hit: Hit?) {
+    /** the phone's document: [at] is when the phone last wrote, [until] when it stops counting, [hit] the latest hit and [n] its number (0 with no hits) */
+    data class Feed(val on: Boolean, val until: Long, val at: Long, val view: View, val sid: String, val radar: Radar, val up: String?, val n: Int, val hit: Hit?) {
         fun open(now: Long) = on && now < until
     }
 
@@ -51,7 +51,7 @@ object CageCore {
             on = f.optJSONObject("on")?.optBoolean("booleanValue", false) == true,
             until = f.time("until") ?: 0L, at = f.time("at") ?: 0L, view = view, sid = sid,
             radar = when (f.text("state")) { "ready" -> Radar.READY; "wait" -> Radar.BUSY; "trouble" -> Radar.TROUBLE; else -> Radar.OFF },
-            up = f.text("up"),
+            up = f.text("up"), n = f.number("n")?.toInt() ?: Int.MAX_VALUE,
             hit = f.optJSONObject("hit")?.optJSONObject("mapValue")?.optJSONObject("fields")?.let { hit(sid, it) },
         )
     } catch (e: Exception) { null }
@@ -79,12 +79,10 @@ object CageCore {
 
         fun take(f: Feed): Night {
             if (f.sid != sid) { sid = f.sid; hits = emptyList() }
-            f.hit?.let { h ->
-                val had = hits.firstOrNull { it.id == h.id }
-                // an earlier hit is the latest again: the ones after it were undone on the phone
-                val kept = if (had != null && had.at == h.at) hits.filter { it.n < h.n } else hits.filter { it.id != h.id }
-                hits = (kept + h).sortedByDescending { it.at }.take(MAX)
-            }
+            // a smaller number than before: the later hits were deleted on the phone
+            hits = hits.filter { it.n <= f.n }
+            // the same hit again was given to the right hitter, or its best mark changed: the new word wins
+            f.hit?.let { h -> hits = (hits.filter { it.n < h.n } + h).sortedByDescending { it.n }.take(MAX) }
             return Night(f.at, f.radar, f.up, hits, f.view)
         }
     }
@@ -103,10 +101,15 @@ object CageCore {
     /** the hits stay up after a session ends, until three hours after the last one */
     fun over(n: Night, now: Long): Boolean = n.newest?.let { now - it.at > CLEAR_MS } ?: true
 
+    const val LIVE_MS = 1_000L
     const val OPEN_MS = 3_000L
     const val CLOSED_MS = 30_000L
-    /** how long to wait before reading again: quick during a session, slow while there isn't one */
-    fun wait(open: Boolean): Long = if (open) OPEN_MS else CLOSED_MS
+    /** how long to wait before reading again: every second while a hit can come, slower while the R10 is off, and slow with no session ([n] is null) */
+    fun wait(n: Night?, now: Long): Long = when {
+        n == null -> CLOSED_MS
+        radar(n, now).let { it == Radar.READY || it == Radar.BUSY } -> LIVE_MS
+        else -> OPEN_MS
+    }
 
     fun radarText(r: Radar): String = when (r) {
         Radar.READY -> "Ready"
@@ -139,16 +142,19 @@ object CageCore {
     fun angle(v: Double?): String = if (v == null) "--" else "${Math.round(v)}°"
     fun feet(v: Int?): String = if (v == null) "--" else "$v ft"
 
-    /** which hits are new since the last look, so each buzzes once. The first look never buzzes for hits already there, and an old hit never buzzes. */
+    /** which hits are new since the last look, so each buzzes once. The first look never buzzes for hits already there, and neither does an old hit, or a changed one. */
     class Arrivals {
         private var seen: Set<String>? = null
         fun take(n: Night?, now: Long): List<Hit> {
             val hits = n?.hits.orEmpty()
             val had = seen
-            seen = had.orEmpty() + hits.map { it.id }
-            return if (had == null) emptyList() else hits.filter { it.id !in had && now - it.at < FRESH_MS }
+            seen = had.orEmpty() + hits.map { key(it) }
+            // the first hit of a session may be from before the watch was looking
+            return if (had == null) emptyList() else hits.filter { key(it) !in had && now - it.at < if (hits.size == 1) FIRST_MS else FRESH_MS }
         }
-        private companion object { const val FRESH_MS = 120_000L }
+        // a deleted hit's number is used again by the next swing, so the time counts too
+        private fun key(h: Hit) = "${h.id}@${h.at}"
+        private companion object { const val FIRST_MS = 30_000L; const val FRESH_MS = 120_000L }
     }
 }
 
@@ -179,7 +185,7 @@ class DemoFeed(private val start: Long, private val view: CageCore.View = CageCo
         val i = ((now - start) / CYCLE).coerceIn(0, SWINGS - 1L).toInt()
         val ready = (now - start) % CYCLE < READY_FOR
         return CageCore.Feed(!over(now), Long.MAX_VALUE, now, view, "demo", if (ready) CageCore.Radar.READY else CageCore.Radar.BUSY,
-            hits[i].who, hits.lastOrNull { it.at <= now })
+            hits[i].who, hits.count { it.at <= now }, hits.lastOrNull { it.at <= now })
     }
 
     companion object {
