@@ -27,7 +27,8 @@ if [ -n "$xy" ]; then adb shell input tap $xy; sleep 3; shot waiting; sleep 6; s
   echo "Saved hits at: ${xy:-not found}"
   if [ -n "$xy" ]; then
     adb shell input tap $xy; sleep 2; shot nights; adb shell input tap 192 220; sleep 2; shot night; adb shell input tap 192 220; sleep 2; shot hitter
-    adb shell input swipe 192 320 192 60 300; sleep 2; shot swings; adb shell input swipe 20 200 370 200 150; sleep 2; shot back
+    adb shell input swipe 192 320 192 60 300; sleep 2; shot swings; adb shell input swipe 90 200 380 200 700; sleep 2; shot back
+    adb shell input swipe 90 200 380 200 250; sleep 2; shot back2; adb shell input keyevent KEYCODE_BACK; sleep 2; shot back3
   fi
 fi
 adb logcat -d | grep -A25 'FATAL EXCEPTION' | head -60 || true
