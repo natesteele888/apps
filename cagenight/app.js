@@ -151,7 +151,7 @@ const openRound = () => { const r = db.rounds?.at(-1); return r && !r.e ? r : nu
 let linPick = () => {};
 let over = null;   /* the round that just ended, for as long as that can be undone */
 function endRound(at = Date.now()) { const r = openRound(); if (!r) return null; if (!hitsIn(r).length && !r.g?.ab.length) { db.rounds = db.rounds.filter(x => x !== r); return null; } r.e = at; setTimeout(() => touch(300), 12500); return r; }
-function startRound(p) { endRound(); const r = { id: uid(), p, s: null, t: Date.now(), ...(db.cfg.game && !derbyOn() ? { g: { b: 0, s: strikes0(), ab: [], was: [], ask: null } } : {}) }; db.rounds = [...(db.rounds || []), r]; return r; }
+function startRound(p) { endRound(); const d = bySides() ? sideIn(p) : null, r = { id: uid(), p, s: null, t: Date.now(), ...(d == null ? {} : { d }), ...(db.cfg.game && !derbyOn() ? { g: { b: 0, s: strikes0(), ab: [], was: [], ask: null } } : {}) }; db.rounds = [...(db.rounds || []), r]; return r; }
 /* A ball already on its way when End was tapped, or another hitter picked, still belongs to the round it was hit in. */
 function roundFor(who, s) {
   const r = openRound(), was = [...(db.rounds || [])].reverse().find(x => x.e); if (r && r.p === who && (!r.s || r.s === s.id)) { r.s = s.id; return r.id; }
@@ -189,17 +189,43 @@ const gameLine = g => { const n = k => g.ab.filter(o => k.includes(o)).length, h
 const COUNT = g => `${plural(g.b, "ball", "balls")}, ${plural(g.s, "strike", "strikes")}`;
 const gameKeys = g => g.ask ? `<button data-game="hit">Hit</button><button data-game="out">Out</button><button data-game="foul">Foul</button>` : `<button data-game="ball">Ball</button><button data-game="strike">Strike</button><button data-game="foul">Foul</button>`;
 
+/* ---------- two sides ----------
+   A game can put the night's hitters on two sides, Blue and Red. They last for that session only and have nothing to do with the Team screen.
+   A round is one turn, and the side with fewer turns is up next, so with 3 against 2 both sides still bat the same: the smaller side's kids
+   just come up more often. Every base is a point. A round keeps the side it was hit for (r.d), even if the kid is moved over later. */
+const SIDES = ["Blue", "Red"], BASES = { hit: 1, BB: 1, "1B": 1, "2B": 2, "3B": 3, HR: 4 };
+const bySides = () => !!db.tonight?.sides && mode() === "game", sideIn = p => db.tonight?.who.find(x => x.p === p)?.d ?? null;
+const sideRounds = d => (db.rounds || []).filter(r => r.d === d && r.t >= db.tonight.at), points = r => (r.g?.ab || []).reduce((n, o) => n + (BASES[o] || 0), 0);
+const score = () => [0, 1].map(d => sideRounds(d).reduce((n, r) => n + points(r), 0));
+const scoreLine = () => { const [a, b] = score(); return a === b ? `Tied at ${a}` : `${SIDES[+(b > a)]} leads ${Math.max(a, b)} to ${Math.min(a, b)}`; };
+const lightSide = who => who.filter(x => x.d === 1).length < who.filter(x => x.d === 0).length ? 1 : 0;
 /* ---------- tonight's hitters ----------
    Who's in the cage tonight, in the order they were tapped. Everyone goes once before anyone's turn comes round again: a kid with fewer
    turns than the rest is still to go. c is turns given without hits: a late arrival joins level with the others, and a skipped turn counts. */
 const tonight = () => { const t = db.tonight; if (!t || t.over) return null; const l = t.who.filter(x => player(x.p)); return l.length && Date.now() - Math.max(t.at, db.hits.at(-1)?.t || 0) < 6 * 36e5 ? l : null; };
 const went = x => x.c + (db.rounds || []).filter(r => r.e && r.p === x.p && r.t >= db.tonight.at).length;
-function lap() { const l = tonight(); if (!l) return null; const n = l.map(went), low = Math.min(...n); return { no: low + 1, gone: l.filter((x, i) => n[i] > low).map(x => x.p), left: l.filter((x, i) => n[i] === low).map(x => x.p) }; }
+function lap() { const l = tonight(); if (!l) return null;
+  if (bySides()) { const low = [0, 1].map(d => Math.min(...l.filter(x => x.d === d).map(went))), on = x => went(x) > low[x.d]; return { no: Math.min(...low) + 1, low, gone: l.filter(on).map(x => x.p), left: l.filter(x => !on(x)).map(x => x.p) }; }
+  const n = l.map(went), low = Math.min(...n); return { no: low + 1, gone: l.filter((x, i) => n[i] > low).map(x => x.p), left: l.filter((x, i) => n[i] === low).map(x => x.p) }; }
 const running = () => !!(tonight() || openRound());
 /* A hit always counts: with no session started, it starts one with everybody in it, and a hitter who wasn't picked joins in. */
-function joinIn(who) { const r = openRound(); if (!tonight()) db.tonight = { at: r ? r.t : Date.now(), who: db.players.map(p => ({ p: p.id, c: 0 })) }; else if (!tonight().some(x => x.p === who)) db.tonight.who.push({ p: who, c: lap().no - 1 }); }
-/* The next one who hasn't gone, starting after whoever just did. */
-function nextUp(after) { const L = lap(); if (!L) return null; const ids = tonight().map(x => x.p), at = ids.indexOf(after); return [...ids.slice(at + 1), ...ids.slice(0, at + 1)].find(p => p !== after && L.left.includes(p)) || (L.left.includes(after) ? after : null); }
+function joinIn(who) { const r = openRound(); if (!tonight()) db.tonight = { at: r ? r.t : Date.now(), who: db.players.map(p => ({ p: p.id, c: 0 })) }; else if (!tonight().some(x => x.p === who)) { const L = lap(), d = bySides() ? lightSide(tonight()) : null; db.tonight.who.push(d == null ? { p: who, c: L.no - 1 } : { p: who, c: isFinite(L.low[d]) ? L.low[d] : 0, d }); } }
+/* Who's next, from the turns each has had. With two sides, the side with fewer turns first, then whoever on it has had the fewest, in order. */
+function line_() {
+  const l = tonight(); if (!l) return null; const two = bySides(), rs = two ? (db.rounds || []).filter(r => r.d != null && r.t >= db.tonight.at) : [];
+  return { l, two, n: new Map(l.map(x => [x.p, went(x)])), T: [0, 1].map(d => rs.filter(r => r.d === d).length), last: rs.at(-1)?.d ?? null, by: [0, 1].map(d => rs.filter(r => r.d === d).at(-1)?.p) };
+}
+function pickNext(q, after) {
+  let g = q.l; if (q.two) { const [a, b] = q.T; let d = a !== b ? +(b < a) : q.last == null ? g[0].d : 1 - q.last; if (!g.some(x => x.d === d)) d = 1 - d; g = g.filter(x => x.d === d); if (!g.some(x => x.p === after)) after = q.by[d]; }
+  const low = Math.min(...g.map(x => q.n.get(x.p))), at = g.findIndex(x => x.p === after), turn = [...g.slice(at + 1), ...g.slice(0, at + 1)].filter(x => q.n.get(x.p) === low);
+  return (turn.find(x => x.p !== after) || turn[0]).p;
+}
+function nextUp(after) { const q = line_(); return q && pickNext(q, after); }
+/* Everybody coming after the one who's up now, in order. */
+function coming() {
+  const q = line_(), out = []; if (!q || q.l.length < 2) return out; const take = (p, seen) => { const x = q.l.find(x => x.p === p); if (!x) return; q.n.set(p, q.n.get(p) + 1); if (q.two) { if (!seen) q.T[x.d]++; q.last = x.d; q.by[x.d] = p; } };
+  let at = db.up; const o = openRound(); take(at, o?.p === at && o.d != null); for (let i = q.two ? q.l.length : q.l.length - 1; i-- > 0;) { at = pickNext(q, at); out.push(at); take(at); } return out;
+}
 function pickUp(id) { const r = openRound(); if (r && r.p !== id) { const e = endRound(); over = e ? e.id : null; } db.up = id; }
 /* End: the round is over and the next kid is up. One that was open a while with nothing read still counts as that kid's turn. */
 function finish() {
@@ -592,19 +618,21 @@ const light = () => !live.on ? live.state === "busy" ? ["mid", "Wait", "Connecti
   : live.fault ? ["bad", "Wait", FAULT[live.fault][0]] : live.phase === 2 ? ["on", "Ready", "Go ahead and pitch"]
   : live.phase === 5 ? ["bad", "Wait", PH[5]] : ["mid", "Wait", { 0: "Waking up the R10", 1: "Checking the radar", 3: "Reading that hit", 4: "Reading that hit" }[live.phase] || "Checking the R10"];
 const FAULT = { level: ["R10 isn't level", "Set it back to its usual tilt, then tap Reset level while it sits still."], hot: ["R10 is too hot", "Turn it off and let it cool."], radar: ["Radar is getting noise", "Move fans, metal and phones away from in front of it."], unknown: ["R10 reported a problem", "Turn it off and on."] };
-const names = () => { const T = tonight(), gone = lap()?.gone || []; return (T ? T.map(x => player(x.p)) : db.players).map(p => `<button data-up="${p.id}" class="${[db.up === p.id && "up", gone.includes(p.id) && "gone"].filter(Boolean).join(" ")}" aria-pressed="${db.up === p.id}">${gone.includes(p.id) ? `<i aria-label="gone">✓</i>` : ""}${esc(p.name)}</button>`).join(""); };
+const names = () => { const T = tonight(), gone = lap()?.gone || []; return (T ? T.map(x => player(x.p)) : db.players).map(p => `<button data-up="${p.id}" class="${[db.up === p.id && "up", gone.includes(p.id) && "gone"].filter(Boolean).join(" ")}" aria-pressed="${db.up === p.id}">${T && bySides() ? `<i class="sd s${sideIn(p.id)}" aria-label="${SIDES[sideIn(p.id)]} side"></i>` : ""}${gone.includes(p.id) ? `<i aria-label="gone">✓</i>` : ""}${esc(p.name)}</button>`).join(""); };
 /* One row of choices, one of them on. */
 const seg = (key, on, list, name) => `<div class="seg" role="group" aria-label="${name}">${list.map(([k, n]) => `<button type="button" data-${key}="${k}" aria-pressed="${k === on}">${n}</button>`).join("")}</div>`;
 /* Who's up, their round, and what just happened, in one box. */
 function upBox(p) {
   const r = openRound(), L = lap(), mine = r && r.p === p?.id, n = mine ? hitsIn(r).length : 0, u = mayUndo(), done = u && player(u.p), hs = u ? hitsIn(u) : [], g = mine ? r.g : null, d = derbyOn() && p ? turnOf(p.id) : null, b = d && bestTurn(p.id);
-  return `<div class="lab"><b>Who's up</b><span>${L ? `${L.no > 1 ? `Time ${L.no}, ` : ""}${L.gone.length} of ${L.gone.length + L.left.length} gone` : ""}</span><button class="txt" data-act="lineup">Edit</button></div>
+  const nx = coming(), two = bySides(), S = two && score(), at = two && p ? sideIn(p.id) : null;
+  return `${two ? `<div class="vs">${SIDES.map((n, d) => `<div class="s${d}${at === d ? " on" : ""}"><span>${n}</span><b>${S[d]}</b><small>${plural(sideRounds(d).filter(r => r.e).length, "turn", "turns")}${at === d ? ", up now" : ""}</small></div>`).join("")}</div>` : ""}<div class="lab"><b>Who's up</b><span>${two ? "Every base is a point" : L ? `${L.no > 1 ? `Time ${L.no}, ` : ""}${L.gone.length} of ${L.gone.length + L.left.length} gone` : ""}</span><button class="txt" data-act="lineup">Edit</button></div>
   <div class="names${(tonight() || db.players).length > 6 ? " many" : ""}">${names()}</div>
   ${g ? `<div class="count" role="status"><b>${g.b}-${g.s}</b><span>${g.ask ? "Where did that go?" : g.last ? esc(g.last) : "The count"}<small>${g.ask ? "The R10 couldn't tell. Pick one." : gameLine(g)}</small></span>${g.was.length ? `<button class="txt" data-act="gameback">Undo</button>` : ""}</div><div class="keys">${gameKeys(g)}</div>` : ""}
   ${d ? `<div class="trio"><div><b>${d.score}</b><span>this turn</span></div><div><b>${left(d)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>` : ""}
   ${!p ? `<p class="dim">Tap who's up.</p>` : mine ? `<button class="rnd end" data-act="roundend">End ${esc(p.name)}'s round<small>${g ? gameLine(g) : plural(n, "hit", "hits")}</small></button>`
-    : `<div class="go2"><button class="rnd go" data-act="roundstart">Start ${esc(p.name)}'s round</button>${L && L.left.includes(p.id) && L.left.length > 1 ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
-  ${done ? `<div class="did"><span><b>${esc(done.name)}'s round is done</b><small>${[u.g && gameLine(u.g), hs.length && `${plural(hs.length, "hit", "hits")}, top ${r1(Math.max(...hs.map(h => h.mph)))} mph`].filter(Boolean).join(". ")}${hs.length && batOne(hs, done) !== "" ? `. ${esc(cap(batSum(hs, done)))}` : ""}</small></span>${hs.length ? `<button data-act="roundlook">Recap</button>` : ""}<button data-act="roundback">Undo</button></div>${hs.length && batOne(hs, done) === "" ? `<div class="ask"><span>What bat did ${esc(done.name)} use?</span>${batChips(done, null, `${u.s}|${done.id}|${u.id}`)}</div>` : ""}` : ""}
+    : `<div class="go2"><button class="rnd go" data-act="roundstart">Start ${esc(p.name)}'s round</button>${L && (two ? tonight().filter(x => x.d === at).length > 1 : L.left.includes(p.id) && L.left.length > 1) ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
+  ${p && nx.length ? `<div class="soon"><span>Coming up</span><ol>${nx.map(x => `<li${two ? ` class="s${sideIn(x)}"` : ""}>${esc(player(x).name)}</li>`).join("")}</ol></div>` : ""}
+  ${done ? `<div class="did"><span><b>${esc(done.name)}'s round is done</b><small>${[u.g && gameLine(u.g), u.d != null && u.g && `${plural(points(u), "point", "points")} for ${SIDES[u.d]}`, hs.length && `${plural(hs.length, "hit", "hits")}, top ${r1(Math.max(...hs.map(h => h.mph)))} mph`].filter(Boolean).join(". ")}${hs.length && batOne(hs, done) !== "" ? `. ${esc(cap(batSum(hs, done)))}` : ""}</small></span>${hs.length ? `<button data-act="roundlook">Recap</button>` : ""}<button data-act="roundback">Undo</button></div>${hs.length && batOne(hs, done) === "" ? `<div class="ask"><span>What bat did ${esc(done.name)} use?</span>${batChips(done, null, `${u.s}|${done.id}|${u.id}`)}</div>` : ""}` : ""}
   ${p ? `<div class="bats"><span>${esc(p.name)}'s bat</span><button class="txt" data-bats="${p.id}">Edit bats</button></div>${batChips(p, batKey(p, p))}` : ""}`;
 }
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
@@ -621,10 +649,10 @@ function S_home() {
   return `<div class="hero${running() ? " low" : ""}"><h1>Cage <span>Night</span></h1></div>${lightBar()}${troubles()}
   ${firstUp() ? `<!--card--><div class="lab"><b>First, connect the R10</b></div><ol class="how"><li>Close any other app that uses the R10. Only one can have it at a time.</li><li>With the R10 off, hold its button until the light is solid blue.</li><li>Tap the button, pick Approach R10, then tap Pair if your iPhone asks.</li></ol><button class="rnd go" data-act="quick">Connect to the R10</button>` : ""}
   ${!db.players.length ? `<!--card--><div class="lab"><b>${live.on ? "Now add who's hitting" : firstUp() ? "Then add who's hitting" : "Add your hitters first"}</b></div><p class="dim">Names stay on this phone.</p><button class="${firstUp() ? "full" : "rnd go"}" data-act="add">Add a player</button>`
-    : `${running() ? `<!--card--><div class="now"><div class="lab"><b>${MODES[mode()][0]} session running</b></div><p>${p ? `${esc(p.name)} is up${r ? `, ${plural(hitsIn(r).length, "hit", "hits")} so far` : ""}. ` : ""}${L ? `${L.gone.length} of ${L.gone.length + L.left.length} have gone.` : ""}</p><div class="go2"><button class="rnd go" data-tab="hit">Back to hitting</button><button data-act="tv">TV view</button></div><button class="txt full" data-act="nightover">End this session</button></div>` : ""}
+    : `${running() ? `<!--card--><div class="now"><div class="lab"><b>${MODES[mode()][0]} session running</b></div><p>${p ? `${esc(p.name)} is up${r ? `, ${plural(hitsIn(r).length, "hit", "hits")} so far` : ""}. ` : ""}${bySides() ? `${scoreLine()}.` : L ? `${L.gone.length} of ${L.gone.length + L.left.length} have gone.` : ""}</p><div class="go2"><button class="rnd go" data-tab="hit">Back to hitting</button><button data-act="tv">TV view</button></div><button class="txt full" data-act="nightover">End this session</button></div>` : ""}
   <!--open-->${running() ? `<div class="lab"><b>Start a different one</b></div>` : `<div class="go2"><button class="rnd go" data-start="">Start a session</button><button data-act="tv">TV view</button></div>`}
   <div class="modes">${Object.entries(MODES).map(([k, [n, , t]]) => `<button data-start="${k}" class="art ${k}"><b>${n}</b><span>${t}</span></button>`).join("")}</div>
-  ${ended && !running() ? `<!--card--><div class="did plain"><span><b>Session ended</b><small>Every hit is saved.</small></span><button data-act="reopen">Undo</button></div>` : ""}
+  ${ended && !running() ? `<!--card--><div class="did plain"><span><b>Session ended</b><small>${bySides() && score().some(Boolean) ? `${scoreLine().replace(" leads ", " won ")}. ` : ""}Every hit is saved.</small></span><button data-act="reopen">Undo</button></div>` : ""}
   ${s && !running() ? `<!--card--><button class="lastone" data-tab="progress"><span><b>Last session, ${day(s.start)}</b><small>${plural(kids, "hitter", "hitters")}, ${plural(hs.length, "hit", "hits")}</small></span><i>See progress</i></button>${bare ? `<button class="full batgo" data-batnight="${s.id}">Mark their bats<small>${bare === hs.length ? "None of these hits has one yet" : `${plural(bare, "hit has", "hits have")} none yet`}</small></button>` : ""}` : ""}`}`;
 }
 const wrongBat = (p, h) => p?.bat && h?.n ? of(p.id, h.s).filter(x => x.n === h.n && batKey(x, p) !== batKey(p, p)) : [];
@@ -900,6 +928,8 @@ function reelAt(i) { const x = reel?.list[i]; if (!x) return; reel.i = i; const 
 function roundLine(p) { const r = openRound(); if (r && r.p === p.id) { const n = hitsIn(r).length, x = tonight() && nextUp(p.id); return x && x !== p.id ? `${plural(n, "hit", "hits")}. Next: ${esc(player(x).name)}` : `Round ${roundsOf(p.id, r.s || cur()?.id || "-").filter(y => y.id !== r.id).length + 1}, ${plural(n, "hit", "hits")}`; } return tonight() && db.rounds?.some(y => y.e && y.t >= db.tonight.at) ? "Up next" : ""; }
 /* A hitter who's just come up starts with a clean screen, not their last hit from earlier or anybody else's. */
 const newUp = p => { const r = openRound(); return !!p && (r?.p === p.id ? !hitsIn(r).length : roundLine(p) === "Up next"); };
+/* Everybody coming up, on the wall: beside the park when the phone is sideways, under the numbers when it's upright. */
+const deck = (n, cls = "") => { const l = demo ? [] : coming(); return l.length ? `<div class="deck ${cls}"><p>Coming up</p>${l.slice(0, n).map((x, i) => `<span${bySides() ? ` class="s${sideIn(x)}"` : ""}><em>${i + 1}</em>${esc(player(x).name)}</span>`).join("")}</div>` : ""; };
 function S_tv() {
   const p = player(db.up), s = cur(), hs = p && s ? of(p.id, s.id) : [], fresh = newUp(p), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s || {}).ball)) : null, b = board();
   const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = light(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null;
@@ -909,8 +939,8 @@ function S_tv() {
   <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i class="${top ? "long" : ""}">${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample<span> hit</span>" : "Pretend<span> mode</span>"}</i>` : ""}${p && !demo ? openRound()?.p === p.id ? `<button class="rnd" data-act="roundend">End<span> round</span></button>` : `<button class="rnd" data-act="roundstart">Start<span> round</span></button>` : ""}<button data-act="menu" aria-label="Buttons">Menu</button><button data-act="tvoff" aria-label="Leave the TV view">Exit</button></div>
   <div class="rdy ${dot}" role="status"><span class="lamp"></span>${txt}</div>
   <div class="me"><div class="eye">${top ? `No. ${top} of ${reel.of}${demo.bat ? `, ${demo.bat} bat` : ""}` : !demo && p && roundLine(p) || !demo && facts(p) || (p || demo) && "Now hitting" ? !demo && p && roundLine(p) || !demo && facts(p) || "Now hitting" : "Tap to pick"}</div><h2>${demo && !top ? "Sample hitter" : q ? esc(q.name) : "Who's up?"}</h2><div class="ev">${last ? r1(last.mph) : "--"}</div><div class="evl">mph exit velo ${last?.pb ? `<b class="pb">New best!</b>` : ""}</div>
-  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : G ? row(`${G.b}-${G.s}`, "count") + row(gameLine(G).split(",")[0], "this round") : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div></div>
-  ${db.cfg.lb === false ? "" : `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : b).slice(0, 6).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}</div>`}
+  <div class="nums">${row(up ? r0(last.up) + "°" : "--", "launch angle")}${row(up && real(last) ? r0(fly(last).ft) + " ft" : "--", demo && !top ? "our distance" : "distance, est.")}${top ? row(r0(Math.abs(d)) + "°", Math.round(d) === 0 ? "off center" : d < 0 ? "left of center" : "right of center") : demo ? row("213 ft", "other app") + row(r0(Math.abs(d)) + "°", d < 0 ? "left of center" : "right of center") : derbyOn() ? row(g.score, "points this turn") + row(g.done ? "Done" : SWINGS() ? SWINGS() - g.n : g.n, SWINGS() ? "swings left" : "swings") : G ? row(`${G.b}-${G.s}`, "count") + (bySides() ? row(score().join("-"), SIDES.join(", ")) : row(gameLine(G).split(",")[0], "this round")) : menOn() ? (q => row(`${q.h}/${q.ab}`, "vs. fielders") + row(q.hr, q.hr === 1 ? "home run" : "home runs"))(line(hs)) : row(t ? r1(t.top) : "--", "top tonight") + row(ever ? r1(ever.top) : "--", "best ever")}</div>${deck(8, "under")}</div>
+  ${db.cfg.lb === false ? "" : bySides() && tonight() && !demo ? `<div class="lb sides"><h2>The game</h2><div class="vs">${SIDES.map((n, d) => `<div class="s${d}${p && sideIn(p.id) === d ? " on" : ""}"><span>${n}</span><b>${score()[d]}</b></div>`).join("")}</div>${deck(5, "one")}</div>` : `<div class="lb"><h2>${game ? "Target derby" : "Top exit velo"}</h2><p>${game ? "Best turn, points" : (db.cfg.board === "night" ? "Tonight" : "All nights") + ", mph"}${practice ? ", made-up names" : ""}</p>${(game ? ranks() : b).slice(0, coming().length && !demo ? 4 : 6).map((x, i) => `<div class="${(!demo || top) && q && x.p.id === q.id ? "hot" : ""}"><em>${i + 1}</em><span>${esc(x.p.name)}</span><b>${game ? x.top : r1(x.top)}</b></div>`).join("") || `<p>${game ? "No swings yet" : "No hits saved yet"}</p>`}${deck(6)}</div>`}
   <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call" id="call" role="status"></div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button>${top && reel.list.length > 1 ? reel.i < reel.list.length - 1 ? `<button data-act="next">Next</button>` : `<button data-act="reel">Play them all again</button>` : ""}<button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button>${top ? `${reels(reel.p, reel.s, reel.by === "far" ? "hard" : "far").length ? `<button data-act="flipreel">${BY[reel.by === "far" ? "hard" : "far"]}</button>` : ""}<button data-act="reeloff">${reel.live ? "Back to hitting" : "Close"}</button>` : `<button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button>`}</div>` : ""}</div>
   ${G ? `<div class="cnt">${gameKeys(G)}</div>` : ""}
   ${demo ? "" : `<div class="ctl"><div class="strip" role="group" aria-label="Who's up">${names()}</div><div class="big2">${last && drawn(last) ? `<button class="go" data-act="replay">Replay</button>` : ""}${p && s && anyReel(p.id, s.id) ? `<button data-act="reel">Top hits</button>` : ""}${G?.was.length ? `<button data-act="gameback">Take back the last call</button>` : ""}${p ? `<button data-act="batnext">Bat: ${esc(batShort(batKey(p, p), p)) || "not set"}</button>` : ""}${practice ? `<button data-act="fakehit">Pretend swing</button>` : ""}<button data-act="derby">${derbyOn() ? "End derby" : "Target derby"}</button>${G || db.cfg.game ? "" : `<button data-act="men">${menOn() ? "Fielders off" : "Fielders"}</button>`}<button data-act="sample">Sample hit</button><button data-act="view">${view3d ? "From above" : "3D"}</button><button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button><button data-act="tvhelp">Put it on a TV</button></div></div>`}`;
@@ -1249,30 +1279,36 @@ const act = {
   roundbat() { const p = player(db.up), k = batKey(p, p); for (const h of wrongBat(p, p && lastMine(p.id))) giveBat(h, k, p); save(); draw(); },
   batnext() { const p = player(db.up); if (p) { const l = [...batList(p), ""]; giveBat(p, l[(l.indexOf(batKey(p, p)) + 1) % l.length], p); save(); draw(); } },
   roundstart() { if (db.up) { demo = null; startRound(db.up); over = null; save(); draw(); } },
-  roundend() { demo = null; finish(); save(); draw(); if (tvOn) peek(6000); },
+  roundend() { demo = null; finish(); save(); draw(); if (tvOn && !coming().length) peek(6000); },
   roundback() { const r = mayUndo(); if (!r) return; db.rounds = db.rounds.filter(x => x.e); delete r.e; db.up = r.p; over = null; save(); draw(); },
   roundlook() { const r = db.rounds?.find(x => x.id === over); if (r) { prog = "night"; look = r.p; recapAt = topAt = r.s + "#" + r.id; tab = "progress"; draw(); scrollTo(0, 0); } },
   gameback() { gameBack(); save(); draw(); },
   skip() { skipTurn(db.up); db.up = nextUp(db.up) || db.up; save(); draw(); },
   lineup(m) {
-    const now = m == null && tonight(), was = tonight() || []; let md = m || mode(), ids = (now || db.tonight?.who || []).map(x => x.p).filter(player);
-    const html = () => `<h2 class="strip art ${md}">${now ? "Tonight's hitters" : "Start a session"}</h2>${now ? "" : `${seg("kind", md, Object.entries(MODES).map(([k, v]) => [k, v[0]]), "Kind of session")}<p class="dim small">${MODES[md][1]}</p>${md === "game" ? `<div class="bats"><span>Count starts at</span>${seg("strikes", String(strikes0()), [["0", "0-0"], ["1", "0-1"], ["2", "0-2"]], "Count")}</div>` : ""}`}
+    const now = m == null && tonight(), was = tonight() || []; let md = m || mode(), ids = (now || db.tonight?.who || []).map(x => x.p).filter(player), sides = now ? !!db.tonight.sides : db.cfg.sides !== false; const side = new Map((db.tonight?.who || []).map(x => [x.p, x.d]));
+    const two = () => md === "game" && sides && ids.length > 1, count = d => ids.filter(p => side.get(p) === d).length;
+    const deal = () => { for (const p of [...side.keys()]) if (!ids.includes(p)) side.delete(p); for (const p of ids) if (side.get(p) == null) side.set(p, count(1) < count(0) ? 1 : 0); };
+    const html = () => { deal(); const bad = two() && !(count(0) && count(1)); return `<h2 class="strip art ${md}">${now ? "Tonight's hitters" : "Start a session"}</h2>${now ? "" : `${seg("kind", md, Object.entries(MODES).map(([k, v]) => [k, v[0]]), "Kind of session")}<p class="dim small">${MODES[md][1]}</p>${md === "game" ? `<div class="bats"><span>Count starts at</span>${seg("strikes", String(strikes0()), [["0", "0-0"], ["1", "0-1"], ["2", "0-2"]], "Count")}</div>` : ""}`}
       <div class="lab"><b>Who's hitting</b><span>${ids.length ? `${ids.length} picked` : "In batting order"}</span><button type="button" class="txt" data-lin="*">${ids.length && ids.length === db.players.length ? "Clear" : "Everyone"}</button></div>
       <div class="names" id="lin">${db.players.map(p => { const i = ids.indexOf(p.id); return `<button type="button" data-lin="${p.id}" class="${i < 0 ? "" : "up"}" aria-pressed="${i >= 0}">${i < 0 ? "" : `<em>${i + 1}</em>`}${esc(p.name)}</button>`; }).join("")}<button type="button" class="more" data-lin="+">Add new</button></div>
-      <button class="rnd go" ${ids.length ? "" : "disabled"}>${now ? "Save" : `Start ${MODES[md][0].toLowerCase()} session`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
-      <div class="row">${now ? `<button type="button" data-act="nightover">End the session</button>` : ""}<button type="button" data-act="shut">Cancel</button></div>`;
+      ${md === "game" && ids.length > 1 ? `<div class="lab"><b>Sides</b><span>Just for this game</span></div>${seg("sides", sides ? "2" : "0", [["2", "Two sides"], ["0", "No sides"]], "Sides")}` : ""}
+      ${two() ? `<div class="pickside">${SIDES.map((n, d) => `<div class="s${d}"><b>${n}</b>${ids.filter(p => side.get(p) === d).map(p => `<button type="button" data-sides="${p}" aria-label="Move ${esc(player(p).name)} to ${SIDES[1 - d]}">${esc(player(p).name)}</button>`).join("") || "<p>Nobody yet</p>"}</div>`).join("")}</div><div class="lab"><span>${bad ? "Put at least one on each side." : "Tap a name to switch sides."}</span><button type="button" class="txt" data-sides="mix">Mix them up</button></div>${!bad && count(0) !== count(1) ? `<p class="dim small">Uneven is fine. Sides take turns, so the smaller side's kids hit more often.</p>` : ""}` : ""}
+      <button class="rnd go" ${ids.length && !bad ? "" : "disabled"}>${now ? "Save" : `Start ${MODES[md][0].toLowerCase()} session`}</button>${!now && running() ? `<p class="dim small">This ends the session that's running. Every hit is saved.</p>` : ""}
+      <div class="row">${now ? `<button type="button" data-act="nightover">End the session</button>` : ""}<button type="button" data-act="shut">Cancel</button></div>`; };
     const go = () => {
-      if (!ids.length) return;
+      if (!ids.length || two() && !(count(0) && count(1))) return; if (!now && md === "game" && ids.length > 1) db.cfg.sides = sides;
       if (now) {
         const L = lap(); db.tonight = { ...db.tonight, who: ids.map(p => was.find(x => x.p === p) || { p, c: 0 }) };
-        if (L) for (const x of db.tonight.who) if (!was.some(y => y.p === x.p)) x.c = L.no - 1 - (went(x) - x.c);   /* a late arrival joins this time through */
+        const had = db.tonight.sides; if (two()) { db.tonight.sides = 1; for (const x of db.tonight.who) x.d = side.get(x.p); } else delete db.tonight.sides;
+        if (bySides()) { for (const d of [0, 1]) { const l = db.tonight.who.filter(x => x.d === d), old = l.filter(x => was.some(y => y.p === x.p)), low = old.length ? Math.min(...old.map(went)) : 0; for (const x of l) if (!old.includes(x)) x.c += low - went(x); } const o = openRound(); if (o && !had) o.d = sideIn(o.p); }
+        else if (L) for (const x of db.tonight.who) if (!was.some(y => y.p === x.p)) x.c = L.no - 1 - (went(x) - x.c);   /* a late arrival joins this time through */
         if (!openRound() && !ids.includes(db.up)) db.up = nextUp() || ids[0];
-      } else { endRound(); over = null; setMode(md); db.tonight = { at: Date.now(), who: ids.map(p => ({ p, c: 0 })) }; db.up = ids[0]; demo = null; tab = "hit"; }
+      } else { endRound(); over = null; setMode(md); db.tonight = { at: Date.now(), ...(two() ? { sides: 1 } : {}), who: ids.map(p => ({ p, c: 0, ...(two() ? { d: side.get(p) } : {}) })) }; db.up = ids[0]; demo = null; tab = "hit"; }
       save(); shut(); draw(); if (!now) scrollTo(0, 0);
     };
     const show = () => { const f = $("#sheet form"); if (f && f.dataset.lin) f.innerHTML = html(); else { sheet(html(), go); $("#sheet form").dataset.lin = 1; } };
     linPick = (v, k) => {
-      if (k === "kind") md = v; else if (k === "strikes") db.cfg.strikes = +v;
+      if (k === "kind") md = v; else if (k === "sides") { if (v === "2" || v === "0") sides = v === "2"; else if (v === "mix") { const l = ids.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]); l.forEach(([, p], i) => side.set(p, i % 2)); } else side.set(v, 1 - side.get(v)); } else if (k === "strikes") db.cfg.strikes = +v;
       else if (v === "+") return editPlayer(null, "", "", undefined, "", q => { ids.push(q.id); show(); });
       else ids = v === "*" ? ids.length === db.players.length ? [] : [...ids, ...db.players.map(p => p.id).filter(p => !ids.includes(p))] : ids.includes(v) ? ids.filter(x => x !== v) : [...ids, v]; show();
     }; show();
@@ -1287,7 +1323,7 @@ const act = {
     if (!framed) try { document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation.lock("landscape")).catch(() => {}); } catch (e) {}
   },
   tvhelp() {
-    sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
+    sheet(`<h2 style="margin-top:0">Put it on a TV</h2>${framed ? `<p>This is only a preview. Do this from Cage Night itself, open in Chrome.</p>` : ""}${isApple ? `<ol class="how"><li>Put the iPhone and the TV on the same Wi-Fi. The TV needs AirPlay, which most newer smart TVs have in their settings.</li><li>Swipe down from the top right corner, tap Screen Mirroring, and pick the TV.</li><li>Come back to Bluefy, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li><li>For crowd noise, take the iPhone off silent and turn it up.</li></ol>` : `<ol class="how"><li>Put the phone and the TV on the same Wi-Fi.</li><li>Open the Google Home app. Press and hold your TV, tap Cast, then Cast my screen. If it stops there, turn on the microphone permission for Google Play Services.</li><li>Come back to Cage Night in Chrome, tap TV view and turn the phone sideways. The TV shows what your phone shows.</li></ol><p class="dim small">With a Samsung TV, Smart View in the phone's quick settings does the same. Tap TV view first, then start Smart View.</p>`}<p class="dim">Tap the screen to bring the buttons back. They hide after a few seconds.</p>${btns("Got it")}`, shut);
   },
   recapcopy() { const p = player(look), at = p && recapNight(p.id), c = at && recap(p.id, at); if (c) copy(recapText(c, sess(at)), "Copied. Paste it into a text or a note."); },
   leave() { leaving = true; r10?.disconnect(); shut(); history.back(); setTimeout(() => leaving = false, 600); },
@@ -1330,7 +1366,7 @@ const act = {
   }
 };
 document.addEventListener("click", e => {
-  if (tvOn && e.target.closest("#tv")) { const b = e.target.closest("button"); if (b ? b.dataset.up || b.dataset.act === "menu" && $("#tv").classList.contains("show") : $("#tv").classList.contains("show")) tuck(); else peek(); }
+  if (tvOn && e.target.closest("#tv")) { const b = e.target.closest("button"), out = $("#tv").classList.contains("show"); if (b && (b.closest(".cnt") || b.classList.contains("rnd"))) { if (out) tuck(); } else if (b ? b.dataset.up || b.dataset.act === "menu" && out : out) tuck(); else peek(); }
   const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; quick = false; sure = null; draw(); scrollTo(0, 0); }
   else if (d.up) { demo = null; pickUp(d.up); live.miss = null; save(); draw(); }
@@ -1351,6 +1387,7 @@ document.addEventListener("click", e => {
   else if (d.by) { topBy = d.by; draw(); }
   else if (d.top) { const hit = tab === "hit", p = hit ? db.up : look, s = hit ? cur()?.id : topNight(p); if (p && s) startReel(p, s, d.top === "all" ? null : d.top); }
   else if (d.lin) linPick(d.lin);
+  else if (d.sides) linPick(d.sides, "sides");
   else if (d.kind) linPick(d.kind, "kind");
   else if (d.strikes) linPick(d.strikes, "strikes");
   else if (d.start != null) act.lineup(d.start);
@@ -1452,5 +1489,5 @@ if (framed) act.sample();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
