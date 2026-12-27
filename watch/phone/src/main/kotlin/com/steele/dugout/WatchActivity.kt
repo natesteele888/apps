@@ -187,7 +187,7 @@ class WatchActivity : ComponentActivity() {
                     val rel = WatchInstaller.newest(app)
                     say("Connecting to the watch at $host. If the watch asks to allow debugging, tick Always allow and tap OK.")
                     val (have, about) = try {
-                        WatchInstaller.connect(this@WatchActivity, host, port).use { WatchPush.version(it, app.pkg) to WatchPush.about(it) }
+                        WatchInstaller.withWatch(this@WatchActivity, host, port) { WatchPush.version(it, app.pkg) to WatchPush.about(it) }
                     } catch (e: Exception) {
                         return@withContext "Couldn't reach the watch at $host:$port. Check that Debug over Wi-Fi is still on and shows that address, and that the phone is on the same Wi-Fi as the watch."
                     }
@@ -195,11 +195,12 @@ class WatchActivity : ComponentActivity() {
                     val apk = WatchInstaller.fetch(this@WatchActivity, app, rel) { pct -> say("Downloading watch build ${rel.version}… $pct%") }
                     say("Sending it to the watch… keep the watch close and awake.")
                     val tries = try {
-                        WatchInstaller.connectToInstall(this@WatchActivity, host, port).use { d ->
-                            WatchPush.install(d, apk, app.pkg, rel.version.toLong(), about.sdk) { pct ->
-                                say(if (pct < 100) "Sending it to the watch… $pct%. Keep the watch close and awake." else "Installing on the watch… an older watch can take a few minutes. Keep it awake, on its charger if you can.")
-                            }
+                        val all = apk.length().coerceAtLeast(1); var shown = -1
+                        val sent = { bytes: Long ->
+                            val pct = (bytes * 100 / all).toInt().coerceAtMost(100)
+                            if (pct != shown) { shown = pct; say(if (pct < 100) "Sending it to the watch… $pct%. Keep the watch close and awake." else "Installing on the watch… an older watch can take a few minutes. Keep it awake, on its charger if you can.") }
                         }
+                        WatchInstaller.withWatch(this@WatchActivity, host, port, patient = true, sent = sent) { WatchPush.install(it, apk, app.pkg, rel.version.toLong(), about.sdk) }
                     } finally { apk.delete() }
                     if (tries.last().answer != null) return@withContext WatchPush.explain(app.label, about, tries)
                     "Done. ${app.label} on the watch is now version ${rel.version}. Open ${app.open} on the watch."

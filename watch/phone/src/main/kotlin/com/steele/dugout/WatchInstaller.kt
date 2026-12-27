@@ -58,10 +58,15 @@ object WatchInstaller {
         return AdbKeyPair.read(priv, pub)
     }
 
-    /** connects to the watch; the first time, the watch asks to allow this phone, so there is a minute to answer */
-    fun connect(c: Context, host: String, port: Int): Dadb = Dadb.create(host, port, keyPair(c), 8_000, 90_000)
-    /** the same, with time for an old watch to install: it can go quiet for minutes while it gets an app ready */
-    fun connectToInstall(c: Context, host: String, port: Int): Dadb = Dadb.create(host, port, keyPair(c), 8_000, 8 * 60_000)
+    /**
+     * Talks to the watch and hangs up after. The first time, the watch asks to allow this phone, so there is time to
+     * answer; [patient] is for installing, when an old watch can go quiet for minutes while it gets an app ready.
+     */
+    fun <T> withWatch(c: Context, host: String, port: Int, patient: Boolean = false, sent: ((Long) -> Unit)? = null, go: (Dadb) -> T): T =
+        WatchWire(host, port).use { wire ->
+            wire.onSent = sent
+            wire.dadb(keyPair(c), if (patient) 8 * 60_000 else 90_000).use(go)
+        }
 
     /** the newest published watch build */
     fun newest(app: WatchApp): Updates.Release {
