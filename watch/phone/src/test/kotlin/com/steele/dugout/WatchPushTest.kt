@@ -76,16 +76,14 @@ class WatchPushTest {
 
     private val bytes = ByteArray(150_000) { (it * 7).toByte() }
     private val apk = File.createTempFile("app", ".apk").apply { writeBytes(bytes); deleteOnExit() }
-    private fun go(w: Watch, sdk: Int, sent: (Int) -> Unit = {}) = WatchPush.install(w, apk, "com.example.app", 9, sdk, sent)
+    private fun go(w: Watch, sdk: Int) = WatchPush.install(w, apk, "com.example.app", 9, sdk)
 
     @Test fun anOldWatchGetsACopyFirst() {
         val w = Watch(stream = "", pm = "\tpkg: /data/local/tmp/dugout-install.apk\nSuccess\n")
-        val pcts = mutableListOf<Int>()
-        val tries = go(w, 26) { pcts += it }
+        val tries = go(w, 26)
         assertEquals(listOf(WatchPush.Try("copy", null)), tries)
         assertFalse("never streamed", w.asked.any { it.startsWith("exec:") })
         assertTrue("the copy is cleaned up", w.files.isEmpty())
-        assertEquals(100, pcts.last()); assertEquals(pcts.sorted(), pcts)
         assertFalse(w.asked.any { "uninstall" in it })
     }
 
