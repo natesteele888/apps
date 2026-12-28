@@ -161,7 +161,7 @@ const openRound = () => { const r = db.rounds?.at(-1); return r && !r.e ? r : nu
 let linPick = () => {};
 let over = null;   /* the round that just ended, for as long as that can be undone */
 function endRound(at = Date.now()) { const r = openRound(); if (!r) return null; if (!hitsIn(r).length && !r.g?.ab.length) { db.rounds = db.rounds.filter(x => x !== r); return null; } r.e = at; setTimeout(() => touch(300), 12500); return r; }
-function startRound(p) { endRound(); const d = bySides() ? sideIn(p) : null, r = { id: uid(), p, s: null, t: Date.now(), ...(d == null ? {} : { d }), ...(db.cfg.game && !derbyOn() ? { g: { b: 0, s: strikes0(), ab: [], was: [], ask: null } } : {}), ...(ripkenOn() ? { k: turnOf(p).k + (swingsOf(p).length ? 1 : 0), c: { on: Date.now(), used: 0, outs: derby().outs ?? 1, secs: derby().secs ?? 90 } } : {}) }; db.rounds = [...(db.rounds || []), r]; return r; }
+function startRound(p) { endRound(); const st = stationsOn() && db.cfg.stations !== false ? stationed(p) : 0, d = bySides() ? sideIn(p) : null, r = { id: uid(), p, s: null, t: Date.now(), ...(d == null ? {} : { d }), ...(st ? { st } : {}), ...(db.cfg.game && !derbyOn() ? { g: { b: 0, s: strikes0(), ab: [], was: [], ask: null } } : {}), ...(ripkenOn() ? { k: turnOf(p).k + (swingsOf(p).length ? 1 : 0), c: { on: Date.now(), used: 0, outs: derby().outs ?? 1, secs: derby().secs ?? 90 } } : {}) }; db.rounds = [...(db.rounds || []), r]; return r; }
 /* A ball already on its way when End was tapped, or another hitter picked, still belongs to the round it was hit in. */
 function roundFor(who, s) {
   const r = openRound(), was = [...(db.rounds || [])].reverse().find(x => x.e); if (r && r.p === who && (!r.s || r.s === s.id)) { r.s = s.id; return r.id; }
@@ -755,6 +755,19 @@ const FAULT = { level: ["R10 isn't level", "Set it back to its usual tilt, then 
 const names = () => { const T = tonight(), gone = lap()?.gone || []; return (T ? T.map(x => player(x.p)) : db.players).map(p => `<button data-up="${p.id}" class="${[db.up === p.id && "up", gone.includes(p.id) && "gone"].filter(Boolean).join(" ")}" aria-pressed="${db.up === p.id}">${T && bySides() ? `<i class="sd s${sideIn(p.id)}" aria-label="${SIDES[sideIn(p.id)]} side"></i>` : ""}${gone.includes(p.id) ? `<i aria-label="gone">✓</i>` : ""}${esc(p.name)}</button>`).join(""); };
 /* One row of choices, one of them on. */
 const seg = (key, on, list, name) => `<div class="seg" role="group" aria-label="${name}">${list.map(([k, n]) => `<button type="button" data-${key}="${k}" aria-pressed="${k === on}">${n}</button>`).join("")}</div>`;
+/* ---------- stations ----------
+   In a bucket session a kid works four stations before stepping in. The coach taps each one off, and they start fresh after every round.
+   It never holds anything up: Start works either way. What was done is kept with the round, only as a record. */
+const STATIONS = [["Front hand", "little bat"], ["Back hand", "little bat"], ["Heavy", "bat or balls"], ["Soft toss", ""]];
+const stationsOn = () => mode() === "bucket" && !!tonight(), rounds_ = p => (db.rounds || []).filter(r => r.e && r.p === p && r.t >= db.tonight.at).length;
+const stationed = p => { const x = tonight()?.find(x => x.p === p); return x?.st && x.st[0] === rounds_(p) ? x.st[1] : 0; }, togo = p => STATIONS.filter((_, i) => !(stationed(p) >> i & 1)).length;
+function stationTap(p, i) { if (p === "off" || p === "on") db.cfg.stations = p === "on"; else { const x = tonight()?.find(x => x.p === p); if (!x) return; x.st = [rounds_(p), stationed(p) ^ 1 << i]; } save(); draw(); }
+function stationBox() {
+  if (!stationsOn()) return ""; if (db.cfg.stations === false) return `<!--card--><div class="lab stoff"><b>Stations</b><span>Off</span><button class="txt" data-stn="on">Turn on</button></div>`;
+  const up = openRound()?.p, order = [db.up, ...coming()].filter((p, i, l) => player(p) && l.indexOf(p) === i && p !== up), all = [...order, ...tonight().map(x => x.p).filter(p => !order.includes(p) && p !== up)], ok = all.filter(p => !togo(p)).length;
+  return `<!--card--><div class="lab"><b>Stations</b><span>${ok} of ${all.length} ready</span></div>
+  <div class="stn"><p><span></span>${STATIONS.map(([a, b]) => `<span><b>${a}</b>${b}</span>`).join("")}</p>${all.map(p => { const n = esc(player(p).name), v = stationed(p); return `<div class="${togo(p) ? "" : "ok"}"><b>${n}${togo(p) ? "" : `<small>Ready</small>`}</b>${STATIONS.map(([a, b], i) => `<button data-stn="${p}|${i}" aria-pressed="${!!(v >> i & 1)}" aria-label="${n}, ${a}${b ? ", " + b : ""}">${v >> i & 1 ? "✓" : i + 1}</button>`).join("")}</div>`; }).join("")}</div><button class="txt" data-stn="off">Turn stations off</button>`;
+}
 /* Who's up, their round, and what just happened, in one box. */
 function upBox(p) {
   const r = openRound(), L = lap(), mine = r && r.p === p?.id, n = mine ? hitsIn(r).length : 0, u = mayUndo(), done = u && player(u.p), hs = u ? hitsIn(u) : [], g = mine ? r.g : null, d = derbyOn() && p ? turnOf(p.id) : null, b = d && bestTurn(p.id), K = mine && clocked();
@@ -764,9 +777,9 @@ function upBox(p) {
   ${g ? `<div class="count" role="status"><b>${g.b}-${g.s}</b>${runnersOn() ? diamond(basesNow(g)) : ""}<span>${g.ask ? "Where did that go?" : g.last ? esc(g.last) : "The count"}<small>${g.ask ? "The R10 couldn't tell. Pick one." : gameLine(g)}</small></span>${g.was.length ? `<button class="txt" data-act="gameback">Undo</button>` : ""}</div><div class="keys">${gameKeys(g)}</div>` : ""}
   ${K ? `<div class="count clkr" role="timer"><span class="clkk" data-clk="${clockLook(K)}">${clockBox(K)}</span><div class="keys one">${clockKeys(K)}</div></div>` : ""}${d ? `<div class="trio"><div><b>${d.score}</b><span>${unit(d.score)}</span></div><div><b>${left(d)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>` : ""}
   ${!p ? `<p class="dim">Tap who's up.</p>` : mine ? `<button class="rnd end" data-act="roundend">End ${esc(p.name)}'s round<small>${g ? gameLine(g) : plural(n, "hit", "hits")}</small></button>`
-    : `<div class="go2"><button class="rnd go" data-act="roundstart">Start ${esc(p.name)}'s ${ripkenOn() ? "clock" : "round"}</button>${L && (two ? tonight().filter(x => x.d === at).length > 1 : L.left.includes(p.id) && L.left.length > 1) ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
+    : `<div class="go2"><button class="rnd ${stationsOn() && db.cfg.stations !== false && togo(p.id) ? "soonest" : "go"}" data-act="roundstart">Start ${esc(p.name)}'s ${ripkenOn() ? "clock" : "round"}${stationsOn() && db.cfg.stations !== false && togo(p.id) ? `<small>${plural(togo(p.id), "station", "stations")} to go, or start now</small>` : ""}</button>${L && (two ? tonight().filter(x => x.d === at).length > 1 : L.left.includes(p.id) && L.left.length > 1) ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
   ${p && nx.length ? `<div class="soon"><span>Coming up</span><ol>${nx.map(x => `<li${two ? ` class="s${sideIn(x)}"` : ""}>${esc(player(x).name)}</li>`).join("")}</ol></div>` : ""}
-  ${done ? `<div class="did"><span><b>${esc(done.name)}'s round is done</b><small>${[u.g && gameLine(u.g), u.d != null && u.g && `${plural(points(u), "point", "points")} for ${SIDES[u.d]}`, hs.length && `${plural(hs.length, "hit", "hits")}, top ${r1(Math.max(...hs.map(h => h.mph)))} mph`].filter(Boolean).join(". ")}${hs.length && batOne(hs, done) !== "" ? `. ${esc(cap(batSum(hs, done)))}` : ""}</small></span>${hs.length ? `<button data-act="roundlook">Recap</button>` : ""}<button data-act="roundback">Undo</button></div>${hs.length && batOne(hs, done) === "" ? `<div class="ask"><span>What bat did ${esc(done.name)} use?</span>${batChips(done, null, `${u.s}|${done.id}|${u.id}`)}</div>` : ""}` : ""}
+  ${done ? `<div class="did"><span><b>${esc(done.name)}'s round is done</b><small>${[u.g && gameLine(u.g), u.d != null && u.g && `${plural(points(u), "point", "points")} for ${SIDES[u.d]}`, hs.length && `${plural(hs.length, "hit", "hits")}, top ${r1(Math.max(...hs.map(h => h.mph)))} mph`].filter(Boolean).join(". ")}${hs.length && batOne(hs, done) !== "" ? `. ${esc(cap(batSum(hs, done)))}` : ""}</small></span>${hs.length ? `<button data-act="roundlook">Recap</button>` : ""}<button data-act="roundback">Undo</button>${hs.length && done.web && mayText() ? `<button class="tell" data-parent="${done.id}|${pageDay(u.s, u.t)}">Text ${esc(done.name)}'s parent</button>` : ""}</div>${hs.length && batOne(hs, done) === "" ? `<div class="ask"><span>What bat did ${esc(done.name)} use?</span>${batChips(done, null, `${u.s}|${done.id}|${u.id}`)}</div>` : ""}` : ""}
   ${p ? `<div class="bats"><span>${esc(p.name)}'s bat</span><button class="txt" data-bats="${p.id}">Edit bats</button></div>${batChips(p, batKey(p, p))}` : ""}`;
 }
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
@@ -789,13 +802,14 @@ function S_home() {
   <div class="modes">${Object.entries(MODES).map(([k, [n, , t]]) => `<button data-start="${k}" class="art ${k}"><b>${n}</b><span>${t}</span></button>`).join("")}</div>
   <!--card-->${parkRow()}
   ${ended && !running() ? `<!--card--><div class="did plain"><span><b>Session ended</b><small>${bySides() && score().some(Boolean) ? `${scoreLine().replace(" leads ", " won ")}. ` : ""}Every hit is saved.</small></span><button data-act="reopen">Undo</button></div>` : ""}
-  ${s && !running() ? `<!--card--><button class="lastone" data-tab="progress"><span><b>Last session, ${day(s.start)}</b><small>${plural(kids, "hitter", "hitters")}, ${plural(hs.length, "hit", "hits")}${s.temp ? `, ${s.temp}° in the cage` : ""}</small></span><i>See progress</i></button>${bare ? `<button class="full batgo" data-batnight="${s.id}">Mark their bats<small>${bare === hs.length ? "None of these hits has one yet" : `${plural(bare, "hit has", "hits have")} none yet`}</small></button>` : ""}` : ""}`}`;
+  ${s && !running() ? `<!--card--><button class="lastone" data-tab="progress"><span><b>Last session, ${day(s.start)}</b><small>${plural(kids, "hitter", "hitters")}, ${plural(hs.length, "hit", "hits")}${s.temp ? `, ${s.temp}° in the cage` : ""}</small></span><i>See progress</i></button>${mayText() ? `<button class="full batgo" data-parent="|${pageDay(s.id)}">Text the parents<small>Each kid's own stats, one text at a time</small></button>` : ""}${bare ? `<button class="full batgo" data-batnight="${s.id}">Mark their bats<small>${bare === hs.length ? "None of these hits has one yet" : `${plural(bare, "hit has", "hits have")} none yet`}</small></button>` : ""}` : ""}`}`;
 }
 const wrongBat = (p, h) => p?.bat && h?.n ? of(p.id, h.s).filter(x => x.n === h.n && batKey(x, p) !== batKey(p, p)) : [];
 function S_hit() {
   const p = player(db.up), s = cur(), mine = p && s ? of(p.id, s.id) : [], t = sum(mine), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, was = p && !newUp(p) && lastMine(p.id), h = was && s && was.s === s.id ? was : null, stat = (b, n) => `<div><b>${b}</b><span>${n}</span></div>`;
   return `<header><button class="back" data-tab="home">Home</button><h1>${MODES[mode()][0]}</h1><button data-act="tv">TV view</button></header>${lightBar()}${troubles()}
   <!--card-->${upBox(p)}
+  ${stationBox()}
   ${p ? `<!--card--><section class="last"><div class="lab"><b>${esc(p.name)}'s last hit</b>${h?.pb ? `<span class="best">New best!</span>` : h ? "" : `<span>Waiting for the first one</span>`}</div>
   ${h ? `<div class="hit1"><div class="big">${r1(h.mph)}<small>mph</small></div>${drawn(h) ? callLine(h) : ""}</div>
   <div class="trio">${stat(h.up == null ? "--" : r0(h.up) + "°", kind(h.up) || "launch angle")}${stat(h.up != null && real(h) ? r0(fly(h).ft) + " ft" : "--", "est. carry")}${stat(where(h), "direction")}</div>
@@ -870,7 +884,7 @@ function recapBox(p) {
     : `<div class="ask"><span>${marks > 1 ? "Bats" : "Bat"}: <b>${esc(batSum(hs, p))}</b></span><button class="txt" data-batnight="${sid}">Mark by bucket</button>${marks > 1 ? "" : batChips(p, batOne(hs, p), `${sid}|${p.id}|${nid || "*"}`)}</div>`;
   const most = Math.max(1, ...c.kinds.map(k => k[1])), bars = c.angles ? `<div class="kinds">${c.kinds.map(([k, q]) => `<span>${k}</span><i><em style="width:${q / most * 100}%"></em></i><b>${q}</b>`).join("")}</div>` : "";
   const warm = ownNight(sess(sid)) ? `<p class="deg"><span>Cage temperature: <b>${sess(sid).temp ? `${sess(sid).temp}°` : "not marked"}</b></span><button class="txt" data-temp="${sid}">${sess(sid).temp ? "Change" : "Add"}</button></p>` : "";
-  return `<h2>How ${esc(p.name)} did</h2>${pick}${facts}${warm}${bat}${c.early ? `<p>${plural(FEW - c.n, "more hit", "more hits")} and this says how it went.</p>` : `${bars}<h3>What went well</h3><ul class="well">${c.well.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Against ${esc(p.name)}'s own past ${at.includes("#") ? "rounds" : "nights"}</h3><p>${esc(c.past)}</p><h3>One thing to work on</h3><p>${esc(c.work)}</p>${c.goal ? `<p class="goal"><b>Goal for next time</b>${esc(c.goal)}</p>` : ""}<div class="row"><button data-act="recapcopy">Copy this recap</button></div>`}`;
+  return `<h2>How ${esc(p.name)} did</h2>${pick}${facts}${warm}${bat}${c.early ? `<p>${plural(FEW - c.n, "more hit", "more hits")} and this says how it went.</p>` : `${bars}<h3>What went well</h3><ul class="well">${c.well.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Against ${esc(p.name)}'s own past ${at.includes("#") ? "rounds" : "nights"}</h3><p>${esc(c.past)}</p><h3>One thing to work on</h3><p>${esc(c.work)}</p>${c.goal ? `<p class="goal"><b>Goal for next time</b>${esc(c.goal)}</p>` : ""}<div class="row"><button data-act="recapcopy">Copy this recap</button></div>`}${mayText() ? `<button class="full${p.web ? " go" : ""}" data-parent="${p.id}|${pageDay(sid)}">${p.web ? `Text ${esc(p.name)}'s stats to a parent` : `Ask ${esc(p.name)}'s parent about sharing these`}</button>` : ""}`;
 }
 /* ---------- the kind of hitter ----------
    Every hit a kid has with one ball, read together. It says how many hits it rests on, and calls itself a first look until there are
@@ -1026,13 +1040,22 @@ const PARKHOOKS = {
   build() { if (!want3d()) return null; if (P3.state === "ready" && P3.built !== parkKey() || P3.state === "none") load3d(); return P3.state === "ready" ? { cv: P3.cv, park: P3.park, dpr: DETAIL[P3.level][0], part: DETAIL[P3.level][1] } : P3.state === "broken" ? null : 0; }
 };
 /* Kids' own pages live in cards.js, which loads the first time Setup opens. Nothing here waits on it. */
-let cardsAt = 0;
+let cardsAt = 0, cardsThen = null;
 function cardsBox() {
   if (guest()) return "";   // the kids' online pages belong to the owner's account
   if (practice || framed) return `<h2>Kids' own pages</h2><p class="dim">Each kid gets a card and a PIN to see only their own hits. ${practice ? "Turn pretend mode off to set it up." : "Set it up in Cage Night itself."}</p>`;
-  if (window.CageCards) return CageCards.html();
-  if (!cardsAt) { cardsAt = 1; const s = document.createElement("script"); s.src = "cards.js"; s.onload = () => { CageCards.start({ db: () => db, save, draw, sheet, shut, btns, say, copy, share, esc, $, log, of: pid => of(pid), date: h => new Date((sess(h.s) || {}).start || h.t).toLocaleDateString("en-CA"), side: dir, feet: h => h.up != null && real(h) ? fly(h).ft : null, live: liveFor }); cardsAt = 2; if (tab === "setup") draw(); }; s.onerror = () => { cardsAt = 3; if (tab === "setup") draw(); }; document.head.appendChild(s); }
+  if (window.CageCards) return CageCards.html(); getCards();
   return `<h2>Kids' own pages</h2><p class="dim">${cardsAt === 3 ? "This part needs a signal the first time. Close Cage Night and open it again once you have one." : "Loading..."}</p>`;
+}
+/* The text for parents is made there too. Offered once a parent has said yes; the coach sends it, never the app. */
+const pageDay = (sid, t) => new Date((sess(sid) || {}).start || t).toLocaleDateString("en-CA"), mayText = () => !guest() && !practice && !framed;
+function textParents(pid, day) {
+  const go = () => pid ? CageCards.text(pid, day) : CageCards.list(day); if (window.CageCards) return go();
+  sheet(`<p>One second.</p>${btns("Close")}`, shut); getCards(ok => $("#sheet").hidden ? 0 : ok ? go() : say("This part needs a signal the first time. Try again once you have one."));
+}
+function getCards(then) {
+  if (cardsAt === 3 && then) cardsAt = 0; if (then) cardsThen = then;
+  if (!cardsAt) { cardsAt = 1; const s = document.createElement("script"); s.src = "cards.js"; s.onload = () => { CageCards.start({ db: () => db, save, draw, sheet, shut, btns, say, copy, share, esc, $, log, of: pid => of(pid), date: h => new Date((sess(h.s) || {}).start || h.t).toLocaleDateString("en-CA"), side: dir, feet: h => h.up != null && real(h) ? fly(h).ft : null, live: liveFor }); cardsAt = 2; if (tab === "setup") draw(); cardsThen?.(true); cardsThen = null; }; s.onerror = () => { cardsAt = 3; if (tab === "setup") draw(); cardsThen?.(false); cardsThen = null; }; document.head.appendChild(s); }
 }
 const iSteps = () => `<h2>First time on an iPhone</h2><ol class="how">${isApple && canBT ? "" : `<li>Open Cage Night in Safari and sign in. It gets you Bluefy, a free browser, and opens itself there. Safari and Chrome on an iPhone don't let a page use Bluetooth.</li><li>Tap Allow when it asks for Bluetooth.</li>`}<li>In the iPhone's Settings, open Display & Brightness, Auto-Lock, and pick Never for the night, so the screen stays on.</li></ol><h2>Every time on an iPhone</h2><ol class="how"><li>${HOLD}</li><li>Stand the R10 6 to 8 feet behind the hitter, at waist height, tipped back about 10 degrees, with its red line pointing where the pitcher would stand.</li><li>With the R10 off, hold its button until the light is solid blue.</li><li>Tap Connect, pick Approach R10, and tap Pair if the iPhone asks.</li><li>Keep Bluefy on the screen. Going to another app can drop the R10.</li></ol><p class="dim">Nobody has tried a real R10 on an iPhone here yet, so keep the other app handy the first night.</p>`;
 /* Setup is long, so all but the everyday parts are folded. What's open stays open while the screen redraws itself. */
@@ -1687,6 +1710,8 @@ document.addEventListener("click", e => {
   else if (d.strikes) linPick(d.strikes, "strikes");
   else if (d.start != null) act.lineup(d.start);
   else if (d.game) { gameTap(d.game); save(); draw(); }
+  else if (d.parent) textParents(...d.parent.split("|"));
+  else if (d.stn) stationTap(...d.stn.split("|"));
   else if (d.card) window.CageCards?.tap(d.card);
   else if (d.board) { db.cfg.board = d.board; save(); draw(); }
   else if (d.edit) editPlayer(d.edit);
