@@ -156,12 +156,12 @@ const tag = (h, p) => { for (const k of ["bat", "age"]) p?.[k] ? h[k] = p[k] : d
 /* ---------- rounds ----------
    A round is one hitter's bucket: Start, hit, End. Nothing depends on anybody remembering: the first hit starts one, picking another
    hitter ends it, and one that's gone quiet for ten minutes ends by itself. A round with no hits never existed. r: { id, p, s, t, e } */
-const QUIET = 6e5, LATE = 8000;
+const QUIET = 6e5, LATE = 8000, HELD = 2000;
 const openRound = () => { const r = db.rounds?.at(-1); return r && !r.e ? r : null; }, hitsIn = r => db.hits.filter(h => h.n === r.id);
 let linPick = () => {};
 let over = null;   /* the round that just ended, for as long as that can be undone */
 function endRound(at = Date.now()) { const r = openRound(); if (!r) return null; if (!hitsIn(r).length && !r.g?.ab.length) { db.rounds = db.rounds.filter(x => x !== r); return null; } r.e = at; setTimeout(() => touch(300), 12500); return r; }
-function startRound(p) { endRound(); const st = stationsOn() && db.cfg.stations !== false ? stationed(p) : 0, d = bySides() ? sideIn(p) : null, r = { id: uid(), p, s: null, t: Date.now(), ...(d == null ? {} : { d }), ...(st ? { st } : {}), ...(db.cfg.game && !derbyOn() ? { g: { b: 0, s: strikes0(), ab: [], was: [], ask: null } } : {}), ...(ripkenOn() ? { k: turnOf(p).k + (swingsOf(p).length ? 1 : 0), c: { on: Date.now(), used: 0, outs: derby().outs ?? 1, secs: derby().secs ?? 90 } } : {}) }; db.rounds = [...(db.rounds || []), r]; return r; }
+function startRound(p) { endRound(); const st = stnOn() ? stns().filter(x => stationed(p).includes(x.id)).map(x => x.n) : [], d = bySides() ? sideIn(p) : null, r = { id: uid(), p, s: null, t: Date.now(), ...(d == null ? {} : { d }), ...(st.length ? { st } : {}), ...(db.cfg.game && !derbyOn() ? { g: { b: 0, s: strikes0(), ab: [], was: [], ask: null } } : {}), ...(ripkenOn() ? { k: turnOf(p).k + (swingsOf(p).length ? 1 : 0), c: { on: Date.now(), used: 0, outs: derby().outs ?? 1, secs: derby().secs ?? 90 } } : {}) }; db.rounds = [...(db.rounds || []), r]; return r; }
 /* A ball already on its way when End was tapped, or another hitter picked, still belongs to the round it was hit in. */
 function roundFor(who, s) {
   const r = openRound(), was = [...(db.rounds || [])].reverse().find(x => x.e); if (r && r.p === who && (!r.s || r.s === s.id)) { r.s = s.id; return r.id; }
@@ -256,6 +256,55 @@ function finish() {
   const r = openRound(); if (!r) return; const e = endRound(); over = e ? e.id : null;
   if (!e && Date.now() - r.t > 6e4) skipTurn(r.p); db.up = nextUp(r.p) || db.up;
 }
+/* The night's kids as the list shows them: whoever is up, then the rest in the order they'll come. */
+function order() {
+  const l = tonight(); if (!l) return []; const ids = l.map(x => x.p), at = ids.indexOf(db.up), first = at < 0 ? [] : [db.up];
+  if (bySides()) { const c = coming().filter((p, i, a) => p !== db.up && a.indexOf(p) === i); return [...first, ...c, ...ids.filter(p => p !== db.up && !c.includes(p))]; }
+  const n = new Map(l.map(x => [x.p, went(x)])); return [...first, ...[...ids.slice(at + 1), ...ids.slice(0, Math.max(0, at))].sort((a, b) => n.get(a) - n.get(b))];
+}
+function setOrder(N) {
+  if (bySides()) { const by = line_().by; for (const d of [1, 0]) if (by[d] && by[d] !== N[0] && N.includes(by[d])) N = [N[0], by[d], ...N.slice(1).filter(p => p !== by[d])]; }   /* the last one up on a side is where that side's order starts from */
+  const w = db.tonight.who; db.tonight.who = [...N.map(p => w.find(x => x.p === p)), ...w.filter(x => !N.includes(x.p))];
+}
+/* Puts one kid somewhere else in the list. Turns already taken stay as they are; where they land only says whether they still go this time (below: dropped under "Gone this time"). */
+function place(p, to, below) {
+  const o = order(), from = o.indexOf(p), r = openRound(); if (from < 0 || r && !from) return false; to = Math.max(r ? 1 : 0, Math.min(o.length - 1, to));
+  const N = o.filter(x => x !== p); N.splice(to, 0, p); const l = tonight(), at = q => l.find(x => x.p === q), x = at(p), two = bySides(), near = a => a.find(q => !two || at(q).d === x.d);
+  if (to) {
+    const low = Math.min(...l.map(went)), a = near(N.slice(1, to).reverse()), b = near(N.slice(to + 1)); let lo = a ? went(at(a)) : -Infinity, hi = b ? went(at(b)) : Infinity;
+    if (!two && below === true) lo = Math.max(lo, low + 1); if (!two && below === false) hi = Math.min(hi, low);
+    const n = went(x); x.c += Math.max(lo, Math.min(hi, n)) - n;
+  }
+  if (!r) db.up = N[0]; setOrder(N); save(); return true;
+}
+/* A tap on a name: that kid is up now, and nobody else changes places. */
+function callUp(id) { const o = order(); pickUp(id); if (o.includes(id)) setOrder([id, ...o.filter(p => p !== id)]); }
+/* ---------- taking things back ----------
+   A whole session thrown out, or a whole round handed to the kid who really hit it. */
+const ofSession = () => { const t = db.tonight, R = new Map((db.rounds || []).map(r => [r.id, r])); return t ? { rounds: (db.rounds || []).filter(r => r.t >= t.at), hits: db.hits.filter(h => ownNight(sess(h.s)) && (R.has(h.n) ? R.get(h.n).t : h.t) >= t.at) } : { rounds: [], hits: [] }; };
+/* A round that already went to the other coach's phone is taken back there too. */
+const unsent = r => { const t = teamOf(player(r.p)); if (r.z && t && r.s) (db.dead = db.dead || []).push({ team: t.id, s: r.s, p: r.p, h: "e_" + r.id }); delete r.z; };
+/* A kid's page that was sent with hits that are gone now needs sending again. */
+const stale = ids => [...new Set(ids)].map(player).filter(p => p?.web?.sent && p.web.on && p.web.sentN > of(p.id).length && (p.web.need = true));
+let dropped = 0;
+function dropSession() {
+  const { rounds, hits } = ofSession(), H = new Set(hits), S = new Set(hits.map(h => h.s)), had = hits.some(h => h.zt); for (const h of hits) TS.dead(db, h); for (const r of rounds) unsent(r);
+  db.hits = db.hits.filter(h => !H.has(h)); db.rounds = (db.rounds || []).filter(r => !rounds.includes(r)); db.sessions = db.sessions.filter(s => !S.has(s.id) || db.hits.some(h => h.s === s.id));
+  const ids = new Set(hits.map(h => h.id)); for (const [p, m] of Object.entries(db.miles || {})) { for (const n in m) if (ids.has(m[n])) delete m[n]; if (!Object.keys(m).length) delete db.miles[p]; }
+  db.tonight.over = 1; over = null; demo = null; hot = null; anim = 0; live.miss = null; dropped = Date.now(); memo.clear(); const web = stale(hits.map(h => h.p)); save(); return { web, had };
+}
+/* Bests, worked out again as if the hits had always been where they are now. */
+function rebest(ids, from) { for (const h of db.hits) if (ids.includes(h.p) && h.t >= from && ownNight(sess(h.s))) { const ball = sess(h.s).ball, b = db.hits.filter(x => x.p === h.p && x.t < h.t && (sess(x.s) || {}).ball === ball); h.pb = b.length >= 5 && b.some(x => x.s !== h.s) && h.mph > Math.max(...b.map(x => x.mph)); } }
+function moveRound(id, to) {
+  const hs = db.hits.filter(h => h.n === id && ownNight(sess(h.s))), r = (db.rounds || []).find(r => r.id === id), from = r?.p || hs[0]?.p, q = player(to); if (!q || !from || from === to) return 0;
+  const isOpen = r && r === openRound(), o = isOpen ? order() : []; for (const h of hs) TS.dead(db, h);
+  const turn = new Map(); for (const g of new Set(hs.map(h => h.g).filter(Boolean))) turn.set(g, Math.max(0, ...db.hits.filter(h => h.p === to && h.g === g).map(h => h.k || 0)) - Math.min(...hs.filter(h => h.g === g).map(h => h.k)) + 1);   /* a derby turn stays a turn of its own */
+  if (r) { unsent(r); if (isOpen) joinIn(to); r.p = to; delete r.st; if (r.k != null) r.k = r.k + (turn.get(derby().id) ?? turnOf(to).k + (swingsOf(to).length ? 1 : 0) - r.k); if (r.d != null && r.t >= (db.tonight?.at ?? 0)) r.d = sideIn(to) ?? r.d; }
+  for (const h of hs) { h.p = to; if (h.g) h.k += turn.get(h.g); tag(h, q); }
+  for (const p of [from, to]) { const m = (db.miles ||= {})[p] ||= {}, l = of(p).sort((a, b) => a.t - b.t); for (const n in m) if (!l.some(h => h.id === m[n])) delete m[n]; for (const n of MILES) if (l.length >= n && !m[n]) m[n] = l[n - 1].id; if (!Object.keys(m).length) delete db.miles[p]; }
+  if (isOpen) { db.up = to; if (tonight()) setOrder([to, ...o.filter(p => p !== to)]); }
+  if (hs.length) rebest([from, to], Math.min(...hs.map(h => h.t))); memo.clear(); stale([from]); save(); return hs.length;
+}
 function skipTurn(p) { const x = tonight()?.find(x => x.p === p); if (x) x.c++; }
 const mayUndo = () => { const r = over && db.rounds?.find(x => x.id === over); if (!r || !r.e) return null; const now = openRound(); return now && hitsIn(now).length || db.rounds.some(x => x.e > r.e) ? null : r; };
 function addHit({ mph, up, side, src }, who) {
@@ -269,6 +318,19 @@ function board() {
   return db.players.map(p => { const hs = of(p.id, night && s ? s.id : null).filter(h => (sess(h.s) || {}).ball === (s || db.cfg).ball); return hs.length ? { p, top: Math.max(...hs.map(h => h.mph)) } : null; }).filter(Boolean).sort((a, b) => b.top - a.top);
 }
 
+/* Whose hits were these? The whole round goes over in one tap, or only the last hit. */
+function whose(rid, h) {
+  const hs = rid ? db.hits.filter(x => x.n === rid) : [], from = h?.p || (db.rounds || []).find(r => r.id === rid)?.p || hs[0]?.p; let all = hs.length > 1 || !h; if (!from || !h && !hs.length) return;
+  const T = tonight(), ids = [...(T ? order() : []), ...db.players.map(p => p.id)].filter((p, i, l) => p !== from && l.indexOf(p) === i), n = plural(hs.length, "hit", "hits");
+  const html = () => `<h2 style="margin-top:0">Who really hit ${all ? hs.length === 1 ? "it" : "them" : "it"}?</h2>${h && hs.length > 1 ? seg("whole", all ? "1" : "0", [["1", `The whole round, ${n}`], ["0", "Only the last hit"]], "How much to move") : `<p class="dim">${n} from ${esc(player(from).name)}'s round move over together.</p>`}<div class="names">${ids.map(p => `<button type="button" ${all ? `data-mr="${rid}|${p}"` : `data-mv="${h.id}|${p}"`}>${esc(player(p).name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`;
+  wholePick = v => { all = v === "1"; $("#sheet form").innerHTML = html(); }; sheet(html(), shut);
+}
+let wholePick = () => {};
+/* Asked once the button has been held. It says which session and how much, because there's no way back. */
+function askDrop() {
+  const { rounds, hits } = ofSession(), t = db.tonight; if (!tonight()) return; const kids = new Set(hits.map(h => h.p)).size, ab = rounds.some(r => r.g?.ab.length), older = db.hits.some(h => !hits.includes(h) && ownNight(sess(h.s)) && Date.now() - h.t < 12 * 36e5);
+  sheet(`<h2 style="margin-top:0">Cancel this session?</h2><p>${MODES[mode()][0]} session, started at ${new Date(t.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p><p>${hits.length ? `<b>${plural(hits.length, "hit", "hits")} from ${plural(kids, "kid", "kids")}</b> ${hits.length === 1 ? "gets" : "get"} thrown out, with every stat${ab ? " and at bat" : ""} from it. This can't be undone.` : `No hits were read${ab ? ", so only the at bats you tapped go" : ", so there's nothing to lose"}.`}</p><p class="dim">${older ? "Today's earlier session and every other night stay as they are." : "Every other night stays as it is."}</p><button type="button" class="rnd go" data-act="shut">Keep the session</button><button type="button" class="warn full" data-act="dropit">${hits.length ? `Yes, throw out ${plural(hits.length, "hit", "hits")}` : "Yes, cancel it"}</button>`, shut);
+}
 const lastMine = p => of(p).filter(h => !(sess(h.s) || {}).o).at(-1);
 
 /* ---------- the log ---------- */
@@ -296,6 +358,7 @@ function heard(e) {
     const b = e.hit.ball, who = live.swinger || db.up; live.swinger = null;
     if (!b || b.mph < 5) { live.miss = "The R10 saw a swing but not the ball."; }
     else if (!who) { live.miss = `Read ${r1(b.mph)} mph, but nobody was picked. Tap who's up.`; live.read++; }
+    else if (Date.now() - dropped < LATE && !tonight()) live.miss = null;   /* it was already in the air when the session was thrown out */
     else { live.miss = null; live.read++; if (tab === "home" && !running()) tab = "hit"; const h = addHit({ mph: b.mph, up: b.up, side: b.side, src: "r10" }, who); shown(h); }
     if (live.read) live.gotHit = true;
   }
@@ -787,29 +850,52 @@ const seg = (key, on, list, name) => `<div class="seg" role="group" aria-label="
 /* ---------- stations ----------
    In a bucket session a kid works four stations before stepping in. The coach taps each one off, and they start fresh after every round.
    It never holds anything up: Start works either way. What was done is kept with the round, only as a record. */
-const STATIONS = [["Front hand", "little bat"], ["Back hand", "little bat"], ["Heavy", "bat or balls"], ["Soft toss", ""]];
-const stationsOn = () => mode() === "bucket" && !!tonight(), rounds_ = p => (db.rounds || []).filter(r => r.e && r.p === p && r.t >= db.tonight.at).length;
-const stationed = p => { const x = tonight()?.find(x => x.p === p); return x?.st && x.st[0] === rounds_(p) ? x.st[1] : 0; }, togo = p => STATIONS.filter((_, i) => !(stationed(p) >> i & 1)).length;
-function stationTap(p, i) { if (p === "off" || p === "on") db.cfg.stations = p === "on"; else { const x = tonight()?.find(x => x.p === p); if (!x) return; x.st = [rounds_(p), stationed(p) ^ 1 << i]; } save(); draw(); }
-function stationBox() {
-  if (!stationsOn()) return ""; if (db.cfg.stations === false) return `<!--card--><div class="lab stoff"><b>Stations</b><span>Off</span><button class="txt" data-stn="on">Turn on</button></div>`;
-  const up = openRound()?.p, order = [db.up, ...coming()].filter((p, i, l) => player(p) && l.indexOf(p) === i && p !== up), all = [...order, ...tonight().map(x => x.p).filter(p => !order.includes(p) && p !== up)], ok = all.filter(p => !togo(p)).length;
-  return `<!--card--><div class="lab"><b>Stations</b><span>${ok} of ${all.length} ready</span></div>
-  <div class="stn"><p><span></span>${STATIONS.map(([a, b]) => `<span><b>${a}</b>${b}</span>`).join("")}</p>${all.map(p => { const n = esc(player(p).name), v = stationed(p); return `<div class="${togo(p) ? "" : "ok"}"><b>${n}${togo(p) ? "" : `<small>Ready</small>`}</b>${STATIONS.map(([a, b], i) => `<button data-stn="${p}|${i}" aria-pressed="${!!(v >> i & 1)}" aria-label="${n}, ${a}${b ? ", " + b : ""}">${v >> i & 1 ? "✓" : i + 1}</button>`).join("")}</div>`; }).join("")}</div><button class="txt" data-stn="off">Turn stations off</button>`;
+const STATIONS = [["a", "Front hand", "little bat"], ["b", "Back hand", "little bat"], ["c", "Heavy", "bat or balls"], ["d", "Soft toss", ""]].map(([id, n, w]) => ({ id, n, w })), MOST = 6;
+/* The four they start with, or the coach's own list from Setup. A kid's marks go by the station's id, so renaming or removing one never mixes up the rest. */
+const stns = () => Array.isArray(db.cfg.stns) ? db.cfg.stns : STATIONS;
+const stationsOn = () => mode() === "bucket" && !!tonight(), stnOn = () => stationsOn() && db.cfg.stations !== false && stns().length > 0, rounds_ = p => (db.rounds || []).filter(r => r.e && r.p === p && r.t >= db.tonight.at).length;
+const stationed = p => { const x = tonight()?.find(x => x.p === p), m = x?.st && x.st[0] === rounds_(p) ? x.st[1] : []; return typeof m === "number" ? STATIONS.filter((_, i) => m >> i & 1).map(x => x.id) : m; }, togo = p => { const m = stationed(p); return stns().filter(x => !m.includes(x.id)).length; };
+function stationTap(p, i) { if (p === "off" || p === "on") db.cfg.stations = p === "on"; else { const x = tonight()?.find(x => x.p === p), m = stationed(p); if (!x) return; x.st = [rounds_(p), m.includes(i) ? m.filter(k => k !== i) : [...m, i]]; } save(); draw(); }
+function stationEdit(id, k, v) {
+  const l = db.cfg.stns = stns().map(x => ({ ...x })), x = l.find(x => x.id === id); v = (v || "").replace(/\s+/g, " ").trim();
+  if (id === "+") { if (l.length < MOST) l.push({ id: uid(), n: `Station ${l.length + 1}`, w: "" }); } else if (k === "x") db.cfg.stns = l.filter(y => y !== x); else if (x && (k === "w" || v)) x[k] = v.slice(0, 24); save();
+}
+const stationSet = () => fold("stations", "Stations", `<p class="dim">What each kid does before stepping in, in a bucket session. Change a name, or add and remove them. It never holds up Start.</p>${stns().map((x, i) => `<div class="stset"><b>${i + 1}</b><input data-stname="${x.id}|n" maxlength="24" autocomplete="off" aria-label="Station ${i + 1}" value="${esc(x.n)}"><input data-stname="${x.id}|w" maxlength="24" autocomplete="off" placeholder="With what" aria-label="What station ${i + 1} uses" value="${esc(x.w)}"><button data-stset="${x.id}" aria-label="Remove ${esc(x.n)}">Remove</button></div>`).join("") || `<p>No stations. Kids go straight to the bat check.</p>`}<div class="row">${stns().length < MOST ? `<button data-stset="+">Add a station</button>` : ""}${db.cfg.stns ? `<button data-stset="0">Back to the first four</button>` : ""}</div>${stns().length ? `<label><span>Show them while hitting</span><select data-stnuse><option value="on">On</option><option value="off" ${db.cfg.stations === false ? "selected" : ""}>Off</option></select></label>` : ""}`);
+/* ---------- tonight's list ----------
+   One long strip a kid, in the order they come up. Tap a name and that kid is up. Hold a strip anywhere, or pull it by its handle, and drag it to another spot. */
+const HANDLE = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 9h14M2 13h14"/></svg>`;
+function strips() {
+  const o = order(), L = lap(), two = bySides(), r = openRound(), on = stnOn(), S = on ? stns() : [], gone = (L?.gone || []).filter(p => p !== db.up), cut = two ? -1 : o.findIndex((p, i) => i && gone.includes(p) || !i && p !== db.up && gone.includes(p));
+  const row = (p, i) => { const n = esc(player(p).name), up = p === db.up, hit = r?.p === p, m = on && !hit ? stationed(p) : [], ok = on && !hit && !togo(p); return `<div class="bar${up ? " up" : ""}${ok ? " ok" : ""}${gone.includes(p) ? " gone" : ""}${two ? ` s${sideIn(p)}` : ""}" data-row="${p}"${hit ? " data-fix" : ""}><button class="grip" data-grip="${p}" ${hit ? "disabled" : ""} aria-label="Move ${n}. Drag it, or press the up and down arrows">${HANDLE}</button><em>${up ? "UP" : o[0] === db.up ? i : i + 1}</em><button class="nm" data-up="${p}" aria-pressed="${up}">${gone.includes(p) ? `<i aria-label="gone">✓</i>` : ""}<span>${n}</span></button>${hit ? `<small>Hitting now</small>` : S.map((x, i) => `<button class="st" data-stn="${p}|${x.id}" aria-pressed="${m.includes(x.id)}" aria-label="${n}, ${esc(x.n)}${x.w ? ", " + esc(x.w) : ""}">${m.includes(x.id) ? "✓" : i + 1}</button>`).join("")}</div>`; };
+  const ready = on ? o.filter(p => r?.p !== p && !togo(p)).length : 0;
+  return `${on ? `<p class="stkey"><b>Stations</b>${S.map((x, i) => `<span><i>${i + 1}</i>${esc(x.n)}${x.w ? `<small>${esc(x.w)}</small>` : ""}</span>`).join("")}<em>${ready}<u> of ${o.length - (r ? 1 : 0)}</u> ready</em></p>` : ""}<div class="strips" style="--st:${S.length}">${o.map((p, i) => `${i === cut ? `<p class="cut">Gone this time</p>` : ""}${row(p, i)}`).join("")}</div>
+  ${stationsOn() && stns().length ? `<button class="txt full stoff" data-stn="${on ? "off" : "on"}">${on ? "Turn stations off" : "Turn stations on"}</button>` : ""}`;
+}
+/* Which bat, asked right above Start when a kid comes up in a bucket session. The last one they used is already picked, so one tap checks it; a new one is two taps away.
+   It never holds up Start, and it asks again after each round. */
+const askBat = p => mode() === "bucket" && !!tonight()?.some(x => x.p === p?.id) && openRound()?.p !== p.id, batMark = p => `${rounds_(p.id)}|${batKey(p, p)}`, batSure = p => tonight()?.find(x => x.p === p.id)?.bk === batMark(p);
+function sureBat(p, key) { giveBat(p, key, p); const x = tonight()?.find(x => x.p === p.id); if (x) x.bk = batMark(p); save(); draw(); }
+function batTap(k) { const p = player(db.up), x = p && tonight()?.find(x => x.p === p.id); if (!x) return; if (k === "+") return batForm(p.id, null, () => { shut(); draw(); }, id => { shut(); sureBat(p, id); }); delete x.bk; save(); draw(); }
+function batCheck(p) {
+  const on = batKey(p, p), n = esc(p.name), say2 = k => { const b = batNamed(k, p), o = batOwner(k); return [`<b>${b || o ? esc(batShort(k, p)) : `${k} bat`}</b>`, [b?.k, b && b.z && esc(b.z)].filter(Boolean).join(", ")]; };
+  if (batSure(p)) return `<div class="bchk ok" role="status"><span>${n}'s bat</span>${say2(on)[0]}<small>${say2(on)[1]}</small><button class="txt" data-bk="?">Change</button></div>`;
+  return `<div class="bchk"><p>What bat is ${n} using?</p><div class="bpick" role="group" aria-label="${n}'s bat">${batList(p).sort((a, b) => (b === on) - (a === on)).map(k => { const [t, m] = say2(k); return `<button data-bat="${k}" aria-pressed="${k === on}">${t}<small>${[m, k === on ? "last one used" : ""].filter(Boolean).join(", ") || "Not a named bat"}</small></button>`; }).join("")}<button class="new" data-bk="+">Add a bat</button><button class="new" data-other="${p.id}">Borrowed</button></div></div>`;
 }
 /* Who's up, their round, and what just happened, in one box. */
 function upBox(p) {
   const r = openRound(), L = lap(), mine = r && r.p === p?.id, n = mine ? hitsIn(r).length : 0, u = mayUndo(), done = u && player(u.p), hs = u ? hitsIn(u) : [], g = mine ? r.g : null, d = derbyOn() && p ? turnOf(p.id) : null, b = d && bestTurn(p.id), K = mine && clocked();
-  const nx = coming(), two = bySides(), S = two && score(), at = two && p ? sideIn(p.id) : null;
-  return `${two ? `<div class="vs">${SIDES.map((n, d) => `<div class="s${d}${at === d ? " on" : ""}"><span>${n}</span><b>${S[d]}</b><small>${plural(sideRounds(d).filter(r => r.e).length, "turn", "turns")}${at === d ? ", up now" : ""}</small></div>`).join("")}</div>` : ""}<div class="lab"><b>Who's up</b><span>${two ? "Every base is a point" : L ? `${L.no > 1 ? `Time ${L.no}, ` : ""}${L.gone.length} of ${L.gone.length + L.left.length} gone` : ""}</span><button class="txt" data-act="lineup">Edit</button></div>
-  <div class="names${(tonight() || db.players).length > 6 ? " many" : ""}">${names()}</div>
+  const two = bySides(), S = two && score(), at = two && p ? sideIn(p.id) : null;
+  return `${two ? `<div class="vs">${SIDES.map((n, d) => `<div class="s${d}${at === d ? " on" : ""}"><span>${n}</span><b>${S[d]}</b><small>${plural(sideRounds(d).filter(r => r.e).length, "turn", "turns")}${at === d ? ", up now" : ""}</small></div>`).join("")}</div>` : ""}
   ${g ? `<div class="count" role="status"><b>${g.b}-${g.s}</b>${runnersOn() ? diamond(basesNow(g)) : ""}<span>${g.ask ? "Where did that go?" : g.last ? esc(g.last) : "The count"}<small>${g.ask ? "The R10 couldn't tell. Pick one." : gameLine(g)}</small></span>${g.was.length ? `<button class="txt" data-act="gameback">Undo</button>` : ""}</div><div class="keys">${gameKeys(g)}</div>` : ""}
   ${K ? `<div class="count clkr" role="timer"><span class="clkk" data-clk="${clockLook(K)}">${clockBox(K)}</span><div class="keys one">${clockKeys(K)}</div></div>` : ""}${d ? `<div class="trio"><div><b>${d.score}</b><span>${unit(d.score)}</span></div><div><b>${left(d)}</b><span>swings</span></div><div><b>${b == null ? "--" : b}</b><span>best turn</span></div></div>` : ""}
+  ${p && askBat(p) ? batCheck(p) : ""}
   ${!p ? `<p class="dim">Tap who's up.</p>` : mine ? `<button class="rnd end" data-act="roundend">End ${esc(p.name)}'s round<small>${g ? gameLine(g) : plural(n, "hit", "hits")}</small></button>`
-    : `<div class="go2"><button class="rnd ${stationsOn() && db.cfg.stations !== false && togo(p.id) ? "soonest" : "go"}" data-act="roundstart">Start ${esc(p.name)}'s ${ripkenOn() ? "clock" : "round"}${stationsOn() && db.cfg.stations !== false && togo(p.id) ? `<small>${plural(togo(p.id), "station", "stations")} to go, or start now</small>` : ""}</button>${L && (two ? tonight().filter(x => x.d === at).length > 1 : L.left.includes(p.id) && L.left.length > 1) ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
-  ${p && nx.length ? `<div class="soon"><span>Coming up</span><ol>${nx.map(x => `<li${two ? ` class="s${sideIn(x)}"` : ""}>${esc(player(x).name)}</li>`).join("")}</ol></div>` : ""}
-  ${done ? `<div class="did"><span><b>${esc(done.name)}'s round is done</b><small>${[u.g && gameLine(u.g), u.d != null && u.g && `${plural(points(u), "point", "points")} for ${SIDES[u.d]}`, hs.length && `${plural(hs.length, "hit", "hits")}, top ${r1(Math.max(...hs.map(h => h.mph)))} mph`].filter(Boolean).join(". ")}${hs.length && batOne(hs, done) !== "" ? `. ${esc(cap(batSum(hs, done)))}` : ""}</small></span>${hs.length ? `<button data-act="roundlook">Recap</button>` : ""}<button data-act="roundback">Undo</button>${hs.length && done.web && mayText() ? `<button class="tell" data-parent="${done.id}|${pageDay(u.s, u.t)}">Text ${esc(done.name)}'s parent</button>` : ""}</div>${hs.length && batOne(hs, done) === "" ? `<div class="ask"><span>What bat did ${esc(done.name)} use?</span>${batChips(done, null, `${u.s}|${done.id}|${u.id}`)}</div>` : ""}` : ""}
-  ${p ? `<div class="bats"><span>${esc(p.name)}'s bat</span><button class="txt" data-bats="${p.id}">Edit bats</button></div>${batChips(p, batKey(p, p))}` : ""}`;
+    : `<div class="go2"><button class="rnd ${stnOn() && togo(p.id) ? "soonest" : "go"}" data-act="roundstart">Start ${esc(p.name)}'s ${ripkenOn() ? "clock" : "round"}${stnOn() && togo(p.id) ? `<small>${plural(togo(p.id), "station", "stations")} to go, or start now</small>` : ""}</button>${L && (two ? tonight().filter(x => x.d === at).length > 1 : L.left.includes(p.id) && L.left.length > 1) ? `<button class="skip" data-act="skip" aria-label="Skip ${esc(p.name)} this time">Skip</button>` : ""}</div>`}
+  ${done ? `<div class="did"><span><b>${esc(done.name)}'s round is done</b><small>${[u.g && gameLine(u.g), u.d != null && u.g && `${plural(points(u), "point", "points")} for ${SIDES[u.d]}`, hs.length && `${plural(hs.length, "hit", "hits")}, top ${r1(Math.max(...hs.map(h => h.mph)))} mph`].filter(Boolean).join(". ")}${hs.length && batOne(hs, done) !== "" ? `. ${esc(cap(batSum(hs, done)))}` : ""}</small></span>${hs.length ? `<button data-act="roundlook">Recap</button>` : ""}<button data-act="roundback">Undo</button>${hs.length ? `<button data-whose="${u.id}">Wrong kid?</button>` : ""}${hs.length && done.web && mayText() ? `<button class="tell" data-parent="${done.id}|${pageDay(u.s, u.t)}">Text ${esc(done.name)}'s parent</button>` : ""}</div>${hs.length && batOne(hs, done) === "" ? `<div class="ask"><span>What bat did ${esc(done.name)} use?</span>${batChips(done, null, `${u.s}|${done.id}|${u.id}`)}</div>` : ""}` : ""}
+  ${p && !askBat(p) ? `<div class="bats"><span>${esc(p.name)}'s bat</span><button class="txt" data-bats="${p.id}">Edit bats</button></div>${batChips(p, batKey(p, p))}` : ""}
+  <div class="lab"><b>Who's up</b><span>${two ? "Every base is a point" : L ? `${L.no > 1 ? `Time ${L.no}, ` : ""}${L.gone.length} of ${L.gone.length + L.left.length} gone` : ""}</span><button class="txt" data-act="lineup">Edit</button></div>
+  ${tonight() ? strips() : `<div class="names">${names()}</div>`}
+  ${tonight() ? `<button class="hold" data-hold="cancel"><span>Cancel session</span><small>Hold 2 seconds</small></button>` : ""}`;
 }
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
 const callLine = h => `<p class="call ${show(h).call}">${show(h).text}</p>`;
@@ -838,7 +924,6 @@ function S_hit() {
   const p = player(db.up), s = cur(), mine = p && s ? of(p.id, s.id) : [], t = sum(mine), pr = p ? pair(p.id) : {}, before = pr.then && pr.now === s ? sum(of(p.id, pr.then.id)) : null, was = p && !newUp(p) && lastMine(p.id), h = was && s && was.s === s.id ? was : null, stat = (b, n) => `<div><b>${b}</b><span>${n}</span></div>`;
   return `<header><button class="back" data-tab="home">Home</button><h1>${MODES[mode()][0]}</h1><button data-act="tv">TV view</button></header>${lightBar()}${troubles()}
   <!--card-->${upBox(p)}
-  ${stationBox()}
   ${p ? `<!--card--><section class="last"><div class="lab"><b>${esc(p.name)}'s last hit</b>${h?.pb ? `<span class="best">New best!</span>` : h ? "" : `<span>Waiting for the first one</span>`}</div>
   ${h ? `<div class="hit1"><div class="big">${r1(h.mph)}<small>mph</small></div>${drawn(h) ? callLine(h) : ""}</div>
   <div class="trio">${stat(h.up == null ? "--" : r0(h.up) + "°", kind(h.up) || "launch angle")}${stat(h.up != null && real(h) ? r0(fly(h).ft) + " ft" : "--", "est. carry")}${stat(where(h), "direction")}</div>
@@ -908,12 +993,12 @@ function recapBox(p) {
   const at = recapNight(p.id), c = at && recap(p.id, at); if (!c) return "";
   const pick = pickNight("recapnight", p.id, at);
   const facts = `<div class="trio"><div><b>${c.n}</b><span>${c.n === 1 ? "hit" : "hits"}</span></div><div><b>${r1(c.top)}</b><span>hardest, mph</span></div><div><b>${c.far == null ? "--" : r0(c.far) + " ft"}</b><span>farthest, est.</span></div></div>`;
-  const [sid, nid] = at.split("#"), hs = of(p.id, at), marks = new Set(hs.map(h => batKey(h, p)).filter(Boolean)).size;
+  const [sid, nid] = at.split("#"), hs = of(p.id, at), Rn = [...new Set(hs.map(h => h.n || ""))], one = ownNight(sess(sid)) && Rn.length === 1 && Rn[0], marks = new Set(hs.map(h => batKey(h, p)).filter(Boolean)).size;
   const bat = !ownNight(sess(sid)) ? `<p class="dim small">Bat: ${esc(batSum(hs, p))}. The other coach's phone recorded this, so a bat gets marked there.</p>`
     : `<div class="ask"><span>${marks > 1 ? "Bats" : "Bat"}: <b>${esc(batSum(hs, p))}</b></span><button class="txt" data-batnight="${sid}">Mark by bucket</button>${marks > 1 ? "" : batChips(p, batOne(hs, p), `${sid}|${p.id}|${nid || "*"}`)}</div>`;
   const most = Math.max(1, ...c.kinds.map(k => k[1])), bars = c.angles ? `<div class="kinds">${c.kinds.map(([k, q]) => `<span>${k}</span><i><em style="width:${q / most * 100}%"></em></i><b>${q}</b>`).join("")}</div>` : "";
   const warm = ownNight(sess(sid)) ? `<p class="deg"><span>Cage temperature: <b>${sess(sid).temp ? `${sess(sid).temp}°` : "not marked"}</b></span><button class="txt" data-temp="${sid}">${sess(sid).temp ? "Change" : "Add"}</button></p>` : "";
-  return `<h2>How ${esc(p.name)} did</h2>${pick}${facts}${warm}${bat}${c.early ? `<p>${plural(FEW - c.n, "more hit", "more hits")} and this says how it went.</p>` : `${bars}<h3>What went well</h3><ul class="well">${c.well.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Against ${esc(p.name)}'s own past ${at.includes("#") ? "rounds" : "nights"}</h3><p>${esc(c.past)}</p><h3>One thing to work on</h3><p>${esc(c.work)}</p>${c.goal ? `<p class="goal"><b>Goal for next time</b>${esc(c.goal)}</p>` : ""}<div class="row"><button data-act="recapcopy">Copy this recap</button></div>`}${mayText() ? `<button class="full${p.web ? " go" : ""}" data-parent="${p.id}|${pageDay(sid)}">${p.web ? `Text ${esc(p.name)}'s stats to a parent` : `Ask ${esc(p.name)}'s parent about sharing these`}</button>` : ""}`;
+  return `<h2>How ${esc(p.name)} did</h2>${pick}${facts}${warm}${bat}${one ? `<button class="txt full" data-whose="${one}">Wrong kid? Move this round</button>` : ""}${c.early ? `<p>${plural(FEW - c.n, "more hit", "more hits")} and this says how it went.</p>` : `${bars}<h3>What went well</h3><ul class="well">${c.well.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Against ${esc(p.name)}'s own past ${at.includes("#") ? "rounds" : "nights"}</h3><p>${esc(c.past)}</p><h3>One thing to work on</h3><p>${esc(c.work)}</p>${c.goal ? `<p class="goal"><b>Goal for next time</b>${esc(c.goal)}</p>` : ""}<div class="row"><button data-act="recapcopy">Copy this recap</button></div>`}${mayText() ? `<button class="full${p.web ? " go" : ""}" data-parent="${p.id}|${pageDay(sid)}">${p.web ? `Text ${esc(p.name)}'s stats to a parent` : `Ask ${esc(p.name)}'s parent about sharing these`}</button>` : ""}`;
 }
 /* ---------- the kind of hitter ----------
    Every hit a kid has with one ball, read together. It says how many hits it rests on, and calls itself a first look until there are
@@ -1116,6 +1201,7 @@ function S_setup() {
   <button data-act="derby" class="${derbyOn() ? "" : "go"}">${derbyOn() ? "End" : "Start"} ${KINDS[derbyKind()][0]}</button>
   ${derbyKind() === "ripken" ? `<label><span>Time on the clock</span><select data-derby="secs">${[[60, "1 minute"], [75, "1:15"], [90, "1:30"], [120, "2 minutes"], [180, "3 minutes"]].map(([v, n]) => `<option value="${v}" ${(derby().secs ?? 90) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label><label><span>Timeouts</span><select data-derby="outs">${[0, 1, 2, 3].map(v => `<option ${(derby().outs ?? 1) === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>` : `<label><span>Swings in a turn</span><select data-derby="swings">${[[5, "5"], [8, "8"], [10, "10"], [15, "15"], [0, "No limit"]].map(([v, n]) => `<option value="${v}" ${(derby().swings ?? 10) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`}
   ${derbyKind() === "homer" ? "" : `<div class="pays">${(derbyKind() === "ripken" ? Object.entries(RIPKEN).map(([k, v]) => ["r" + k, ...v]) : [...TARGETS.map(t => [t.id, t.name, t.pts]), ...Object.entries(PAYS).map(([k, v]) => [k, ...v])]).map(([id, n, v]) => `<label><span>${n}</span><input type="number" inputmode="numeric" min="0" max="999" step="${derbyKind() === "ripken" ? 1 : 5}" data-derby="${id}" value="${worth(id, v)}"></label>`).join("")}</div>`}`)}
+  ${stationSet()}
   ${fold("tv", "TV and sound", `<label><span>Park on the TV</span><select data-cfg="real"><option value="on">3D stadium</option><option value="off" ${park3() === "off" || store.get(SLOW, false) ? "selected" : ""}>Drawn park, easier on the phone</option></select></label>
   <label><span>Crowd noise</span><select data-cfg="sound"><option value="on">On</option><option value="off" ${soundOn() ? "" : "selected"}>Off</option></select></label><button class="full" data-act="sample">Watch a sample hit</button>`)}
   ${fold("log", "If it won't connect", `<p class="dim">Type hits in on the Hit screen, and send this log.</p><div class="row"><button data-act="sharelog">Send the log</button><button data-act="copylog">Copy it</button></div><pre id="log">${esc(lines.slice(-200).join("\n") || "Nothing yet.")}</pre>`)}
@@ -1344,7 +1430,7 @@ document.addEventListener("click", e => { const b = e.target.closest?.("button")
    Drawn for a wide, short screen: one bar across the top, and under it a screen that fits without scrolling. The pieces are the same ones the upright
    screens have, laid out again, so nothing is only on one of them. If a list gets long, only that list scrolls. */
 const ICON = { home: `<path d="M3 11 12 4l9 7M6 9.5V20h12V9.5"/>`, hit: `<path d="M4 20 14.5 9.5M13 6.5 17 3l4 4-3.5 4L14.5 9.5z"/><circle cx="6" cy="7" r="2.6"/>`, progress: `<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>`, team: `<circle cx="8.5" cy="8" r="3.3"/><path d="M2.5 20c0-4 2.6-6 6-6s6 2 6 6M15.5 5.2a3.2 3.2 0 0 1 0 5.8M17 14.3c2.8.5 4.5 2.4 4.5 5.7"/>`, setup: `<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>`,
-  tonight: `<circle cx="12" cy="12" r="8.5"/><path d="M7 5.5c2.6 3.8 2.6 9.2 0 13M17 5.5c-2.6 3.8-2.6 9.2 0 13"/>`, how: `<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500c0-3.400 5-3.400 5 0 0 2-2.500 2.200-2.500 4.200M12 17v.3"/>`, lr: `<path d="M8 7 3.500 12 8 17M16 7l4.500 5L16 17M4 12h16"/>`, games: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.200"/>`, tv: `<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/>`, log: `<path d="M6 3h9l4 4v14H6zM9.500 12h6M9.500 16h6"/>`, kids: `<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.4-2 5.600-2 6 0M15 10h3M15 14h3"/>`, watch: `<rect x="7" y="7" width="10" height="10" rx="3"/><path d="M9 7l.6-4h4.800L15 7M9 17l.6 4h4.800l.6-4M12 10v2.300l1.500 1"/>`, turn: `<rect x="3" y="8" width="18" height="10" rx="2"/><path d="M9 4.500C11 3 13.500 3 15.500 4.500M15.500 2v2.700h-2.700"/>`, iphone: `<rect x="7.500" y="3" width="9" height="18" rx="2.200"/><path d="M11 18.200h2"/>`, pretend: `<path d="M12 3l2.400 5.600 6 .5-4.600 4 1.400 5.900L12 15.800 6.800 19l1.400-5.900-4.600-4 6-.5z"/>`, sign: `<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3.500"/>` };
+  tonight: `<circle cx="12" cy="12" r="8.5"/><path d="M7 5.5c2.6 3.8 2.6 9.2 0 13M17 5.5c-2.6 3.8-2.6 9.2 0 13"/>`, how: `<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500c0-3.400 5-3.400 5 0 0 2-2.500 2.200-2.500 4.200M12 17v.3"/>`, lr: `<path d="M8 7 3.500 12 8 17M16 7l4.500 5L16 17M4 12h16"/>`, games: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.200"/>`, tv: `<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/>`, log: `<path d="M6 3h9l4 4v14H6zM9.500 12h6M9.500 16h6"/>`, stations: `<path d="M4 6.500 5.500 8 8.500 4.500M4 13l1.500 1.500L8.500 11M12 6.500h8M12 13h8M12 19h8"/><circle cx="6" cy="19" r="1.600"/>`, kids: `<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.4-2 5.600-2 6 0M15 10h3M15 14h3"/>`, watch: `<rect x="7" y="7" width="10" height="10" rx="3"/><path d="M9 7l.6-4h4.800L15 7M9 17l.6 4h4.800l.6-4M12 10v2.300l1.500 1"/>`, turn: `<rect x="3" y="8" width="18" height="10" rx="2"/><path d="M9 4.500C11 3 13.500 3 15.500 4.500M15.500 2v2.700h-2.700"/>`, iphone: `<rect x="7.500" y="3" width="9" height="18" rx="2.200"/><path d="M11 18.200h2"/>`, pretend: `<path d="M12 3l2.400 5.600 6 .5-4.600 4 1.400 5.900L12 15.800 6.800 19l1.400-5.900-4.600-4 6-.5z"/>`, sign: `<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3.500"/>` };
 const icon = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k] || ICON.setup}</svg>`;
 let part_ = null;   /* which piece of Setup is open, sideways */
 const wideNav = () => `<b class="brand">Cage <span>Night</span>${practice ? "<small>Pretend mode</small>" : ""}</b><div class="tabs">${TABS().map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${icon(k)}${n}</button>`).join("")}</div>${lightBar()}<button class="tvgo" data-act="tv">${icon("tv")}TV</button>`;
@@ -1354,13 +1440,14 @@ function twoUp(el) {
   el.querySelectorAll(":scope>.demo,:scope>.light,:scope>h1,:scope>header").forEach(x => x.remove());   /* the bar across the top has these */
   const all = [...el.children], cards_ = all.filter(x => x.classList.contains("card") || x.classList.contains("open")), top = all.filter(x => !cards_.includes(x) && !x.classList.contains("hero")), tall = x => x.offsetHeight;
   const deal = list => { const A = box("col"), B = box("col"); el.append(A, B); A.append(...list); const h = list.map(tall); let a = 0, b = 0; list.forEach((x, i) => { if (i && b <= a) { B.append(x); b += h[i]; } else a += h[i]; }); return [A, B]; };
+  el.classList.remove("stns");
   if (tab === "home") {
     const open = el.querySelector(":scope>.open"), foot = cards_.filter(x => x.querySelector(".now,.did,.lastone")), rest = cards_.filter(x => x !== open && !foot.includes(x)), f = box("foot3", foot);
     open?.querySelector(":scope>.lab")?.remove(); open?.querySelector(":scope>.go2")?.remove(); f.querySelector('[data-act="tv"]')?.remove();
     el.append(box("mid", top, rest, open), ...(foot.length ? [f] : [])); el.classList.toggle("nofoot", !foot.length); return;
   }
   if (tab === "hit") {   /* who's up, then the count and the buttons, then the last hit */
-    const who = cards_[0], act2 = [...who.children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask")), doing = document.createElement("section"); doing.className = "card do"; doing.append(...act2);
+    const who = cards_[0], act2 = [...who.children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask,.bchk,.bats,.chips,.hold")), doing = document.createElement("section"); doing.className = "card do"; doing.append(...act2); el.classList.toggle("stns", !!who.querySelector(".stkey"));
     el.append(box("col", top.filter(x => !x.matches(".tools")), who), box("col", act2.length ? doing : null), box("col", cards_.slice(1), top.filter(x => x.matches(".tools")))); return;
   }
   if (tab === "progress") { const heads = top.filter(x => x.matches(".names,.seg")); el.append(box("heads", heads), box("cols", top.filter(x => !heads.includes(x)))); const c = el.querySelector(".cols"), [A, B] = deal(cards_); c.append(A, B); return; }
@@ -1373,6 +1460,7 @@ function twoUp(el) {
   el.append(box("col", top.filter(x => !x.matches(".small")), left), box("col", now || grid));
 }
 function draw() {
+  if (drag) { drag.late = true; return; }   /* a strip is being moved: the picture waits until it lands */
   runClock();
   if (quick && (live.on || live.err)) { quick = false; if (live.on) tab = running() ? "hit" : "home"; }
   if (tab === "hit" && !running()) tab = "home";
@@ -1524,7 +1612,7 @@ function lenders(p, go) { const T = (tonight() || []).map(x => x.p); return db.p
 /* Somebody else's bat, or one that isn't in the list yet. to: whose hands it goes in now, or "night|kid|bucket" for hits already hit. */
 function otherBat(to) {
   const [a, b, c] = to.split("|"), p = player(b || a); if (!p) return; const night = onNight(), home = () => night ? showNight() : (shut(), draw());
-  const give = key => { home(); if (b) markBats(a, b, c, key, true); else { giveBat(p, key, p); save(); draw(); } };
+  const give = key => { home(); if (b) markBats(a, b, c, key, true); else if (askBat(p)) sureBat(p, key); else { giveBat(p, key, p); save(); draw(); } };
   sheet(`<h2 style="margin-top:0">Which bat did ${esc(p.name)} use?</h2><button type="button" class="full" data-sheetdo="add">Add a new one for ${esc(p.name)}</button>${db.players.length > 1 ? `<div class="lab" style="margin-top:14px"><b>Borrowed from</b><span>Still counts as ${esc(p.name)}'s hit</span></div>` : ""}${lenders(p, "give")}<div class="row" style="margin-top:12px"><button>Back</button></div>`, home);
   sheetDo = { give, add: () => batForm(p.id, null, () => otherBat2(to, night), give) };
 }
@@ -1619,7 +1707,7 @@ const act = {
   timein() { const r = clocked(); if (!r || r.c.on || r.c.end) return; r.c.on = Date.now(); save(); draw(); },
   roundstart() { if (db.up) { demo = null; startRound(db.up); over = null; save(); draw(); } },
   roundend() { demo = null; finish(); save(); draw(); if (tvOn && !coming().length) peek(6000); },
-  roundback() { const r = mayUndo(); if (!r) return; db.rounds = db.rounds.filter(x => x.e); delete r.e; db.up = r.p; over = null; save(); draw(); },
+  roundback() { const r = mayUndo(); if (!r) return; const o = order(); db.rounds = db.rounds.filter(x => x.e); delete r.e; db.up = r.p; if (o.includes(r.p)) setOrder([r.p, ...o.filter(p => p !== r.p)]); over = null; save(); draw(); },
   roundlook() { const r = db.rounds?.find(x => x.id === over); if (r) { prog = "night"; look = r.p; recapAt = topAt = r.s + "#" + r.id; tab = "progress"; draw(); scrollTo(0, 0); } },
   gameback() { gameBack(); save(); draw(); },
   skip() { skipTurn(db.up); db.up = nextUp(db.up) || db.up; save(); draw(); },
@@ -1657,7 +1745,8 @@ const act = {
   nightover() { endRound(); over = null; if (tonight()) db.tonight.over = Date.now(); tab = "home"; save(); shut(); draw(); scrollTo(0, 0); },
   reopen() { if (db.tonight) delete db.tonight.over; tab = "hit"; save(); draw(); scrollTo(0, 0); },
   undo() { const h = lastMine(db.up); if (h) { gameBack(h); TS.dead(db, h); db.hits = db.hits.filter(x => x !== h); save(); draw(); } },
-  move() { const h = lastMine(db.up); if (h) sheet(`<h2 style="margin-top:0">Whose hit was it?</h2><div class="names">${db.players.filter(p => p.id !== h.p).map(p => `<button type="button" data-mv="${h.id}|${p.id}">${esc(p.name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`, shut); },
+  move() { const h = lastMine(db.up); if (h) whose(h.n || null, h); },
+  dropit() { const { web, had } = dropSession(); tab = "home"; shut(); draw(); scrollTo(0, 0); say(`That session is gone. None of its hits count.${had ? " They come off the other coach's phone too, once there's a signal." : ""}${web.length ? ` ${web.map(p => p.name).join(" and ")}'s own page still has them until you send it again, from Kids' own pages in Setup.` : ""}`); },
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
   tv() {
     tvOn = true; $("#tv").hidden = false; awake(); if (typeof Park3D !== "undefined") load3d(); draw(); db.up || demo ? tuck() : peek(8000); openSound(); setTimeout(load3d, 60);
@@ -1713,11 +1802,12 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
   if (d.part != null) { part_ = d.part || null; draw(); }
   else if (d.tab) { opened.delete("board"); tab = d.tab; part_ = null; quick = false; sure = null; draw(); scrollTo(0, 0); }
-  else if (d.up) { demo = null; pickUp(d.up); live.miss = null; save(); draw(); }
+  else if (d.up) { demo = null; callUp(d.up); live.miss = null; save(); draw(); }
   else if (d.prog) { prog = d.prog; draw(); }
   else if (d.look) { const same = tab === "progress"; if (tab === "hit") prog = "night"; look = d.look; topAt = recapAt = null; tab = "progress"; draw(); if (!same) scrollTo(0, 0); }
   else if (d.act) act[d.act] && act[d.act]();
-  else if (d.bat) { const p = player(db.up); if (p) { giveBat(p, batKey(p, p) === d.bat ? "" : d.bat, p); save(); draw(); } }
+  else if (d.bk) batTap(d.bk);
+  else if (d.bat) { const p = player(db.up); if (p && askBat(p)) sureBat(p, d.bat); else if (p) { giveBat(p, batKey(p, p) === d.bat ? "" : d.bat, p); save(); draw(); } }
   else if (d.bm) { const [s, p, g, k] = d.bm.split("|"); markBats(s, p, g, k); }
   else if (d.other) otherBat(d.other);
   else if (d.split) batSplitUp(...d.split.split("|"));
@@ -1741,6 +1831,11 @@ document.addEventListener("click", e => {
   else if (d.game) { gameTap(d.game); save(); draw(); }
   else if (d.parent) textParents(...d.parent.split("|"));
   else if (d.stn) stationTap(...d.stn.split("|"));
+  else if (d.stset) { d.stset === "0" ? (delete db.cfg.stns, save()) : stationEdit(d.stset, "x"); draw(); if (d.stset === "+") { const l = document.querySelectorAll('[data-stname$="|n"]'), x = l[l.length - 1]; x?.focus(); x?.select(); } }
+  else if (d.whose) whose(d.whose);
+  else if (d.whole) wholePick(d.whole);
+  else if (d.mr) { const [r, p] = d.mr.split("|"), n = moveRound(r, p); shut(); draw(); if (n) say(`${plural(n, "hit is", "hits are")} ${player(p).name}'s now.`); }
+  else if (d.hold) { if (!e.detail) askDrop(); else b.classList.add("tell"); }   /* a key or a screen reader can't hold; it still gets asked */
   else if (d.card) window.CageCards?.tap(d.card);
   else if (d.board) { db.cfg.board = d.board; save(); draw(); }
   else if (d.edit) editPlayer(d.edit);
@@ -1753,11 +1848,50 @@ document.addEventListener("click", e => {
   else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value); } else { const gone = player(d.del); if (!gone || gone.o) return; offTeam(gone); const off = gone.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); for (const x of [...db.players, ...db.hits]) if (x.bo === d.del) { delete x.bo; delete x.bid; } db.rounds = (db.rounds || []).filter(r => r.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
   else if (d.mv) { const [h, p] = d.mv.split("|"); const x = db.hits.find(x => x.id === h); TS.dead(db, x); x.p = p; { const R = roundsOf(p, x.s).filter(r => r.id !== x.n).at(-1), o = openRound(); if (o && o.p === p) x.n = o.id; else if (R) x.n = R.id; else delete x.n; } tag(x, player(p)); if (x.g && x.g === derby().id) enter(x); save(); shut(); draw(); }
 });
+/* ---------- hold and drag ----------
+   A quick tap stays a tap and a swipe still scrolls: a strip only comes loose after a short hold, or at once by its handle. */
+let drag = null, press = null, noClick = 0;
+const scroller = el => { for (let x = el.parentElement; x && x !== document.body; x = x.parentElement) if (/auto|scroll/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight) return x; return document.scrollingElement || document.documentElement; };
+function lift() {
+  const { row, y } = press; clearTimeout(press.timer); press = null; if (!row.isConnected || row.dataset.fix != null) return; const sc = scroller(row);
+  drag = { row, sc, y, y0: y, s0: sc.scrollTop, top: row.offsetTop, moved: false, late: false, raf: 0 }; row.classList.add("lift"); row.parentNode.classList.add("busy"); navigator.vibrate?.(12); drag.raf = requestAnimationFrame(edge);
+}
+function carry() {   /* the others step aside as it passes their middle; the strip itself never leaves its place on the page, so the finger keeps hold of it */
+  const { row, sc } = drag, list = row.parentNode, off = () => drag.y - drag.y0 + sc.scrollTop - drag.s0 + drag.top - row.offsetTop; let d = off();
+  for (;;) { const n = row.nextElementSibling; if (!n || row.offsetTop + d + row.offsetHeight < n.offsetTop + n.offsetHeight / 2) break; list.insertBefore(n, row); d = off(); }
+  for (;;) { const n = row.previousElementSibling; if (!n || n.dataset.fix != null || row.offsetTop + d > n.offsetTop + n.offsetHeight / 2) break; list.insertBefore(n, row.nextElementSibling); d = off(); }
+  row.style.transform = `translateY(${d}px)`; [...list.querySelectorAll(".bar")].forEach((x, i) => { const e = x.querySelector("em"); if (e) e.textContent = i === 0 ? "UP" : i; });
+}
+function edge() {   /* near the top or the bottom, the list scrolls under it */
+  if (!drag) return; const { sc } = drag, whole = sc === (document.scrollingElement || document.documentElement), b = whole ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect(), v = drag.y < b.top + 56 ? drag.y - b.top - 56 : drag.y > b.bottom - 56 ? drag.y - b.bottom + 56 : 0;
+  if (v && drag.moved) { const was = sc.scrollTop; sc.scrollTop = was + Math.max(-14, Math.min(14, v / 4)); if (sc.scrollTop !== was) carry(); } drag.raf = requestAnimationFrame(edge);
+}
+function dropIt(keep) {
+  if (press) { clearTimeout(press.timer); press = null; } if (!drag) return false; const { row, moved, late, raf } = drag, list = row.parentNode, rows = [...list.querySelectorAll(".bar")], cut = list.querySelector(".cut"); cancelAnimationFrame(raf); drag = null;
+  row.classList.remove("lift"); list.classList.remove("busy"); row.style.transform = ""; if (moved && keep) { place(row.dataset.row, rows.indexOf(row), cut ? !!(cut.compareDocumentPosition(row) & 4) : undefined); noClick = Date.now(); draw(); } else if (moved || late) draw(); return moved;
+}
+const grab = (t, x, y, hold) => { const row = t.closest?.(".strips .bar"); if (!row || row.dataset.fix != null || drag) return; if (press) clearTimeout(press.timer); press = { row, x, y, timer: 0 }; if (t.closest(".grip")) lift(); else if (hold) press.timer = setTimeout(() => press && lift(), 260); };
+const slide = (x, y) => { if (press) { if (Math.hypot(x - press.x, y - press.y) > 8) { clearTimeout(press.timer); press = null; } return false; } if (!drag) return false; drag.y = y; if (Math.abs(y - drag.y0) > 5) drag.moved = true; if (drag.moved) carry(); return true; };
+{ const el = $("#app");
+  el.addEventListener("touchstart", e => { if (e.touches.length > 1) return void dropIt(false); const t = e.touches[0]; grab(e.target, t.clientX, t.clientY, true); }, { passive: true });
+  el.addEventListener("touchmove", e => { const t = e.touches[0]; if (slide(t.clientX, t.clientY) && e.cancelable) e.preventDefault(); }, { passive: false });
+  el.addEventListener("touchend", e => { if (dropIt(true) && e.cancelable) e.preventDefault(); }); el.addEventListener("touchcancel", () => dropIt(false));
+  el.addEventListener("pointerdown", e => { if (e.pointerType === "mouse" && e.button === 0) grab(e.target, e.clientX, e.clientY, true); });
+  document.addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; if (press && Math.abs(e.clientY - press.y) > 6) lift(); slide(e.clientX, e.clientY); }); document.addEventListener("pointerup", e => { if (e.pointerType === "mouse") dropIt(true); });
+  el.addEventListener("contextmenu", e => { if (e.target.closest(".strips,.hold")) e.preventDefault(); });
+  el.addEventListener("keydown", e => { const p = e.target.dataset?.grip, d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!p || !d) return; e.preventDefault(); const at = order().indexOf(p); if (place(p, at + d)) { draw(); $(`[data-grip="${p}"]`)?.focus(); } });
+  document.addEventListener("click", e => { if (Date.now() - noClick < 400) { noClick = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+  /* The cancel button fills up while it's held. Letting go early does nothing. */
+  let held = 0; const stop = () => { clearTimeout(held); held = 0; document.querySelectorAll(".hold.on").forEach(x => x.classList.remove("on")); };
+  el.addEventListener("pointerdown", e => { const b = e.target.closest(".hold"); if (!b) return; stop(); b.classList.add("on"); held = setTimeout(() => { stop(); noClick = Date.now(); navigator.vibrate?.(30); askDrop(); }, HELD); });
+  document.addEventListener("pointerup", stop); document.addEventListener("pointercancel", stop); }
 document.addEventListener("submit", e => { e.preventDefault(); onSubmit && onSubmit(); });
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.id === "batsess") batNight(t.value);
   else if (t.id === "recapnight") { recapAt = t.value; draw(); }
+  else if (t.dataset.stname) { stationEdit(...t.dataset.stname.split("|"), t.value); t.value = stns().find(x => x.id === t.dataset.stname.split("|")[0])?.[t.dataset.stname.split("|")[1]] ?? ""; }
+  else if (t.dataset.stnuse != null) { db.cfg.stations = t.value === "on"; save(); }
   else if (t.id === "topnight") { topAt = t.value; draw(); }
   else if (t.dataset.derby) { const d = db.cfg.derby = { swings: 10, pts: {}, ...derby() }, k = t.dataset.derby; if (k === "swings" || k === "secs" || k === "outs") d[k] = +t.value; else { d.pts[k] = Math.max(0, Math.min(999, Math.round(+t.value || 0))); t.value = d.pts[k]; } save(); }
   else if (t.dataset.batpick) sheetDo.pick?.(t.dataset.batpick);
@@ -1862,5 +1996,5 @@ cover();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, basesAfter, runsFor, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, basesAfter, runsFor, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
