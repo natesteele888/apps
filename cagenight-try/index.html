@@ -228,7 +228,8 @@ body.wide{overflow:hidden;--bar:50px;--pl:max(12px,env(safe-area-inset-left));--
 #tv.fly .clk{left:auto;right:max(12px,env(safe-area-inset-right));top:calc(var(--u)*2 + env(safe-area-inset-top));transform:none;padding:calc(var(--u)*1.4) calc(var(--u)*3) calc(var(--u)*1)}#tv.fly .clk b{font-size:calc(var(--u)*15)}#tv.fly .clk small{font-size:calc(var(--u)*4)}#tv .boom .pt{background:#0a1628cc;border-radius:.18em;padding:.04em .2em 0}
 
 /* stations: a kid to a line, four taps, green once they're all done */
-.stn>*{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,48px);gap:6px;align-items:center;margin:0;padding:5px 0}.stn>div{border-top:1px solid var(--border)}.stn p span{font-size:11px;line-height:1.15;text-align:center;color:var(--text2)}.stn p b{display:block;color:var(--text);font-weight:600}.stn div>b{font:400 21px/1.05 var(--num);letter-spacing:.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stn small{display:block;font:600 13px/1.2 var(--body);letter-spacing:0;color:var(--good)}.stn button{min-height:46px;padding:0;font:400 22px/1 var(--num);color:var(--text2)}.stn [aria-pressed=true]{background:#0f7a4d;border-color:#22e08a;color:#fff;font:700 20px/1 var(--body)}.stoff{margin:0}
+.stn>*{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,48px);gap:6px;align-items:center;margin:0;padding:5px 0}.stn>div{border-top:1px solid var(--border)}.stn p span{font-size:11px;line-height:1.15;text-align:center;color:var(--text2)}.stn p b{display:block;color:var(--text);font-weight:600}.stn div>b{font:400 21px/1.05 var(--num);letter-spacing:.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stn small{display:block;font:600 13px/1.2 var(--body);letter-spacing:0;color:var(--good)}.stn button{min-height:46px;padding:0;font:400 22px/1 var(--num);color:var(--text2)}.stn [aria-pressed=true]{background:#0f7a4d;border-color:#22e08a;color:#fff;font:700 20px/1 var(--body)}.stoff{margin:0}.did:has(.tell){flex-wrap:wrap}.did .tell{flex:1 0 100%;min-height:42px}.did:has(.tell) span{flex:1 1 90px}
+.wide .stn>*{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 6px}.wide .stn p>span:first-child{display:none}.wide .stn div>b{grid-column:1/-1;font-size:19px;display:flex;align-items:baseline;gap:8px}.wide .stn button{min-height:44px}
 .rnd.soonest{background:#7a4b06;border-color:var(--gold);color:#fff}.note2{border:1px solid var(--border);border-left:4px solid var(--gold);border-radius:8px;padding:10px 12px;margin:10px 0;overflow-wrap:anywhere}
 
 /* ---------- the 1995 field only: score, count, bases and hit numbers dressed like a mid-nineties TV ball game ----------
@@ -275,5 +276,5 @@ body.wide{overflow:hidden;--bar:50px;--pl:max(12px,env(safe-area-inset-left));--
 <nav id="nav" aria-label="Screens"></nav>
 <section id="tv" hidden aria-label="TV screen"></section>
 <div id="sheet" class="sheet" hidden></div>
-<script src="r10.js"></script><script src="fake-r10.js"></script><script src="teams.js"></script><script src="/apps/cagenight-try/app.js?v=1798418514"></script>
+<script src="r10.js"></script><script src="fake-r10.js"></script><script src="teams.js"></script><script src="/apps/cagenight-try/app.js?v=1798418612"></script>
 </body></html>
