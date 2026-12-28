@@ -275,6 +275,8 @@ body.wide{overflow:hidden;--bar:50px;--pl:max(12px,env(safe-area-inset-left));--
 .tryon{margin:10px 0!important;padding:10px 12px!important;border:1px solid var(--gold)!important;border-radius:14px!important;background:rgba(245,166,35,.12)!important}.tryon b{color:var(--gold)}.tryon button{min-width:76px;min-height:48px}.tryit{margin-top:10px}.wide .tryon,.wide .tryit{display:none}
 
 #tv .call.tap{animation:said 4s ease-in forwards}@keyframes said{0%,82%{opacity:1}100%{opacity:0}}
+/* A call at second, third or home: the sign moves over, so it doesn't sit on the play. */
+#tv #ump.side{left:19%;top:17%;font-size:calc(var(--u)*19)}
 /* Outs matter most here, so their lights are the biggest. */
 #tv .sit .bug p:nth-of-type(3){font-size:calc(var(--u)*3.3)!important;margin-top:calc(var(--u)*1.1)!important}#tv .sit .bug p:nth-of-type(3) i{flex:none;width:calc(var(--u)*3.6);height:calc(var(--u)*3.6)}
 /* An out that was just made: its light jumps once, on the card beside the play. */

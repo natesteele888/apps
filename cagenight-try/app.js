@@ -1509,7 +1509,7 @@ const in3d = () => P3.state === "ready" && want3d(), lookAgain = t => t && t.cal
 function party() {
   recard(); const tv = $("#tv"), el = $("#boom"), on = hot && anim && flown(hot), t = on ? show(hot) : null, s = on ? (performance.now() - anim) / 1000 : 0, at = on ? partyAt(t) : 0, big = on && t.call === "over", two = lookAgain(t);
   tv.classList.toggle("fly", !!on && s < (big ? playFor(t) : Math.max(t.secs + .5, t.ump ? t.ump.at + 2 : 0)));
-  { const u = $("#ump"), k = !on ? "" : t.ump && s >= t.ump.at && s < t.ump.at + 2 ? (t.ump.safe ? "safe" : "out") : t.err && t.slip && s >= t.slip && s < Math.min(t.slip + 1.5, t.ump?.at ?? 99) ? "slip" : ""; if (u && u.dataset.k !== k) { u.dataset.k = k; u.className = k ? "on " + k : ""; u.textContent = { safe: "Safe!", out: "Out!", slip: "Error!" }[k] || ""; } }
+  { const u = $("#ump"), k = !on ? "" : t.ump && s >= t.ump.at && s < t.ump.at + 2 ? (t.ump.safe ? "safe" : "out") : t.err && t.slip && s >= t.slip && s < Math.min(t.slip + 1.5, t.ump?.at ?? 99) ? "slip" : ""; if (u && u.dataset.k !== k) { u.dataset.k = k; u.className = k ? "on " + k + (k !== "slip" && t.ump.to > 1 ? " side" : "") : ""; u.textContent = { safe: "Safe!", out: "Out!", slip: "Error!" }[k] || ""; } }
   { const u = $("#best"), l = hot && anim ? popsOf(hot) : [], n = l.length ? (performance.now() - anim) / 1000 - landed(t) : -1, x = n >= 0 && l[Math.floor(n / BESTFOR)] || ["", ""]; if (u && (u.dataset.k || "") !== x[0]) { u.dataset.k = x[0]; u.className = x[0] ? `on ${x[0]}` : ""; u.innerHTML = x[1]; if (x[0] && x[0] !== "day" && x[0] !== "side") hurrah(); } }
   if (el) el.classList.toggle("on", !!on && (s >= at && s < at + PARTY || s >= two + t.secs + .25 && s < playFor(t)));
 }
