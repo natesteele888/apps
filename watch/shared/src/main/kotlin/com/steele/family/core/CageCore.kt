@@ -10,9 +10,10 @@ import kotlin.math.sin
  * family/Cage.kt and CageFace.kt, and the loop that keeps reading (screen on or off) is family/CageService.kt.
  *
  * The phone by the R10 writes one small document per watch, with only the latest hit in it:
- *   { on, until, at, for, sid, state, wall, base, up, n, hit: { n, t, who, mph, deg, ft, dir, bat, best } }
+ *   { on, until, at, for, sid, state, wall, base, up, n, hit: { n, t, who, mph, deg, ft, dir, bat, best }, game }
  * [parse] reads it, [Session] keeps the watch's own list of hits as they arrive, and [forWatch] is what may be shown.
  * The phone decides what a best is, because it has every hit a player ever took; the watch only shows the mark.
+ * In a game it also sends what happened on the play: see [CageGame].
  */
 object CageCore {
     /** the launch monitor, as the phone sees it: "off", "wait", "ready" and "trouble" in the document */
@@ -34,12 +35,12 @@ object CageCore {
     }
 
     /** the phone's document: [at] is when the phone last wrote, [until] when it stops counting, [hit] the latest hit and [n] its number (0 with no hits) */
-    data class Feed(val on: Boolean, val until: Long, val at: Long, val view: View, val sid: String, val radar: Radar, val up: String?, val n: Int, val hit: Hit?, val park: CageField.Park? = null) {
+    data class Feed(val on: Boolean, val until: Long, val at: Long, val view: View, val sid: String, val radar: Radar, val up: String?, val n: Int, val hit: Hit?, val park: CageField.Park? = null, val game: CageGame.Play? = null) {
         fun open(now: Long) = on && now < until
     }
 
     /** what the watch shows: the light, who's up, and the hits it has seen this session, newest first */
-    data class Night(val at: Long, val radar: Radar, val up: String?, val hits: List<Hit>, val view: View, val park: CageField.Park? = null) {
+    data class Night(val at: Long, val radar: Radar, val up: String?, val hits: List<Hit>, val view: View, val park: CageField.Park? = null, val game: CageGame.Play? = null) {
         val newest: Hit? get() = hits.firstOrNull()
     }
 
@@ -55,6 +56,7 @@ object CageCore {
             up = f.text("up"), n = f.number("n")?.toInt() ?: Int.MAX_VALUE,
             hit = f.optJSONObject("hit")?.optJSONObject("mapValue")?.optJSONObject("fields")?.let { hit(sid, it) },
             park = CageField.park(f.optJSONObject("wall")?.optJSONObject("arrayValue")?.optJSONArray("values").let { a -> (0 until (a?.length() ?: 0)).map { a!!.optJSONObject(it)?.let { v -> num(v) } } }, f.number("base")),
+            game = CageGame.parse(f.optJSONObject("game")),
         )
     } catch (e: Exception) { null }
 
@@ -86,14 +88,14 @@ object CageCore {
             hits = hits.filter { it.n <= f.n }
             // the same hit again was given to the right hitter, or its best mark changed: the new word wins
             f.hit?.let { h -> hits = (hits.filter { it.n < h.n } + h).sortedByDescending { it.n }.take(MAX) }
-            return Night(f.at, f.radar, f.up, hits, f.view, f.park)
+            return Night(f.at, f.radar, f.up, hits, f.view, f.park, f.game)
         }
     }
 
     /** what this watch may show: on a player's own watch, nothing about anyone else */
     fun forWatch(n: Night): Night = when (val v = n.view) {
         View.Coach -> n
-        is View.Own -> n.copy(hits = n.hits.filter { it.who == v.who }, up = n.up?.takeIf { it == v.who })
+        is View.Own -> n.copy(hits = n.hits.filter { it.who == v.who }, up = n.up?.takeIf { it == v.who }, game = null)
     }
 
     const val MAX = 60
@@ -178,7 +180,7 @@ fun interface CageFeed {
 }
 
 /** Made-up hitters taking made-up swings, one every nine seconds, to try the watch without an R10. The same swings every time. */
-class DemoFeed(private val start: Long, private val view: CageCore.View = CageCore.View.Coach) : CageFeed {
+class DemoFeed(private val start: Long, private val view: CageCore.View = CageCore.View.Coach, private val bucket: Boolean = false) : CageFeed {
     private val hits: List<CageCore.Hit> = buildList {
         val rnd = java.util.Random(7)
         repeat(SWINGS) { i ->
@@ -194,13 +196,16 @@ class DemoFeed(private val start: Long, private val view: CageCore.View = CageCo
                 bestFt = ft != null && before.any { it.ft != null } && ft > before.maxOf { it.ft ?: 0 }, dir = dir))
         }
     }
+    /** the pretend hits are a pretend game, so there are plays to see; not in a [bucket] round */
+    private val game = CageGame.pretend(hits)
     fun over(now: Long) = now - start > SWINGS * CYCLE
 
     override fun read(now: Long): CageCore.Feed {
         val i = ((now - start) / CYCLE).coerceIn(0, SWINGS - 1L).toInt()
         val ready = (now - start) % CYCLE < READY_FOR
         return CageCore.Feed(!over(now), Long.MAX_VALUE, now, view, "demo", if (ready) CageCore.Radar.READY else CageCore.Radar.BUSY,
-            hits[i].who, hits.count { it.at <= now }, hits.lastOrNull { it.at <= now }, CageField.Park(listOf(195, 199, 203, 205, 203, 199, 195), 60))
+            hits[i].who, hits.count { it.at <= now }, hits.lastOrNull { it.at <= now }, CageField.Park(listOf(195, 199, 203, 205, 203, 199, 195), 60),
+            if (view == CageCore.View.Coach && !bucket) game.lastOrNull { it.n <= hits.count { h -> h.at <= now } } else null)
     }
 
     companion object {
@@ -208,6 +213,7 @@ class DemoFeed(private val start: Long, private val view: CageCore.View = CageCo
         const val TURN = 4
         const val CYCLE = 9_000L
         const val READY_FOR = 5_000L
+        const val PLAY = 3_000L
         val NAMES = listOf("Rocket", "Lefty", "Moonshot", "Slugger")
     }
 }

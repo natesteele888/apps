@@ -16,6 +16,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.steele.family.core.CageCore
 import com.steele.family.core.CageFeed
+import com.steele.family.core.CageGame
 import com.steele.family.core.CageLink
 import com.steele.family.core.CageSaved
 import com.steele.family.core.DemoFeed
@@ -105,8 +106,8 @@ object PhoneFeed : CageFeed {
 
 /** tonight on this watch, kept going by [CageService] and shown by [CageActivity] */
 object CageLive {
-    /** [open]: the phone has a session on. [night] can outlast it, so the last hits stay on the wrist. */
-    data class State(val night: CageCore.Night? = null, val open: Boolean = false, val running: Boolean = false, val demo: Boolean = false, val offline: Boolean = false)
+    /** [open]: the phone has a session on. [night] can outlast it, so the last hits stay on the wrist. [cue]: when the play screen comes up, in a game. */
+    data class State(val night: CageCore.Night? = null, val cue: CageGame.Cue? = null, val open: Boolean = false, val running: Boolean = false, val demo: Boolean = false, val offline: Boolean = false, val bucket: Boolean = false)
 
     internal val flow = MutableStateFlow(State())
     val state: StateFlow<State> = flow
@@ -119,7 +120,8 @@ object CageLive {
         if (s.running || !(s.demo || PhoneFeed.state.value.paired)) return
         ContextCompat.startForegroundService(ctx, Intent(ctx, CageService::class.java))
     }
-    fun demo(ctx: Context) { stop(ctx); flow.value = State(demo = true); start(ctx) }
+    /** pretend hits, in a pretend game; [bucket] is the same without the game */
+    fun demo(ctx: Context, bucket: Boolean = false) { stop(ctx); flow.value = State(demo = true, bucket = bucket); start(ctx) }
     fun stop(ctx: Context) {
         turn++
         ctx.stopService(Intent(ctx, CageService::class.java))
@@ -154,10 +156,11 @@ class CageService : Service() {
 
     private suspend fun listen() {
         val began = System.currentTimeMillis()
-        val demo = if (CageLive.flow.value.demo) DemoFeed(began) else null
+        val demo = if (CageLive.flow.value.demo) DemoFeed(began, bucket = CageLive.flow.value.bucket) else null
         val feed: CageFeed = demo ?: PhoneFeed
         val turn = CageLive.turn
         val arrivals = CageCore.Arrivals()
+        val cues = CageGame.Cues()
         val session = CageCore.Session()
         var night = CageLive.flow.value.night // hits from before a break in listening
         var last: Any? = null
@@ -170,15 +173,15 @@ class CageService : Service() {
                 if (turn != CageLive.turn) return
                 val n = f?.let { CageCore.forWatch(session.take(it)) }
                 tonight = n
-                night = n ?: night?.takeIf { !CageCore.over(it, now) }
-                CageLive.flow.value = CageLive.flow.value.copy(night = night, open = n != null, offline = false)
+                night = n ?: night?.takeIf { !CageCore.over(it, now) }?.copy(game = null) // no session, no game
                 val fresh = arrivals.take(n, now)
+                CageLive.flow.value = CageLive.flow.value.copy(night = night, cue = cues.take(night?.game, n?.newest, fresh.isNotEmpty(), now), open = n != null, offline = false)
                 if (fresh.isNotEmpty()) {
                     if (fresh.any { it.best }) Buzz.pattern(this, 120, 80, 120, 80, 350) else Buzz.pattern(this, 220)
                     val h = fresh.first()
                     try { NotificationManagerCompat.from(this).notify(NOTE, note("${h.who} ${CageCore.mph(h.mph)} mph")) } catch (e: SecurityException) { }
                 }
-                val seen = listOf(n?.radar, n?.up, n?.newest?.id)
+                val seen = listOf(n?.radar, n?.up, n?.newest?.id, n?.game)
                 if (seen != last) { last = seen; moved = now }
             } catch (e: Exception) {
                 CageLive.flow.value = CageLive.flow.value.copy(offline = true)
