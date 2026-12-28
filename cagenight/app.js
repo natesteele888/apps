@@ -1795,11 +1795,33 @@ if (G.home && location.hash === "#move") {
     ask(); const again = setInterval(ask, 1500); setTimeout(() => clearInterval(again), 60000);
   }
 }
+/* ---------- players by link ----------
+   #add= and a list the coach made: base64url of {"players":[{"name":"...","level":"..."}]}. The part after the # never leaves the phone, and it comes out of the address
+   at once. It shows who it would add and adds them only on OK, through the same merge as a backup. A name that's already here is left alone, so tapping it twice is harmless. */
+function readAdd(code) {
+  try {
+    const d = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(code.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)))), tidy = (v, n) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, n) : "";
+    const l = []; for (const q of Array.isArray(d.players) ? d.players.slice(0, 60) : []) { const name = tidy(q?.name, 30), level = tidy(q?.level, 24); if (name && !l.some(x => same(x.name, name))) l.push({ id: uid(), name, ...(level ? { level } : {}) }); }
+    return l.length ? l : null;
+  } catch (e) { return null; }
+}
+function takeAdd() {
+  const m = location.hash.match(/^#add=(.*)$/); if (!m) return; history.replaceState(null, "", location.href.split("#")[0]);
+  const l = readAdd(m[1]); if (!l) return say("That link didn't come through whole, so nothing was added. Tap it again, or ask for a new one.");
+  if (practice) act.practice();
+  const fresh = l.filter(q => !db.players.some(p => same(p.name, q.name))), here = l.length - fresh.length, was = here ? ` ${here === 1 ? "One is" : `${here} are`} here already and ${here === 1 ? "stays as it is" : "stay as they are"}: ${esc(l.filter(q => !fresh.includes(q)).map(q => q.name).join(", "))}.` : "";
+  if (!fresh.length) return say(l.length === 1 ? "That player is here already. Nothing to add." : `All ${l.length} players are here already. Nothing to add.`);
+  tab = "team"; draw();
+  sheet(`<h2 style="margin-top:0">Add ${many(fresh.length, "player")}?</h2><p>${fresh.map(q => `<b>${esc(q.name)}</b>${q.level ? ` <span class="dim">${esc(q.level)}</span>` : ""}`).join("<br>")}</p><p class="dim">${was.trim()} They're saved on this phone only.</p>${btns(`Add ${fresh.length === 1 ? "them" : `all ${fresh.length}`}`)}`, () => {
+    const n = merge({ players: fresh, sessions: [], hits: [] }); shut(); draw(); say(saveBad ? "This phone is out of room, so they didn't save." : `Added ${many(n.players, "player")}. This phone has ${many(db.players.length, "player")} now.`);
+  });
+}
 function movedBar() { const m = atOld && !practice && store.get(MOVED); return m ? `<div class="msg"><b>Cage Night moved to its own address</b>New hits belong there. <a href="${G.NEW}/" target="_blank" rel="noopener">Open the new one</a></div>` : ""; };
 const moveBox = () => { const m = store.get(MOVED); return atOld ? `<h2>Cage Night has its own address</h2><p class="dim">${m ? `${many(m.n, "hit")} went there on ${day(m.at)}. This one kept its copy.` : "It's cagenight.web.app now. Take your players and hits there, then add that one to your home screen."}</p><button data-act="movehome" class="${m ? "" : "go"}">${m ? "Take newer hits there" : "Take my hits there"}</button>` : G.home && !db.hits.length && !guest() ? `<h2>Bring your hits over</h2><p class="dim">On this same phone, open the old Cage Night, go to Setup, and tap Take my hits there.</p>` : ""; };
 
 /* ---------- start ---------- */
 draw();
+takeAdd(); window.addEventListener("hashchange", takeAdd);
 if (G.home && G.cloud && !framed && typeof TeamSync !== "undefined") {
   link.on = true; setTimeout(() => round(), 3000); if (tab === "team") draw();
   setInterval(() => { if (document.visibilityState === "visible" && Date.now() - link.last > 110000) round(); }, 15000);
