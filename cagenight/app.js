@@ -484,6 +484,9 @@ const dice = h => { let q = 7; for (const c of String(h.id) + Math.round(h.mph *
 /* How often a kid doesn't come up with it. There's no published table for this at 11 and 12, so these are guesses: an easy one gets away about 1 time in 14,
    a 60 mile an hour grounder about 1 in 4, and a long run or a weaker glove makes it likelier. */
 const slip = (m, mph, ran, air) => m.kind === 2 && !air ? 0 : Math.min(.5, m.miss * (air ? (m.kind === 2 ? .07 + ran * .0045 : .06 + Math.max(0, mph - 45) * .011) : .06 + Math.max(0, mph - 42) * .0105));
+/* An outfielder who ran for a ball in the gap has to stop, turn around and set his feet before he can throw. Only at the two parks where
+   a gap ball never went for two without it; the others give doubles already. */
+const TURN = [16, .06, 1.8], GAPS = ["c_marshall", "c_mcnally"], turn = (m, P) => m.kind === 2 && GAPS.includes(db.cfg.field) ? Math.min(TURN[2], Math.max(0, Math.hypot(P[0] - m.x, P[1] - m.y) - TURN[0]) * TURN[1]) : 0;
 const plays = new Map();
 const whereMen = (men, t) => (men || stand().map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 }))).map(m => { const leg = (x0, y0, q) => { const u = Math.max(0, Math.min(1, (t - q.t0) / Math.max(.01, q.t1 - q.t0))); return { x: x0 + (q.x1 - x0) * u, y: y0 + (q.y1 - y0) * u }; }; return m.b && t > m.b.t0 ? leg(m.x1, m.y1, m.b) : leg(m.x0, m.y0, m); });
 function play(h) {
@@ -509,7 +512,7 @@ function play(h) {
       const toss = PACE.grab[0] + far(first) * DIA() / b / PACE.throw, bag = who === 2 ? Math.min(far(first) / 11 + .2, toss) : toss;   /* they throw across the real diamond, whatever size it is drawn */
       if (m.kind < 2 && t + bag < RUNS()[0]) { for (let k = 0; k < 45; k++) line.push([P[0], P[1], Math.max(P[2], 2.5 * k / 45)]); const n = Math.max(12, Math.round((bag - .45) / dt)); for (let k = 1; k <= n; k++) { const u = k / n; line.push([P[0] + (first[0] - P[0]) * u, P[1] + (first[1] - P[1]) * u, 2.5 + 14 * u * (1 - u) * Math.min(1, far(first) / 60) + u]); } if (who !== 2) men[2] = { ...men[2], x1: first[0] - 1, y1: first[1] + 1, t0: .4, t1: Math.min(t + bag, 2.6) }; out = { call: "out", base: 0, text: who === 2 ? "Grounded out to first" : `Grounded out to ${m.name}`, pts: line }; }
       else {
-        const back = PACE.grab[1] + (T.call === "wall" ? .5 : 0) + (far(second) > 110 ? .5 : 0), late = [0, t + back + far(second) / PACE.throw, t + back + .2 + far(third) / PACE.throw, t + back + .4 + far([0, 0]) / PACE.throw]; let base = 1; while (base < 4 && RUNS()[base] + PACE.sure < late[base]) base++;
+        const back = PACE.grab[1] + (T.call === "wall" ? .5 : 0) + (far(second) > 110 ? .5 : 0), late = [0, t + back + turn(m, P) + far(second) / PACE.throw, t + back + .2 + far(third) / PACE.throw, t + back + .4 + far([0, 0]) / PACE.throw]; let base = 1; while (base < 4 && RUNS()[base] + PACE.sure < late[base]) base++;
         out = { call: "hit", base, text: base === 4 ? "Inside the park home run!" : m.kind < 2 && base === 1 ? "Infield single" : `${["", "Single", "Double", "Triple"][base]} ${wall ? "off the wall in" : "to"} ${side}`, pts: line };
       }
     }
@@ -538,7 +541,7 @@ function kidPlay({ h, T, m, who, men, line, at, t, P, air, miss, roll, b, first,
     if (!safe) return { ...o, call: "out", base: 0, text: miss ? `Bobbled ${spot}, but still out at first` : who === 2 && solo <= toss ? "Grounded out to first" : `Grounded out to ${m.name}` };
     return miss && clean < run[0] ? { ...o, call: "err", err: true, base: 1, text: `${air ? "Dropped" : "Error"} ${spot}, safe at first`, slip: at * dt } : { ...o, call: "hit", base: 1, text: close ? "Beat the throw! Infield single" : "Infield single" };
   }
-  const back = PACE.grab[1] + (T.call === "wall" ? .5 : 0) + (from(second) > 110 ? .5 : 0), late = [0, now + back + from(second) / ARM(m), now + back + .2 + from(third) / ARM(m), now + back + .4 + from([0, 0]) / ARM(m)]; let base = 1; while (base < (miss ? 3 : 4) && run[base] + PACE.sure < late[base]) base++;
+  const back = PACE.grab[1] + (T.call === "wall" ? .5 : 0) + (from(second) > 110 ? .5 : 0), late = [0, now + back + (miss ? 0 : turn(m, P)) + from(second) / ARM(m), now + back + .2 + from(third) / ARM(m), now + back + .4 + from([0, 0]) / ARM(m)]; let base = 1; while (base < (miss ? 3 : 4) && run[base] + PACE.sure < late[base]) base++;
   if (base < 4) { hold(.55); const to = base === 1 ? second : base === 2 ? third : [0, 0]; lob([to[0], to[1]], Math.min(2.4, Math.max(.6, from(to) / ARM(m))), 20); }
   const need = Math.round((Math.min(run[base - 1], 8) + .2) / dt) - line.length; if (need > 0) hold(need * dt);
   const o = { pts: line, base, crest: miss ? now : at * dt };
