@@ -1,7 +1,7 @@
 /* Hits on a watch, live. Off until a watch is added on Setup, and each watch can be switched off or removed there.
    One small line online per watch (live/{watch}), rewritten in place, on the same private storage as shared teams. Only that one watch can read it,
    and only while the phone keeps writing: ten minutes after the phone stops, the storage stops answering by itself.
-   A player's own watch is only ever sent that player: nobody else's name, hits or turn is in its line.
+   A player's own watch is only ever sent that player: nobody else's name, hits or turn is in its line, and nothing about the game, since the runners and the score are other kids.
    The hits from earlier nights sit in a second line (past/{watch}), for that same watch only: a summary this phone writes, so a watch never reads the
    teams' storage. It goes when the watch is switched off or removed, and shuts by itself 30 days after this phone last wrote it.
    Hits are saved on the phone before any of this. No screen here, so it can be tested by itself. */
@@ -20,14 +20,14 @@ var WatchFeed = (() => {
     const had = new Map(ns); let from = mine.length; while (from > 0 && !had.has(mine[from - 1].id) && mine.length - from < 20) from--;
     for (const h of c ? mine.slice(from) : mine.slice(-1)) { had.set(h.id, ++c); }
     ns = [...had].slice(-REMEMBER); const h = mine.at(-1), n = h ? had.get(h.id) : 0;
-    return { mem: { sid, ses, c, ns }, body: { for: all ? "all" : name(w.who), sid, state: night.state, wall: night.wall || null, base: night.base || null, up: night.up != null && (all || night.up === w.who) ? name(night.up) || null : null, n, hit: h ? { n, t: h.t, who: name(h.p), ...show(h) } : null } };
+    return { mem: { sid, ses, c, ns }, body: { for: all ? "all" : name(w.who), sid, state: night.state, wall: night.wall || null, base: night.base || null, game: all && night.game ? (({ id, wait, ...g }) => { const k = id && had.get(id) || 0; return { n: k, wait: k ? wait : 0, ...g }; })(night.game) : null, up: night.up != null && (all || night.up === w.who) ? name(night.up) || null : null, n, hit: h ? { n, t: h.t, who: name(h.p), ...show(h) } : null } };
   }
   /* H: { cloud() gives { fs, stamp, at }, list(), keep(list), night(), name(id), show(hit), live(), saved(who) }. A watch is { id, who, on, open, shut, sid, ses, c, ns } */
   function make(H) {
     const last = new Map(); let timer = 0, busy = false, state = "", sent = 0, hold = 0, looked = 0;
     const line = (c, id) => c.fs.collection("live").doc(id), old = (c, id) => c.fs.collection("past").doc(id), get = id => H.list().find(w => w.id === id), set = (id, x) => H.keep(H.list().map(w => w.id === id ? { ...w, ...x } : w));
     const put = (c, w, body) => soon(line(c, w.id).set({ on: true, until: c.at(Date.now() + KEEP), at: c.stamp(), ...body }));
-    const NONE = { for: "", sid: "", state: "off", wall: null, base: null, up: null, n: 0, hit: null };
+    const NONE = { for: "", sid: "", state: "off", wall: null, base: null, game: null, up: null, n: 0, hit: null };
     async function blank(w, x) { const c = await H.cloud(); last.delete(w.id); await soon(line(c, w.id).set({ on: false, until: c.at(0), at: c.stamp(), ...NONE })); set(w.id, { open: 0, ...x }); }
     /* Earlier nights. Never during a session, so it can't get in the way of a live hit. H.saved(who) is null when now isn't the time. */
     async function erase(w) { const c = await H.cloud(); await soon(old(c, w.id).set({ on: false, until: c.at(0), at: c.stamp(), j: "" })); set(w.id, { pz: "", pt: 0 }); }
