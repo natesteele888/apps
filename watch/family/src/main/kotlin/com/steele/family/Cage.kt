@@ -61,6 +61,7 @@ class CageActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PhoneFeed.load(this)
+        if (savedInstanceState == null && intent.getBooleanExtra("pretend-bucket", false)) CageLive.demo(this, bucket = true) // for phone/old-watch-check.sh
         setContent { MaterialTheme { CageApp(bright = ::bright) } }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -97,7 +98,7 @@ fun CageApp(bright: (Boolean) -> Unit) {
 
     val pairing = !phone.paired && !s.demo && n == null
     KeepScreenOn(s.running || pairing)
-    LaunchedEffect(s.running, pairing, n?.newest?.id, touches) {
+    LaunchedEffect(s.running, pairing, n?.newest?.id, s.cue?.key, touches) {
         bright(true)
         if (s.running && !pairing) { delay(20_000); bright(false) }
     }
@@ -136,12 +137,14 @@ private fun Quiet(s: CageLive.State, onSaved: () -> Unit, onStart: () -> Unit, o
     }
 }
 
-/** the newest hit fills the screen; scroll down for the ones before it, and swipe left (or tap) to see where it went on the field */
+/** the newest hit fills the screen; scroll down for the ones before it, and swipe left (or tap) to see
+ * where it went on the field. In a game there is one more page after that, and it comes up by itself when the play ends: what happened. */
 @Composable
 private fun Night(n: CageCore.Night, s: CageLive.State, onSaved: () -> Unit, onStop: () -> Unit, onAgain: () -> Unit) {
     val t = now(1_000)
     val scroll = rememberScrollState()
-    val pages = rememberPagerState { 2 }
+    val game = n.game
+    val pages = rememberPagerState { if (game != null) 3 else 2 }
     val scope = rememberCoroutineScope()
     val newest = n.newest
     // a new hit always comes to the top, wherever the list was; whichever page is up stays up
@@ -158,6 +161,14 @@ private fun Night(n: CageCore.Night, s: CageLive.State, onSaved: () -> Unit, onS
         fly.snapTo(0f)
         if (onField && newest?.dir != null) { delay(150); fly.animateTo(1f, tween(500 + (newest.ft ?: 100).coerceAtMost(300) * 4, easing = LinearOutSlowInEasing)) }
     }
+    // in a game: a new hit takes the play's place at once, and the play comes up when it's over
+    LaunchedEffect(s.cue?.key) {
+        val c = s.cue ?: return@LaunchedEffect
+        if (c.hit && pages.currentPage == PLAY) pages.scrollToPage(0)
+        if (c.play) { delay(c.at - System.currentTimeMillis()); pages.animateScrollToPage(PLAY) }
+    }
+    // the game is over, or this is a bucket now
+    LaunchedEffect(game == null) { if (game == null && pages.currentPage >= PLAY) pages.scrollToPage(0) }
     val light = if (s.running && s.open && !s.offline) CageCore.radar(n, t) else Radar.OFF
     val lightText = when {
         s.offline -> "No connection"
@@ -169,7 +180,8 @@ private fun Night(n: CageCore.Night, s: CageLive.State, onSaved: () -> Unit, onS
         val tall = maxHeight
         val side = min(maxWidth, tall)
         HorizontalPager(state = pages, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-            if (page == 1) FieldFace(newest, n.park, side, { fly.value }, Modifier.fillMaxSize())
+            if (page == PLAY) { if (game != null) PlayFace(game, newest?.takeIf { it.n == game.n }?.who, n.up, side, Modifier.fillMaxSize()) }
+            else if (page == 1) FieldFace(newest, n.park, side, { fly.value }, Modifier.fillMaxSize())
             else Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
                 CageFace(n, light, lightText, side, { grow.value }, Modifier.fillMaxWidth().height(tall).clickable(remember { MutableInteractionSource() }, null) { scope.launch { pages.animateScrollToPage(1) } })
                 n.hits.drop(1).take(30).forEach { CageRow(it) }
@@ -179,9 +191,12 @@ private fun Night(n: CageCore.Night, s: CageLive.State, onSaved: () -> Unit, onS
                 Box(Modifier.height(44.dp))
             }
         }
-        // two dots, one for each page, while the hit or the field is what's on screen
-        if (onField || scroll.value == 0) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(2) { Box(Modifier.size(5.dp).background(if (pages.currentPage == it) Color.White else Color.White.copy(alpha = 0.35f), CircleShape)) }
+        // a dot for each page, while one of them is what's on screen
+        if (pages.currentPage > 0 || scroll.value == 0) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(pages.pageCount) { Box(Modifier.size(5.dp).background(if (pages.currentPage == it) Color.White else Color.White.copy(alpha = 0.35f), CircleShape)) }
         }
     }
 }
+
+/** the play screen's place, after the hit and the field */
+private const val PLAY = 2
