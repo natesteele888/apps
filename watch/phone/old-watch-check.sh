@@ -27,21 +27,23 @@ if [ -n "$xy" ]; then adb shell input tap $xy; sleep 2; shot waiting
   adb shell dumpsys gfxinfo com.steele.family | grep -iE 'Total frames|Janky|percentile' | head -8 || true
   # back from the play to the field, and to the hit
   adb shell input swipe 60 200 330 200 250; sleep 1; shot field; adb shell input swipe 60 200 330 200 250; sleep 1; shot hit
-  # looking back at earlier nights: under tonight's hits, then a night, then a hitter
-  for i in 1 2 3 4 5 6; do
-    adb shell input swipe 60 200 330 200 200; sleep 1; adb shell input swipe 60 200 330 200 200; sleep 1; adb shell input swipe 192 320 192 60 300; sleep 1
-    xy=$(at "Saved hits"); [ -n "$xy" ] && adb shell input tap $xy && sleep 2 && [ -n "$(at "Pretend nights")" ] && break
-  done
-  echo "Saved hits at: ${xy:-not found}"
-  if [ -n "$xy" ]; then
-    shot nights; adb shell input tap 192 220; sleep 2; shot night; adb shell input tap 192 220; sleep 2; shot hitter
-    adb shell input swipe 192 320 192 60 300; sleep 2; shot spray; adb shell input swipe 192 330 192 40 300; sleep 2; shot swings; adb shell input swipe 90 200 380 200 700; sleep 2; shot back
-    adb shell input swipe 90 200 380 200 250; sleep 2; shot back2; adb shell input keyevent KEYCODE_BACK; sleep 2
-  fi
+  # on to the third out
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do sleep 2; shot later$i; done
 fi
 # the same pretend hits as a bucket round: the hit, the field, and no third page
 adb shell am force-stop com.steele.family; adb shell am start -W -n com.steele.family/.CageActivity --ez pretend-bucket true; sleep 7; shot bucket-hit; sleep 4; shot bucket-hit-later
-adb shell input swipe 330 200 60 200 250; sleep 2; shot bucket-field; adb shell input swipe 330 200 60 200 250; sleep 2; shot bucket-field-still
+adb shell input swipe 330 200 60 200 250; sleep 2; shot bucket-field; adb shell input swipe 330 200 60 200 250; sleep 2; shot bucket-field-still; adb shell input swipe 60 200 330 200 200; sleep 1
+# looking back at earlier nights: under tonight's hits, then a night, then a hitter
+for i in 1 2 3 4 5 6; do
+  adb shell input swipe 192 320 192 60 300; sleep 1
+  xy=$(at "Saved hits"); [ -n "$xy" ] && adb shell input tap $xy && sleep 2 && [ -n "$(at "Pretend nights")" ] && break
+done
+echo "Saved hits at: ${xy:-not found}"
+if [ -n "$xy" ]; then
+  shot nights; adb shell input tap 192 220; sleep 2; shot night; adb shell input tap 192 220; sleep 2; shot hitter
+  adb shell input swipe 192 320 192 60 300; sleep 2; shot spray; adb shell input swipe 192 330 192 40 300; sleep 2; shot swings; adb shell input swipe 90 200 380 200 700; sleep 2; shot back
+  adb shell input swipe 90 200 380 200 250; sleep 2; shot back2; adb shell input keyevent KEYCODE_BACK; sleep 2
+fi
 adb shell am force-stop com.steele.family
 # LYBS Quick Look on made-up numbers: the three faces, one face's details, and back
 # (off the network first: opening it online would leave a nameless sign-in at the league's real Dashboard on every run)

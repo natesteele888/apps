@@ -115,14 +115,15 @@ object CageGame {
         return listOf(Play(on = on, outs = 0, runs = 0, balls = 0, strikes = 1, side = 0, inn = 1, score = listOf(0, 0))) + hits.map { h ->
             if (outs == 3) { outs = 0; on = List(3) { false }; side = 1 - side; turns++ }
             val ft = h.ft ?: 0; val dir = h.dir
+            val where = dir?.let { CageCore.where(it).lowercase() }?.replace("middle", "center")
             val foul = dir != null && abs(dir) > 45
             val (kind, what, text, bases) = when {
                 foul -> Said(Kind.FOUL, "Foul ball", "", 0)
                 dir == null || h.up == null -> Said(Kind.OUT, "Out", "Grounded out to short", 0)
                 ft > 195 -> Said(Kind.HR, "Home run", "Over the fence by ${ft - 195} ft!", 4)
-                ft > 160 -> Said(Kind.HIT, "Double", "Off the wall in ${CageCore.where(dir).lowercase()}", 2)
-                ft in 95..135 -> Said(Kind.HIT, "Single", "Dropped in, ${CageCore.where(dir).lowercase()}", 1)
-                ft > 60 -> Said(Kind.OUT, "Out", "Caught in ${CageCore.where(dir).lowercase()}", 0)
+                ft > 160 -> Said(Kind.HIT, "Double", "Into the gap in $where", 2)
+                ft in 95..135 -> Said(Kind.HIT, "Single", "Dropped in to $where", 1)
+                ft > 60 -> Said(Kind.OUT, "Out", "Caught in $where", 0)
                 h.mph > 64 -> Said(Kind.HIT, "Single", "Through the infield", 1)
                 else -> Said(Kind.OUT, "Out", "Grounded out to second", 0)
             }
