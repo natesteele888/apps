@@ -346,6 +346,8 @@ CITIES.marshall = { n: "Powell Field", own: 1, base: 70, mound: 50, q: Array.fro
 { const at = [[-45, 180], [-38, 180], [-18, 184], [0, 186], [15, 182], [33.5, 173], [40, 166], [45, 160]], far = d => { let i = 0; while (i < at.length - 2 && d > at[i + 1][0]) i++; const [a, r] = at[i], [b, q] = at[i + 1]; return +(r + (q - r) * (d - a) / (b - a)).toFixed(1); };
 /* The softball field up the hill from the first: 200 all the way around too, an all-gravel infield, no mound. The 60 foot bases and the 40 foot rubber are our pick. */
 CITIES.marshallup = { ...CITIES.marshall, n: "Marshall Softball", own: 3, base: 60, mound: 40 };
+/* The same field in 1995, when it was the Little League diamond: a grass infield, 60 foot bases, a mound at 46. */
+CITIES.marshall95 = { ...CITIES.marshall, n: "Old Marshall Park 1995", own: 4, base: 60, mound: 46 };
 CITIES.mcnally = { n: "McNally Field", own: 2, base: 60, mound: 46, q: Array.from({ length: 19 }, (_, i) => [i * 5 - 45, far(i * 5 - 45), 4, 4]).flat(), s: "#55762f", w: "#7d867f", open: [[-46, 46]], c: 0 }; }
 const cityOf = k => k.startsWith("c_") ? CITIES[k.slice(2)] : null;
 let MINIWALL = BOSTON, onNow = "mini", sizeNow = 1;
@@ -1093,7 +1095,7 @@ const bug = g => `<div class="bug">${runnersOn() ? diamond(basesNow(g)) : ""}<di
 function S_tv() {
   const p = player(db.up), was = cur(), s = was && !gone3(was) && !was.closed ? was : null, hs = p && s ? of(p.id, s.id) : [], fresh = newUp(p), last = demo || (fresh ? undefined : hs.at(-1)), G = !demo && openRound()?.p === db.up ? openRound()?.g : null, t = sum(hs), ever = p ? sum(of(p.id).filter(h => (sess(h.s) || {}).ball === (s?.ball || db.cfg.ball))) : null, ball = s?.ball || db.cfg.ball, past = !!p && of(p.id).some(h => h.s !== s?.id && (sess(h.s) || {}).ball === ball), beat = past ? ever : t;
   const row = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`, up = last && last.up != null, d = last ? dir(last) : null, [dot, txt] = light(), g = p ? turnOf(p.id) : { score: 0, n: 0 }, game = derbyOn() && !demo, top = demo?.top, q = top ? player(demo.p) : p, S = last && drawn(last) ? show(last) : null, CK = !demo && clocked();
-  $("#tv").classList.toggle("flat", !view3d); $("#tv").classList.toggle("game", !!G);
+  $("#tv").classList.toggle("flat", !view3d); $("#tv").classList.toggle("y95", cityOf(parkKey())?.own === 4); $("#tv").classList.toggle("game", !!G);
   return `<canvas id="tvfield" class="${view3d ? "" : "flat"}"></canvas>
   <div class="tag">${top ? `<span>No. ${top}</span>` : ""}<b>${demo && !top ? "Sample hitter" : q ? esc(q.name) : ""}</b>${last ? `<span>${r1(last.mph)}<i>mph</i></span>` : ""}</div>
   <div class="bar"><b>Cage <span>Night</span></b>${demo || practice ? `<i class="${top ? "long" : ""}">${top ? `${BY[reel.by]} hits, ${day(sess(demo.s).start)}` : demo ? "Sample<span> hit</span>" : "Pretend<span> mode</span>"}</i>` : ""}${p && !demo ? openRound()?.p === p.id ? `<button class="rnd" data-act="roundend">End<span> round</span></button>` : `<button class="rnd" data-act="roundstart">Start<span> ${ripkenOn() ? "clock" : "round"}</span></button>` : ""}<button data-act="menu" aria-label="Buttons">Menu</button><button data-act="tvoff" aria-label="Leave the TV view">Exit</button></div>
