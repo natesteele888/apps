@@ -188,22 +188,25 @@ const HITS = ["1B", "2B", "3B", "HR"], SAYS = { K: "Strikeout", BB: "Walk", out:
 function gameTap(k, h) {
   const r = gameOn(); if (!r) return; const g = r.g; if (!h && g.ask) { h = db.hits.find(x => x.id === g.ask); } else if (h) g.ask = null;
   g.was.push({ b: g.b, s: g.s, n: g.ab.length, h: h?.id || null, ask: g.ask }); if (g.was.length > 40) g.was.shift(); g.ask = null; g.last = ""; r.at = Date.now();
-  const over = o => { g.ab.push(o); g.last = SAYS[o]; g.b = 0; g.s = strikes0(); };
+  const over = o => { if (g.cut) delete g.cut[g.ab.length]; g.ab.push(o); g.last = SAYS[o]; g.b = 0; g.s = strikes0(); };
   if (k === "ball") ++g.b === 4 && over("BB"); else if (k === "strike") ++g.s === 3 && over("K"); else if (k === "foul") g.s = Math.min(2, g.s + 1); else over(k);
 }
 function gameHit(h) {
   const g = gameOn()?.g; if (!g || h.n !== openRound().id) return; if (!drawn(h)) { g.ask = h.id; return; }
   const P = play(h); gameTap(P.call === "foul" ? "foul" : P.err && P.base ? "E" + P.base : P.base ? HITS[P.base - 1] : "out", h); if (P.call !== "foul") g.last = P.text || g.last;
+  if (P.nab?.to < 4) (g.cut ||= {})[g.ab.length - 1] = P.nab.to;   /* a runner thrown out is off the bases; the hit and its points stand */
 }
 /* Takes back the last tap, or the call on a hit that's being deleted. */
 function gameBack(h) { const r = gameOn(), g = r?.g; if (!g) return; if (h && g.ask === h.id) { g.ask = null; return; } if (h && g.was.at(-1)?.h !== h.id) return; const w = g.was.pop(); if (!w) return; g.b = w.b; g.s = w.s; g.ab.length = w.n; g.ask = h ? null : w.ask && db.hits.some(x => x.id === w.ask) ? w.ask : null; g.last = ""; }
 const gameLine = g => { const n = k => g.ab.filter(o => k.includes(o)).length, h = n([...HITS, "hit"]), ab = g.ab.length - n(["BB"]); return [`${h} for ${ab}`, n(["HR"]) && plural(n(["HR"]), "home run", "home runs"), n(["BB"]) && plural(n(["BB"]), "walk", "walks"), n(["K"]) && plural(n(["K"]), "strikeout", "strikeouts"), n(["E1", "E2", "E3"]) && `${n(["E1", "E2", "E3"])} on ${n(["E1", "E2", "E3"]) === 1 ? "an error" : "errors"}`].filter(Boolean).join(", "); };
 /* ---------- runners ----------
    Pretend runners, worked out from the at bats in this turn: on a hit everyone moves up as many bases as the hitter, on a walk only if they're pushed. On an out
-   they stay put. A new turn starts with nobody on. They are there to look at; the score is still a point a base. */
+   they stay put. A new turn starts with nobody on. A runner thrown out on a hit comes off. They are there to look at; the score is still a point a base for the hitter. */
 const runnersOn = () => db.cfg.runs !== "off";
-const basesAfter = ab => { let b = [0, 0, 0]; for (const o of ab) { if (o === "BB") { if (b[0]) { if (b[1]) b[2] = 1; b[1] = 1; } b[0] = 1; continue; } const n = BASES[o] || 0; if (!n) continue; const c = [0, 0, 0]; b.forEach((on, i) => { if (on && i + n < 3) c[i + n] = 1; }); if (n < 4) c[n - 1] = 1; b = c; } return b; };
-const basesNow = g => runnersOn() && g ? basesAfter(g.ab) : [0, 0, 0];
+const basesAfter = (ab, cut) => { let b = [0, 0, 0]; for (const [at, o] of ab.entries()) { if (o === "BB") { if (b[0]) { if (b[1]) b[2] = 1; b[1] = 1; } b[0] = 1; continue; } const n = BASES[o] || 0; if (!n) continue; const c = [0, 0, 0]; b.forEach((on, i) => { if (on && i + n < 3) c[i + n] = 1; }); if (n < 4) c[n - 1] = 1; if (cut?.[at]) c[cut[at] - 1] = 0; b = c; } return b; };
+const basesNow = g => runnersOn() && g ? basesAfter(g.ab, g.cut) : [0, 0, 0];
+/* Who was on when this ball was hit: from the at bat it made, or whoever is on now if it hasn't been called yet. */
+const onAt = h => { if (!db.cfg.game || !runnersOn() || !h.n) return [0, 0, 0]; const r = (db.rounds || []).findLast(r => r.id === h.n), g = r?.g; if (!g) return [0, 0, 0]; const w = g.was.findLast(w => w.h === h.id); return w ? basesAfter(g.ab.slice(0, w.n), g.cut) : r.e || g.was.length >= 40 ? [0, 0, 0] : basesNow(g); };
 const SAID = ["first", "second", "third"], basesSay = b => { const l = SAID.filter((_, i) => b[i]); return !l.length ? "Bases empty" : l.length === 3 ? "Bases loaded" : `Runner${l.length > 1 ? "s" : ""} on ${l.join(" and ")}`; };
 const onBases = b => { const l = ["1st", "2nd", "3rd"].filter((_, i) => b[i]); return !l.length ? "Bases empty" : l.length === 3 ? "Bases loaded" : `On ${l.join(" & ")}`; };
 const diamond = b => `<svg class="dia" viewBox="0 0 64 50" role="img" aria-label="${basesSay(b)}">${[[47, 32], [32, 17], [17, 32]].map(([x, y], i) => `<rect x="${x - 8.5}" y="${y - 8.5}" width="17" height="17" rx="2" transform="rotate(45 ${x} ${y})" class="${b[i] ? "on" : ""}"/>`).join("")}</svg>`;
@@ -470,6 +473,8 @@ function ride(h) {
    Nine average kids stand where big leaguers do, shrunk with the park, and the ball either finds one or it doesn't. The same hit always gets the same call.
    Speeds are a guess at a 12 year old on a 200 foot field: 4.1 seconds to first, 14 feet a second chasing a ball, throws around 40 mph. */
 const MEN = [["the pitcher", 0, 0, 0], ["the catcher", 0, -4, 0], ["first", 36, 112, 1], ["second", 13, 152, 1], ["short", -13, 150, 1], ["third", -36, 116, 1], ["left", -27, 297, 2], ["center", 0, 324, 2], ["right", 27, 294, 2]];
+/* How long an outfielder takes from glove to throw: at least this, and up to that much more. */
+const QUICK = [.9, 1.5];
 const PACE = { run: [5, 9, 14], wait: [.5, .4, .7], reach: [1.8, 2.8, 3], air: [1.5, 2.2, 2.6], throw: 55, grab: [.8, 1.6], bases: [4.1, 7.6, 11.1, 14.8], sure: .1 };
 /* How far apart the bases really are, and the seconds it takes to reach each one. Our own field has 70 foot bases: 10 more feet a base, at the same running speed. */
 const DIA = () => cityOf(onNow)?.base || 60, RUNS = () => DIA() === 70 ? [4.7, 8.8, 12.9, 17.2] : DIA() === 50 ? [3.5, 6.5, 9.5, 12.5] : PACE.bases;
@@ -484,13 +489,14 @@ const dice = h => { let q = 7; for (const c of String(h.id) + Math.round(h.mph *
 /* How often a kid doesn't come up with it. There's no published table for this at 11 and 12, so these are guesses: an easy one gets away about 1 time in 14,
    a 60 mile an hour grounder about 1 in 4, and a long run or a weaker glove makes it likelier. */
 const slip = (m, mph, ran, air) => m.kind === 2 && !air ? 0 : Math.min(.5, m.miss * (air ? (m.kind === 2 ? .07 + ran * .0045 : .06 + Math.max(0, mph - 45) * .011) : .06 + Math.max(0, mph - 42) * .0105));
-/* An outfielder who ran for a ball in the gap has to stop, turn around and set his feet before he can throw. Only at the two parks where
-   a gap ball never went for two without it; the others give doubles already. */
-const TURN = [16, .06, 1.8], GAPS = ["c_marshall", "c_mcnally"], turn = (m, P) => m.kind === 2 && GAPS.includes(db.cfg.field) ? Math.min(TURN[2], Math.max(0, Math.hypot(P[0] - m.x, P[1] - m.y) - TURN[0]) * TURN[1]) : 0;
+/* Whether a safe ball is one base or two comes down to how far the outfielder had to go for it, the same for every hitter. One hit near him is a single: he's set and throws
+   right away. One down the line or splitting two of them is a double: he has to stop, turn around and set his feet. The numbers are our guess, in feet and seconds.
+   The two 200 foot fields with 60 foot bases gave doubles too easily, so the throw is a bit quicker there. */
+const TURN = [36, .1, -1.2, 1.8], turn = (m, P) => m.kind === 2 ? Math.max(TURN[2], Math.min(TURN[3], (Math.hypot(P[0] - m.x, P[1] - m.y) - TURN[0]) * TURN[1])) - (cityOf(onNow)?.own && DIA() === 60 && fence(0) > 195 ? 1.7 : 0) : 0;
 const plays = new Map();
 const whereMen = (men, t) => (men || stand().map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 }))).map(m => { const leg = (x0, y0, q) => { const u = Math.max(0, Math.min(1, (t - q.t0) / Math.max(.01, q.t1 - q.t0))); return { x: x0 + (q.x1 - x0) * u, y: y0 + (q.y1 - y0) * u }; }; return m.b && t > m.b.t0 ? leg(m.x1, m.y1, m.b) : leg(m.x0, m.y0, m); });
 function play(h) {
-  const T = trip(h), key = [h.id, dir(h), shape(), airF(), kidsOn()].join("/"); if (plays.has(key)) return plays.get(key);
+  const T = trip(h), on = onAt(h), key = [h.id, dir(h), shape(), airF(), kidsOn(), on.join("")].join("/"); if (plays.has(key)) return plays.get(key);
   const S = stand(), KID = kidsOn(), roll = dice(h), still = S.map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 })); let out;
   if (T.call === "over" || T.call === "foul") out = { ...T, men: still, base: T.call === "over" ? 4 : 0 };
   else {
@@ -506,7 +512,7 @@ function play(h) {
     const m = S[who], P = pts[at], t = at * dt, first = pol(b, 45), second = [0, b * Math.SQRT2], third = pol(b, -45), far = q => Math.hypot(q[0] - P[0], q[1] - P[1]), men = still.map((q, i) => i === who ? { ...q, x1: P[0], y1: P[1], t0: Math.min(PACE.wait[m.kind], t * .6), t1: Math.max(.2, t) } : { ...q, x1: q.x0 + (P[0] - q.x0) * .16, y1: q.y0 + (P[1] - q.y0) * .16, t0: .5, t1: Math.max(1.4, t) });
     const line = pts.slice(0, at + 1), side = ["left", "left center", "center", "right center", "right"][Math.min(4, Math.max(0, Math.floor((Math.atan2(P[0], P[1]) * 180 / Math.PI + 45) / 18)))], wall = T.call === "wall" && at >= T.hit;
     const ran = Math.hypot(P[0] - m.x, P[1] - m.y), air = at < down, miss = KID && roll() < slip(m, h.mph, ran, air);
-    if (KID) out = kidPlay({ h, T, S, m, who, men, line, pts, at, t, P, air, miss, roll, b, first, second, third, far, ARM, RUN, side, wall, down, dt });
+    if (KID) out = kidPlay({ h, on, T, S, m, who, men, line, pts, at, t, P, air, miss, roll, b, first, second, third, far, ARM, RUN, side, wall, down, dt });
     else if (at < down) { const top = Math.max(...line.map(p => p[2])), how = m.kind === 2 ? (h.up < 18 ? "Lined out" : "Flew out") : top < 14 ? "Lined out" : "Popped out"; out = { call: "out", base: 0, text: `${how} to ${m.name}`, pts: line }; }
     else {
       const toss = PACE.grab[0] + far(first) * DIA() / b / PACE.throw, bag = who === 2 ? Math.min(far(first) / 11 + .2, toss) : toss;   /* they throw across the real diamond, whatever size it is drawn */
@@ -520,8 +526,15 @@ function play(h) {
   }
   if (plays.size > 4000) plays.clear(); plays.set(key, out); return out;
 }
+/* Where the others go. Every bag that can get a throw has a kid on it: first baseman at first, third baseman at third, catcher home, and at second the shortstop or the
+   second baseman, whichever isn't out in the grass as the cutoff. The pitcher backs up the throw. `COVER` is how fast they get there, in feet a second. */
+const COVER = 13, LEG = () => DIA() === 70 ? 4.1 : 3.6;   /* the seconds a runner already on takes for one base */
+/* A runner waits on a ball in the air until it looks like it's coming down, or he'd be doubled off. */
+const READ = () => DIA() === 70 ? [.1, .3] : [.6, 1.2], jumpOf = (T, h) => { const [k, most] = READ(); return h.up < 5 ? 0 : Math.min(most, (T.call === "wall" ? T.hit : T.pts.length) * .01 * k); };
+const reachBy = (m, x, y) => .35 + Math.hypot(x - m.x, y - m.y) / (COVER * m.run);
+const sendTo = (men, S, i, x, y) => { men[i] = { x0: S[i].x, y0: S[i].y, x1: x, y1: y, t0: .35, t1: Math.max(.5, reachBy(S[i], x, y)) }; };
 /* What happens once a kid gets to the ball: caught, dropped, fielded clean or kicked away, and then the throw against the runner. */
-function kidPlay({ h, T, m, who, men, line, at, t, P, air, miss, roll, b, first, second, third, far, ARM, side, wall, dt }) {
+function kidPlay({ h, on, T, S, m, who, men, line, at, t, P, air, miss, roll, b, first, second, third, far, ARM, side, wall, dt }) {
   const inf = m.kind < 2, top = Math.max(...line.map(p => p[2])), run = RUNS(), Q = [P[0], P[1]], hold = secs => { const z = line.at(-1)[2], n = Math.max(6, Math.round(secs / dt)); for (let k = 1; k <= n; k++) line.push([Q[0], Q[1], z + (2.5 - z) * Math.min(1, k / 6)]); };
   const lob = (to, secs, up = 14) => { const n = Math.max(10, Math.round(secs / dt)), A = [Q[0], Q[1]], d = Math.hypot(to[0] - A[0], to[1] - A[1]); for (let k = 1; k <= n; k++) { const u = k / n; line.push([A[0] + (to[0] - A[0]) * u, A[1] + (to[1] - A[1]) * u, 2.5 + up * u * (1 - u) * Math.min(1, d / 60) + u]); } Q[0] = to[0]; Q[1] = to[1]; };
   if (air && !miss) return { call: "out", base: 0, text: `${m.kind === 2 ? (h.up < 18 ? "Lined out" : "Flew out") : top < 14 ? "Lined out" : "Popped out"} to ${m.name}`, pts: line };
@@ -533,28 +546,41 @@ function kidPlay({ h, T, m, who, men, line, at, t, P, air, miss, roll, b, first,
   }
   const from = q => Math.hypot(q[0] - Q[0], q[1] - Q[1]);
   if (inf) {   /* across the diamond to first: real throws cover 60 feet between bases, whatever size it is drawn */
-    const grab = (miss ? .7 : 1.05) + roll() * .85, toss = grab + from(first) * DIA() / b / ARM(m), solo = who === 2 ? from(first) / 9 / m.run + .5 : Infinity, bag = Math.min(solo, toss), there = now + bag, safe = there >= run[0], clean = t + Math.min(who === 2 ? Math.hypot(P[0] - first[0], P[1] - first[1]) / 9 / m.run + .5 : Infinity, (miss ? 1.05 : 0) + grab - (miss ? .7 : 0) + Math.hypot(P[0] - first[0], P[1] - first[1]) * DIA() / b / ARM(m)), close = Math.abs(there - run[0]) < .4, bagAt = Math.max(.15, bag - .35);
-    if (there < run[0] + 1.7) { hold(Math.min(.35, bag * .6)); lob([first[0], first[1]], bagAt, solo <= toss ? 0 : 14); if (solo <= toss) men[2] = { ...men[2], b: { x1: first[0], y1: first[1], t0: now + .1, t1: there } }; else if (who !== 2) men[2] = { ...men[2], x1: first[0] - 1, y1: first[1] + 1, t0: .4, t1: Math.min(there - .1, 2.8) }; }
+    const grab = (miss ? .7 : 1.05) + roll() * .85, toss = grab + from(first) * DIA() / b / ARM(m), solo = who === 2 ? from(first) / 9 / m.run + .5 : Infinity, cov = who === 2 ? Math.max(0, reachBy(S[0], first[0], first[1]) + .1 - now) : 0, bag = Math.min(solo, Math.max(toss, cov)), there = now + bag, safe = there >= run[0], clean = t + Math.min(who === 2 ? Math.hypot(P[0] - first[0], P[1] - first[1]) / 9 / m.run + .5 : Infinity, (miss ? 1.05 : 0) + grab - (miss ? .7 : 0) + Math.hypot(P[0] - first[0], P[1] - first[1]) * DIA() / b / ARM(m)), close = Math.abs(there - run[0]) < .4, bagAt = Math.max(.15, bag - .35);
+    if (there < run[0] + 1.7) { hold(Math.min(.35, bag * .6)); lob([first[0], first[1]], bagAt, solo <= bag ? 0 : 14); if (solo <= bag) men[2] = { ...men[2], b: { x1: first[0], y1: first[1], t0: now + .1, t1: there } }; else if (who === 2) sendTo(men, S, 0, first[0], first[1]); else men[2] = { ...men[2], x1: first[0] - 1, y1: first[1] + 1, t0: .4, t1: Math.min(there - .1, 2.8) }; }
     else hold(.8);
     const pad = Math.max(0, Math.round((run[0] + .25) / dt) - line.length); if ((safe || close) && pad) hold(pad * dt);
     const o = { pts: line, crest: Math.min(there, run[0]), ...(close ? { ump: { at: Math.max(run[0], Math.min(there, run[0] + .3)) + .05, safe } } : {}) };
-    if (!safe) return { ...o, call: "out", base: 0, text: miss ? `Bobbled ${spot}, but still out at first` : who === 2 && solo <= toss ? "Grounded out to first" : `Grounded out to ${m.name}` };
+    if (!safe) return { ...o, call: "out", base: 0, text: miss ? `Bobbled ${spot}, but still out at first` : who === 2 && solo <= bag ? "Grounded out to first" : `Grounded out to ${m.name}` };
     return miss && clean < run[0] ? { ...o, call: "err", err: true, base: 1, text: `${air ? "Dropped" : "Error"} ${spot}, safe at first`, slip: at * dt } : { ...o, call: "hit", base: 1, text: close ? "Beat the throw! Infield single" : "Infield single" };
   }
-  const back = PACE.grab[1] + (T.call === "wall" ? .5 : 0) + (from(second) > 110 ? .5 : 0), late = [0, now + back + (miss ? 0 : turn(m, P)) + from(second) / ARM(m), now + back + .2 + from(third) / ARM(m), now + back + .4 + from([0, 0]) / ARM(m)]; let base = 1; while (base < (miss ? 3 : 4) && run[base] + PACE.sure < late[base]) base++;
-  if (base < 4) { hold(.55); const to = base === 1 ? second : base === 2 ? third : [0, 0]; lob([to[0], to[1]], Math.min(2.4, Math.max(.6, from(to) / ARM(m))), 20); }
-  const need = Math.round((Math.min(run[base - 1], 8) + .2) / dt) - line.length; if (need > 0) hold(need * dt);
-  const o = { pts: line, base, crest: miss ? now : at * dt };
-  if (miss) return { ...o, call: "err", err: true, slip: at * dt, text: `Dropped ${spot}! Safe at ${at0[base]}` };
-  return { ...o, call: "hit", text: base === 4 ? "Inside the park home run!" : `${["", "Single", "Double", "Triple"][base]} ${wall ? "off the wall in" : "to"} ${side}` };
+  const back = PACE.grab[1] + (T.call === "wall" ? .5 : 0) + (from(second) > 110 ? .5 : 0), late = [0, now + back + turn(m, P) + from(second) / ARM(m), now + back + .2 + from(third) / ARM(m), now + back + .4 + from([0, 0]) / ARM(m)]; let base = 1; while (base < (miss ? 3 : 4) && run[base] + PACE.sure < late[base]) base++;
+  /* The batter's base is settled above. Now the throw: most go to the cutoff man and on from there, some go straight through, and always to a bag with a kid on it. */
+  let nab = null, ump = null, seen = 0, viaCut = false;
+  if (base < 4) {
+    const left = P[0] < 0, mid = left ? 3 : 4, cutter = left ? 4 : 3, BAG = [null, first, second, third, [0, 0]], who4 = [0, 2, mid, 5, 1], set = now + QUICK[0] + roll() * QUICK[1] + Math.max(0, turn(m, P)) * .6, relay = roll(), pause = .35 + roll() * .4, clean = roll();
+    const plan = to => { const B = BAG[to], D = from(B), dc = Math.max(26, Math.min(D * .45, D - 30)), C = [B[0] + (Q[0] - B[0]) * dc / D, B[1] + (Q[1] - B[1]) * dc / D], cut = D > 45 && relay < (D > 95 ? .95 : .75), tc = cut ? Math.max(set + (D - dc) / ARM(m), reachBy(S[cutter], C[0], C[1]) + .1) : 0, own = to === 4 ? 0 : reachBy(S[who4[to]], B[0], B[1]) + .15, tb = Math.max(own, cut ? tc + pause + dc / ARM(S[cutter]) : set + D / ARM(m)); return { to, B, D, C, cut, tc, tb, dc }; };
+    const tries = on.map((o, i) => o && i + 1 + base < 5 && { from: i + 1, eta: .3 + jumpOf(T, h) + LEG() * base, ...plan(i + 1 + base) }).filter(x => x && x.tb - x.eta < .45).sort((a, b) => a.tb - a.eta - b.tb + b.eta), go = tries[0] || plan(base + 1), at2 = () => line.length * dt;
+    const step = ([x, y]) => { const r = Math.hypot(Q[0] - x, Q[1] - y) || 1; return [x + (Q[0] - x) / r * 2, y + (Q[1] - y) / r * 2]; };
+    for (const [i, to] of [[2, 1], [mid, 2], [5, 3]]) sendTo(men, S, i, ...step(BAG[to]));
+    sendTo(men, S, 1, ...step([0, 0])); sendTo(men, S, cutter, go.C[0], go.C[1]); { const [x, y] = go.B, r = Math.hypot(x - Q[0], y - Q[1]) || 1; sendTo(men, S, 0, x + (x - Q[0]) / r * 18, y + (y - Q[1]) / r * 18); if (go.to === 2) men[0] = { ...men[0], x1: S[0].x, y1: S[0].y + 8, t1: 1.6 }; }
+    viaCut = go.cut; const thru = tries.length || !go.cut, end = step(go.B);
+    if (go.cut) { const fly = (go.D - go.dc) / ARM(m); hold(Math.max(.1, go.tc - fly - at2())); lob(go.C, fly, 16); if (thru) { const f2 = go.dc / ARM(S[cutter]); hold(Math.max(.1, go.tb - f2 - at2())); lob(end, f2, 10); } else hold(.5); }
+    else { const fly = go.D / ARM(m); hold(Math.max(.1, go.tb - fly - at2())); lob(end, fly, go.D > 90 ? 20 : 12); }
+    if (tries.length) { const out = go.tb + .1 < go.eta && clean > .3; if (out) nab = { from: go.from, to: go.to }; seen = go.eta + .3; if (out || Math.abs(go.tb - go.eta) < .45) { ump = { at: Math.max(go.tb, go.eta - .2) + .08, safe: !out, to: go.to }; seen = ump.at + .4; } }
+  }
+  const need = Math.round((Math.max(seen, Math.min(run[base - 1], 8) + .2)) / dt) - line.length; if (need > 0) hold(need * dt);
+  const o = { pts: line, base, crest: miss ? now : at * dt, jump: jumpOf(T, h), relay: viaCut, ...(nab ? { nab } : {}), ...(ump ? { ump } : {}) }, say = (long, short) => nab ? `${short}. Runner out at ${["", "", "2nd", "3rd", "home"][nab.to]}` : long;   /* short enough to sit beside the buttons on the TV */
+  if (miss) return { ...o, call: "err", err: true, slip: at * dt, text: say(`Dropped ${spot}! Safe at ${at0[base]}`, "Error") };
+  return { ...o, call: "hit", text: base === 4 ? "Inside the park home run!" : say(`${["", "Single", "Double", "Triple"][base]} ${wall ? "off the wall in" : "to"} ${side}`, ["", "Single", "Double", "Triple"][base]) };
 }
 /* Where the runners are through a play: each has a path of [seconds, x, y], and is gone after the last one if they score or are out. One typical pace for everyone. */
 const BAGS = () => { const b = park()[3]; return [[0, 0], pol(b, 45), [0, b * Math.SQRT2], pol(b, -45), [0, 0]]; };
 function runsFor(h) {
-  if (!runnersOn() || !h || !drawn(h) || demo || !menOn()) return []; const T = play(h), B = BAGS(), r = (db.rounds || []).find(r => r.g?.was.some(w => w.h === h.id)), w = r?.g.was.find(w => w.h === h.id), on = w ? basesAfter(r.g.ab.slice(0, w.n)) : [0, 0, 0], c = r?.d ?? null, out = [];
+  if (!runnersOn() || !h || !drawn(h) || demo || !menOn()) return []; const T = play(h), B = BAGS(), r = (db.rounds || []).find(r => r.g?.was.some(w => w.h === h.id)), on = onAt(h), c = r?.d ?? null, out = [];
   if (T.call === "foul") return on.map((o, i) => o && { path: [[0, ...B[i + 1]]], c }).filter(Boolean);
   const n = T.base;
-  on.forEach((o, i) => { if (!o) return; const path = [[0, ...B[i + 1]]]; for (let k = 1; k <= n && i + 1 + k <= 4; k++) { if (k === 1) path.push([.3, ...B[i + 1]]); path.push([.3 + (DIA() === 70 ? 4.1 : 3.6) * k, ...B[i + 1 + k]]); } out.push({ path, c, gone: n && i + 1 + n >= 4 ? path.at(-1)[0] : Infinity }); });
+  on.forEach((o, i) => { if (!o) return; const path = [[0, ...B[i + 1]]]; if (n) { const J = T.jump || 0, [x, y] = B[i + 1], [u, v] = B[i + 2], d = Math.hypot(u - x, v - y), q = J ? 9 / d : 0; path.push([.3, x, y]); if (J) path.push([.3 + J, x + (u - x) * q, y + (v - y) * q]); for (let k = 1; k <= n && i + 1 + k <= 4; k++) path.push([.3 + J + LEG() * k, ...B[i + 1 + k]]); } out.push({ path, c, gone: T.nab?.from === i + 1 ? T.ump.at + .8 : n && i + 1 + n >= 4 ? path.at(-1)[0] : Infinity }); });
   const path = [[0, 1.5, .5], [.35, 1.5, .5]]; for (let k = 1; k <= Math.max(1, n); k++) path.push([RUNS()[k - 1], ...B[k]]); if (!n) { const [x, y] = B[1]; path.push([RUNS()[0] + .5, x * 1.09, y * 1.09]); }
   out.push({ path, c, me: true, gone: n === 4 ? path.at(-1)[0] : n ? Infinity : Math.max(T.secs + .4, T.ump ? RUNS()[0] + .9 : 0) });
   return out;
@@ -1181,7 +1207,7 @@ function size3d() {
 function field3d(last, flying, still, tell) {
   const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + shape() + (derbyOn() && !demo ? JSON.stringify(derby()) : "") + (menOn() && !demo) + shirts() + kidsOn(), run = t && last ? runs(last) : [];
   if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
-  size3d(); if (P3.key !== key) { P3.key = key; P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.play(t && inTrees(t) >= 0 ? { ...blow(t), leaf: inTrees(t) } : blow(t), t && r1(last.mph) + " MPH"); }
+  size3d(); if (P3.key !== key) { P3.key = key; P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; const v = t?.ump?.to > 1 ? { ...t, ump: null } : t;   /* the park only moves in on first; for a play at another bag it stays with the ball */ P3.park.play(v && inTrees(v) >= 0 ? { ...blow(v), leaf: inTrees(v) } : blow(v), t && r1(last.mph) + " MPH"); }
   let told = false, encore = false, wide = tv.classList.contains("fly");
   const go = () => {
     raf = requestAnimationFrame(go); const now = performance.now(), gap = now - P3.last; if (flying && !anim) { anim = now; cheer(t); tv.classList.remove("show"); plan(); }
