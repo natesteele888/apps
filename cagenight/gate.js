@@ -151,6 +151,8 @@
   }
 
   async function start() {
+    /* Wi-Fi that's connected but goes nowhere never answers and never fails. An account that got in before gets in after a few seconds, the same as with no signal. */
+    if (saved() && !(guest && apple && !hasBT())) setTimeout(() => { if (!inside && !opening && !trading && !carried && saved()) open(); }, 6000);
     carried = takeCarried(); window.addEventListener("hashchange", async () => { const c = takeCarried(); if (c && !inside && !trading) { carried = c; const f = await fb().catch(() => null); if (f) carry(auth(f).currentUser); } });
     try {
       const f = await fb(); if (!guest) auth(f).getRedirectResult().catch(() => {});
