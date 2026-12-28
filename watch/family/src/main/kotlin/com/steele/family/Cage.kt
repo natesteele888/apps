@@ -180,7 +180,7 @@ private fun Night(n: CageCore.Night, s: CageLive.State, onSaved: () -> Unit, onS
         val tall = maxHeight
         val side = min(maxWidth, tall)
         HorizontalPager(state = pages, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-            if (page == PLAY) { if (game != null) PlayFace(game, newest?.takeIf { it.n == game.n }?.who, n.up, side, Modifier.fillMaxSize()) }
+            if (page == PLAY) { if (game != null) PlayFace(game, newest?.takeIf { it.n == game.n }?.who, n.up, s.offline, side, Modifier.fillMaxSize()) }
             else if (page == 1) FieldFace(newest, n.park, side, { fly.value }, Modifier.fillMaxSize())
             else Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
                 CageFace(n, light, lightText, side, { grow.value }, Modifier.fillMaxWidth().height(tall).clickable(remember { MutableInteractionSource() }, null) { scope.launch { pages.animateScrollToPage(1) } })

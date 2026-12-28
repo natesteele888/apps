@@ -46,10 +46,10 @@ private fun tint(k: Kind): Color = when (k) {
 /**
  * After the play, in a game: what happened, big; the bases with whoever is on lit up; the score on either side of them;
  * with what just came in, and a lamp for each out. Anything the phone didn't send isn't drawn. [who] hit it (null after a tap on the phone), [up]
- * is at the plate now.
+ * is at the plate now. [offline]: the watch can't reach the phone's words, so this may be an old play.
  */
 @Composable
-internal fun PlayFace(p: CageGame.Play, who: String?, up: String?, side: Dp, modifier: Modifier) {
+internal fun PlayFace(p: CageGame.Play, who: String?, up: String?, offline: Boolean, side: Dp, modifier: Modifier) {
     val k = side.value / 195f
     val color = tint(p.kind); val back = art(if (p.kind == Kind.HR) Art.FIRE else Art.PARK)
     val name = who ?: if (p.kind == Kind.NONE) "Up now".takeIf { p.what.isBlank() && up != null } else up?.takeIf { p.kind == Kind.BALL || p.kind == Kind.STRIKE || p.kind == Kind.FOUL }
@@ -58,7 +58,8 @@ internal fun PlayFace(p: CageGame.Play, who: String?, up: String?, side: Dp, mod
         Canvas(Modifier.fillMaxSize()) { cover(back); drawRect(CageColors.Night.copy(alpha = 0.5f)); wash(color, 0.55f) }
         Column(Modifier.padding(bottom = (7 * k).dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // the inning when there is one, and whose at bat it was
-            Row(horizontalArrangement = Arrangement.spacedBy((5 * k).dp), verticalAlignment = Alignment.CenterVertically) {
+            if (offline) Row(Modifier.clip(CircleShape).background(CageColors.Red).padding(horizontal = (8 * k).dp, vertical = (1 * k).dp)) { Small("No connection", 10.5f * k, Color.White) }
+            else Row(horizontalArrangement = Arrangement.spacedBy((5 * k).dp), verticalAlignment = Alignment.CenterVertically) {
                 if (p.inn != null) Big("Inn ${p.inn}", 14 * k, CageColors.Sun)
                 if (name != null) Big(name, fit(name, 14f, if (p.inn != null) 58f else 84f) * k, CageColors.Pale, Modifier.widthIn(max = ((if (p.inn != null) 60 else 90) * k).dp))
                 if (p.inn == null && name == null) Big(" ", 14 * k, CageColors.Pale)
