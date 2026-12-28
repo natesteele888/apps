@@ -1,4 +1,4 @@
-/* Kids' own pages, on the coach's phone. Cage Night loads this only on the Setup screen, and works the same without it. */
+/* Kids' own pages, on the coach's phone. Cage Night loads this when it is first needed, and works the same without it. */
 import { initializeApp } from "firebase/app"; import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth"; import { getFirestore } from "firebase/firestore/lite";
 import qrcode from "qrcode-generator"; import { newCode, newPin, shortName, nightsOf, sendCard, eraseCard, strays } from "./cloud.js";
 const HOME = "https://cagenight-cards.web.app/", CONFIG = { apiKey: "AIzaSyBUW4xdrFvCfzQE5Zh2CjoR2KzpWVo2bdc", authDomain: "cagenight-cards.firebaseapp.com", projectId: "cagenight-cards", appId: "1:194820824946:web:b994bbabcd7710c77947eb" };
@@ -9,7 +9,11 @@ We track swings at the cage with a radar: how hard the ball was hit, its angle, 
 What's kept online: first name and last initial (or a nickname), the level they play at if we add it, those numbers and the date. Nothing else about your child, and it isn't shown to other families, sold or used for ads. Here is a made-up example: ${HOME}#example
 
 Say the word any time and it's erased. Saying no is fine. Your player still hits like everyone else.`;
-let H, cloud = null, busy = "", bad = "", good = "", sure = null, extra = [];
+/* What a coach texts to ask first. Nothing here is sent by the app: it only fills in a text for the coach to send. */
+const first = p => String(p.name).trim().split(/\s+/)[0];
+const ASK = n => `Hey, can I send you ${n}'s hitting stats from the cage? It's a private page that only opens with a PIN. What's kept online is a first name and last initial, the level they play at if we add it, the hit numbers and the dates, nothing else, and it's erased any time you say so. Here's what one looks like, with a made-up kid: ${HOME}#example`;
+const TELL = (p, day) => `Hit night stats for ${first(p)}, ${nice(day)}:\n${link(p.web)}.${day}\nIt asks for ${first(p)}'s PIN. Other nights are in there too.`;
+let H, cloud = null, busy = "", bad = "", good = "", sure = null, extra = [], view = null;
 /* The real storage. The tests put a made-up one in its place. */
 function online() {
   const app = initializeApp(CONFIG, "cards"), auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence], popupRedirectResolver: browserPopupRedirectResolver });
@@ -34,14 +38,16 @@ const grid = c => { const q = qrcode(0, "M"); q.addData(HOME + "#" + c); q.make(
 function square(c) { const q = grid(c), n = q.getModuleCount(); let d = ""; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`; return `<svg class="qr" viewBox="0 0 ${n + 8} ${n + 8}" role="img" aria-label="Square to scan"><path fill="#fff" d="M0 0h${n + 8}v${n + 8}H0z"/><path fill="#0a1628" d="${d}" shape-rendering="crispEdges"/></svg>`; }
 
 function yesSheet(p) {
+  const from = view; view = null;
   const w = p.web, e = H.esc;
   H.sheet(`<h2 style="margin-top:0">${w ? "Name on the page" : `Did a parent say yes for ${e(p.name)}?`}</h2>${w ? "" : `<p>Their hits, the dates and the name below go online, behind the card and its PIN${p.level ? `, with the level, ${e(p.level)}` : ""}. No age and no birth date.</p>`}<label><span>Name to show: first name and last initial, or a nickname</span><input id="who" maxlength="20" required autocomplete="off" value="${e(w ? w.who : shortName(p.name))}"></label>${H.btns(w ? "Save" : "Yes, a parent agreed")}`, () => {
     const who = shortName(H.$("#who").value); if (!who) return;
     if (w) { w.who = who; w.need = true; } else p.web = { yes: today(), who, c: newCode(), pin: newPin(), on: true, fresh: true, need: true };
-    good = bad = ""; H.save(); H.draw(); cardSheet(p);
+    good = bad = ""; H.save(); H.draw(); from ? from() : cardSheet(p);
   });
 }
 function cardSheet(p) {
+  view = null;
   const w = p.web, e = H.esc, b = (k, t, c = "") => `<button type="button" class="${c}" data-card="${k}|${p.id}" ${busy ? "disabled" : ""}>${t}</button>`;
   H.sheet(`<h2 style="margin-top:0">${e(w.who)}</h2><p class="dim">${state(p)}. A parent said yes ${nice(w.yes)}.</p>${bad ? `<div class="msg" role="alert"><b>Not sent</b>${bad}</div>` : ""}
   <div class="card2">${square(w.c)}<div><span class="dim">PIN</span><strong>${w.pin}</strong><span class="dim small">Tell them the PIN. It isn't printed on the card.</span></div></div>
@@ -52,7 +58,7 @@ function cardSheet(p) {
 const FAIL = { "permission-denied": "That Google account can't send. Use the one you open Cage Night with.", "auth/popup-closed-by-user": "The sign-in window was closed. Tap Send when you're ready.", "auth/cancelled-popup-request": "The sign-in window was closed. Tap Send when you're ready.", "auth/popup-blocked": "Chrome blocked the sign-in window. Allow pop-ups for this page, then tap Send." };
 /* Sends what's waiting. `only` is one kid, right after a tap on their card. */
 async function send(only) {
-  if (busy) return; busy = "Sending..."; bad = good = ""; sure = null; const back = () => { H.draw(); if (only && !H.$("#sheet").hidden && kid(only)?.web) cardSheet(kid(only)); }; back();
+  if (busy) return; busy = "Sending..."; bad = good = ""; sure = null; const back = () => { H.draw(); if (H.$("#sheet").hidden) return; if (view) view(); else if (only && kid(only)?.web) cardSheet(kid(only)); }; back();
   let n = 0, c = null;
   try {
     cloud = cloud || online(); c = cloud; if (!c.who()) await c.in(); const base = H.db();
@@ -68,6 +74,24 @@ async function send(only) {
   }
   busy = ""; back();
 }
+/* A text for one kid's parent, with the link to that night. It's only offered once a parent has said yes and the page has the night's hits. */
+const flows = p => { const w = p.web, l = H.live ? H.live(p) : null; return !!l && JSON.stringify(w.live || null) === JSON.stringify(l); };   /* on a shared team the hits reach the page by themselves */
+const step = p => { const w = p.web; return !w ? "ask" : !w.on ? "off" : !w.sent || w.need || waits(p) === "new" && !flows(p) ? "send" : "text"; };
+const SAYS = { ask: "No parent's yes yet", off: "Page is off", send: "Page needs the new hits", text: "Ready to text" };
+export function text(id, day, many) {
+  const p = kid(id), e = H.esc; if (!p) return; view = () => text(id, day, many); const w = p.web, n = e(first(p)), k = step(p), b = (a, t, c = "") => `<button type="button" class="${c}" data-card="${a}|${p.id}|${day}" ${busy ? "disabled" : ""}>${t}</button>`;
+  const body = k === "ask" ? `<h2 style="margin-top:0">Ask ${n}'s parent first</h2><p>Here's a text that asks. Nothing about ${n} goes online until you tap that they said yes.</p><div class="note2">${e(ASK(first(p)))}</div><div class="row">${b("asktext", "Text it", "go")}${b("askcopy", "Copy it")}</div><div class="row">${b("yes", "They said yes")}</div>`
+    : k === "off" ? `<h2 style="margin-top:0">${n}'s page is off</h2><p>Turn it on under Kids' own pages, on Setup.</p>`
+    : k === "send" ? `<h2 style="margin-top:0">Put ${n}'s hits on the page</h2><p>One tap, then the text is ready.</p>${bad ? `<div class="msg" role="alert"><b>Not sent</b>${bad}</div>` : ""}<div class="row">${b("one", busy || (w.sent ? "Update the page" : "Put the page online"), "go")}</div>`
+    : `<h2 style="margin-top:0">${n}'s stats, ready to text</h2><div class="note2">${e(TELL(p, day)).replace(/\n/g, "<br>")}</div><div class="row">${b("telltext", "Text it", "go")}${b("tellcopy", "Copy it")}</div><p class="dim small">First time? ${n}'s PIN is <b>${w.pin}</b>. Tell them in person or on its own. It isn't in this text.</p>`;
+  H.sheet(`${body}<div class="row">${many ? `<button type="button" data-card="list|*|${day}">Back to everyone</button>` : ""}<button type="button" data-act="shut">Close</button></div>`, H.shut);
+}
+/* Everybody who hit that night, one line each. */
+export function list(day) {
+  view = () => list(day); const e = H.esc, all = kids().filter(p => hits(p).some(h => H.date(h) === day));
+  H.sheet(`<h2 style="margin-top:0">Stats for parents, ${nice(day)}</h2><p class="dim">Each parent gets only their own kid's page. You send every text yourself.</p>${all.map(p => `<div class="row kid"><b>${e(p.name)} <span class="dim small">${SAYS[step(p)]}</span></b><button type="button" class="${step(p) === "text" ? "go" : ""}" data-card="open1|${p.id}|${day}">${{ ask: "Ask first", off: "See", send: "Update", text: "Text it" }[step(p)]}</button></div>`).join("") || `<p class="dim">Nobody has a hit that night.</p>`}<div class="row"><button type="button" data-act="shut">Close</button></div>`, H.shut);
+}
+async function out(t, ok) { if (navigator.share) try { await navigator.share({ text: t }); return; } catch (e) { if (e?.name === "AbortError") return; } H.copy(t, ok); }
 /* A picture of the card to text to a parent. The PIN is never on it. */
 async function picture(p) {
   const w = p.web, cv = document.createElement("canvas"), g = cv.getContext("2d"), W = cv.width = 1050, T = cv.height = 600, F = "'Bebas Neue',Impact,sans-serif"; try { await document.fonts?.load(`90px ${F}`); } catch (e) {}
@@ -81,17 +105,20 @@ function print() {
   document.body.classList.add("printing"); const done = () => { document.body.classList.remove("printing"); el.innerHTML = ""; removeEventListener("afterprint", done); }; addEventListener("afterprint", done); window.print();
 }
 export function tap(v) {
-  const [k, id] = v.split("|"), p = id && kid(id), w = p?.web, twice = () => { if (sure === k + (id || "")) { sure = null; return true; } sure = k + (id || ""); id ? cardSheet(p) : H.draw(); return false; };
+  const [k, id, day] = v.split("|"), p = id && kid(id), w = p?.web, twice = () => { if (sure === k + (id || "")) { sure = null; return true; } sure = k + (id || ""); id ? cardSheet(p) : H.draw(); return false; };
   if (!["pin", "new", "erase", "extra"].includes(k)) sure = null;
+  if (k === "list") return list(day);
   if (k === "note") return H.copy(NOTE, "Copied. Paste it in a text to each parent.");
   if (k === "example") return void window.open(HOME + "#example", "_blank", "noopener");
   if (k === "send") return send(); if (k === "print") return print();
   if (k === "extra") { if (twice()) { const d = H.db(); d.gone = [...new Set([...gone(), ...extra])]; extra = []; H.save(); return send(); } return; }
-  if (!p) return; if (k === "yes") return yesSheet(p); if (!w) return;
+  if (!p) return; if (k === "open1") return text(id, day, true); if (k === "asktext") return out(ASK(first(p)), "Copied. Paste it in a text to the parent."); if (k === "askcopy") return H.copy(ASK(first(p)), "Copied. Paste it in a text to the parent.");
+  if (k === "yes") return yesSheet(p); if (!w) return;
+  if (k === "telltext" || k === "tellcopy") return step(p) !== "text" ? text(id, day) : k === "telltext" ? out(TELL(p, day), "Copied. Paste it in a text to the parent.") : H.copy(TELL(p, day), "Copied. Paste it in a text to the parent.");
   if (k === "open") { bad = good = ""; return cardSheet(p); } if (k === "name") return yesSheet(p); if (k === "one") return send(id); if (k === "pic") return picture(p); if (k === "link") return H.copy(link(w), "Copied. Whoever opens it still needs the PIN.");
   const change = (...x) => { Object.assign(w, ...x, { need: true }); H.save(); return w.sent ? send(id) : cardSheet(p); };
   if (k === "onoff") return change({ on: !w.on }); if (k === "pin") return twice() && change({ pin: newPin(w.pin), fresh: true });
   if (k === "new") { if (twice()) { const d = H.db(); if (w.tried) d.gone = [...gone(), w.c]; return change({ c: newCode(), pin: newPin(w.pin), fresh: true }); } return; }
   if (k === "erase" && twice()) { const d = H.db(); if (w.tried) d.gone = [...gone(), w.c]; delete p.web; H.save(); H.shut(); return w.tried ? send("none") : H.draw(); }
 }
-export function start(host, fake) { H = host; cloud = fake || null; busy = bad = good = ""; sure = null; extra = []; if (!fake) try { cloud = online(); } catch (e) { cloud = null; } }
+export function start(host, fake) { H = host; view = null; cloud = fake || null; busy = bad = good = ""; sure = null; extra = []; if (!fake) try { cloud = online(); } catch (e) { cloud = null; } }
