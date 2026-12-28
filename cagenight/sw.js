@@ -1,7 +1,7 @@
 // Cage Night: network first, so updates show up right away; falls back to the last saved copy when offline.
 // Only the app's own files, its fonts, pictures, park and crowd sounds, and Google's sign-in scripts are cached, so it opens at a cage with no signal
 // (players and hits live in localStorage, never here).
-const CACHE = "cagenight-v85";
+const CACHE = "cagenight-v86";
 // Cage Night's own address (cagenight.web.app) runs this same file and gets every app file from here, so one update reaches both.
 // There, FROM is this folder's address; its own files are only a spare for when this folder can't be reached.
 const FROM = self.FROM || "";
