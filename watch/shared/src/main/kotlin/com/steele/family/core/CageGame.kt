@@ -73,8 +73,10 @@ object CageGame {
             when {
                 // a new hit: its own screen at once, and the play once it's over on the TV
                 fresh && newest != null && game.n == newest.n -> next(now + maxOf(game.wait, HIT_MS), now, hit = true, play = true)
+                // a new hit the phone needs a call on, or has no play for yet: its own screen first too. The wait isn't this hit's
+                fresh && (game.kind == Kind.ASK || !same) -> next(now + HIT_MS, now, hit = true, play = game.kind != Kind.NONE)
                 // a new hit with no play of its own (the side was already out)
-                fresh && same -> next(now, now, hit = true, play = false)
+                fresh -> next(now, now, hit = true, play = false)
                 same -> {}
                 // still waiting for this hit's play, and the call on it changed: the newer one shows when the time is up
                 c != null && c.play && now < c.at && was?.n == game.n && game.n != 0 -> {}

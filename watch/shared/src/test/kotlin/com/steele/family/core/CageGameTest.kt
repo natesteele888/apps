@@ -88,6 +88,15 @@ class CageGameTest {
         assertTrue(c.hit); assertEquals(101_000 + CageGame.HIT_MS, c.at)
     }
 
+    /** the R10 missed the angle, so the phone asks. It sends the number and the wait of the hit before, and the new hit still gets its own screen */
+    @Test fun a_hit_that_needs_a_call_shows_first() {
+        val ask = double + mapOf("n" to 4, "wait" to 6900, "kind" to "ask", "what" to "Your call", "text" to "Tap Hit or Out on the phone", "runs" to 0)
+        val w = Watch(); w.look(101_000, doc(double))
+        for (n in 5..6) w.after(n * 20_000L, doc(ask, n = n))!!.let { assertTrue(it.hit && it.play); assertEquals(n * 20_000 + CageGame.HIT_MS, it.at) } // and twice in a row
+        // he taps Hit on the phone
+        w.after(125_000, doc(double + mapOf("n" to 6, "wait" to 0, "what" to "Single"), n = 6))!!.let { assertFalse(it.hit); assertTrue(it.play); assertEquals(125_000, it.at) }
+    }
+
     @Test fun taps_show_at_once() {
         val w = Watch(); w.look(101_000, doc(double))
         // a tap while it waits: a different play, so now
