@@ -75,7 +75,7 @@ nav button{flex:1;max-width:120px;min-height:44px;padding:4px 2px 2px;background
 @media(max-height:300px),(max-width:340px){#tv .big2 button{min-height:40px;padding:4px 10px;font-size:14px}#tv .big2 .go{min-width:90px;font-size:20px}}
 /* a ball in the air: everything steps aside but a small name and speed */
 #tv .tag{position:absolute;z-index:2;left:max(calc(var(--u)*5),env(safe-area-inset-left));top:max(calc(var(--u)*4.4),env(safe-area-inset-top));font:400 calc(var(--u)*7)/1 var(--num);letter-spacing:.02em;text-transform:uppercase;color:#fff;text-shadow:0 1px calc(var(--u)*2) #0a1628,0 0 2px #0a1628;opacity:0;pointer-events:none;display:flex;gap:.4em;white-space:nowrap;max-width:92%}#tv .tag b{font-weight:400;overflow:hidden;text-overflow:ellipsis}#tv .tag span{color:var(--gold)}#tv .tag i{font-style:normal;font-size:.6em;margin-left:.2em}
-#tv.fly .tag{opacity:1}#tv .me,#tv .lb,#tv .bar{transition:opacity .35s}#tv.fly .me,#tv.fly .lb,#tv.fly .bar,#tv.fly .call{opacity:0}#tv.fly:not(.show) .foot .big2{opacity:0;pointer-events:none}
+#tv.fly .tag{opacity:1}#tv .me,#tv .lb,#tv .bar{transition:opacity .35s}#tv.fly .me,#tv.fly .lb:not(.sit),#tv.fly .bar,#tv.fly .call{opacity:0}#tv.fly:not(.show) .foot .big2{opacity:0;pointer-events:none}
 .call.out{background:#7f1d1d}.call.hit{background:#15803d}
 .kid{margin:6px 0}.kid b{flex:1 1 38%}.kid b span{display:block;font-weight:400}.kid button{flex:0 0 auto}
 .card2{display:flex;gap:14px;align-items:center;margin:10px 0}.qr{width:min(46%,190px);border-radius:10px;display:block;flex:0 0 auto}.card2 strong{display:block;font:400 46px/1 var(--num);letter-spacing:.06em;color:var(--gold)}.card2 span{display:block}.card2~.row,.two{margin-top:8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -274,6 +274,10 @@ body.wide{overflow:hidden;--bar:50px;--pl:max(12px,env(safe-area-inset-left));--
 /* ---------- trying it out: the way in and the way out on Home ---------- */
 .tryon{margin:10px 0!important;padding:10px 12px!important;border:1px solid var(--gold)!important;border-radius:14px!important;background:rgba(245,166,35,.12)!important}.tryon b{color:var(--gold)}.tryon button{min-width:76px;min-height:48px}.tryit{margin-top:10px}.wide .tryon,.wide .tryit{display:none}
 
+/* Outs matter most here, so their lights are the biggest. */
+#tv .sit .bug p:nth-of-type(3){font-size:calc(var(--u)*3.3)!important;margin-top:calc(var(--u)*1.1)!important}#tv .sit .bug p:nth-of-type(3) i{flex:none;width:calc(var(--u)*3.6);height:calc(var(--u)*3.6)}
+/* An out that was just made: its light jumps once, on the card beside the play. */
+#tv .bug .fresh .ot{animation:lit .7s ease-out}@keyframes lit{0%{transform:scale(2.4);box-shadow:0 0 0 calc(var(--u)*1.4) #f8717188}100%{transform:none;box-shadow:none}}@media (prefers-reduced-motion:reduce){#tv .bug .fresh .ot{animation:none}}
 /* ---------- the 1995 field only: score, count, bases and hit numbers dressed like a mid-nineties TV ball game ----------
    S_tv() puts .y95 on #tv when the park's own number is 4. Our own design: slanted type with a hard black shadow, blue and red
    plates with bright edges, yellow numbers. Nothing here moves a box that plan() or the camera measures by more than its edges. */
