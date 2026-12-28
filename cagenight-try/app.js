@@ -1613,7 +1613,7 @@ function field() {
   if (bare3()) { $("#tv").classList.remove("real", "fly", "flat"); P3.cv?.remove(); fit(); if (hot && !anim) anim = performance.now(); plan(); return; }   /* no park, no ball in the air, no cheer: only a best or a milestone can still pop up over the numbers */
   const cv = $("#tvfield"), s = cur(); if (!cv || !fit()) return;
   const hs = demo ? [demo] : db.up && s ? of(db.up, s.id) : [], seen = !demo && newUp(player(db.up)) ? undefined : hs.at(-1), flying = hot && seen && hot.id === seen.id, last = inGame() && !flying ? undefined : seen; if (hot && !flying) { hot = null; anim = 0; }
-  const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { const x = demo || !bySides() ? null : did(last); el.textContent = show(last).text + (x?.runs ? `. ${plural(x.runs, "run", "runs")} in` : ""); el.className = "call " + show(last).call; } };
+  const tell = () => { const el = $("#call"); if (el && last && drawn(last)) { el.textContent = show(last).text; el.className = "call " + show(last).call; } };
   plan(); if (P3.state === "ready" && P3.built !== parkKey()) load3d(); const real3 = in3d(); $("#tv").classList.toggle("real", real3); if (P3.cv && !real3) P3.cv.remove();
   if (!view3d) { tell(); return chart(cv, hs, last); }
   const secs = last && drawn(last) ? show(last).secs : 1, still = matchMedia("(prefers-reduced-motion:reduce)").matches && !asked;
