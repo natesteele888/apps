@@ -1223,7 +1223,7 @@ function kidOut(id) {
 }
 /* On an upright phone the list waits at the bottom of the hitting screen, with who's next on its lid. Tap it or pull it up, and everything about the order is in there. */
 let drawer = false;
-const drawerBox = () => { const two = bySides(), L = lap(), so = two || !L ? "" : `${L.gone.length} of ${L.gone.length + L.left.length} gone`, c = coming().filter((p, i, a) => a.indexOf(p) === i).slice(0, 2).map(p => esc(player(p).name)); return `${drawer ? `<div class="dback" data-close></div>` : ""}<section class="drw${drawer ? " open" : ""}"><button class="lid" data-act="drawer" aria-expanded="${drawer}"><i></i><span><small>${[drawer ? "" : c.length ? "Next up" : "Tonight", so].filter(Boolean).join(", ")}</small><b>${drawer ? two ? "Batting order" : "Tonight's order" : c.length ? c.join(", then ") : "Just one kid so far"}</b></span><em>${drawer ? "Close" : "Order"}</em></button><div class="din">${dragHint()}${strips(true)}${kidKeys()}<button class="txt full" data-act="lineup">Everybody at once</button></div></section>`; };
+const drawerBox = () => { const two = bySides(), L = lap(), so = two || !L ? "" : `${L.no > 1 ? `Time ${L.no}, ` : ""}${L.gone.length} of ${L.gone.length + L.left.length} gone`, c = coming().filter((p, i, a) => a.indexOf(p) === i).slice(0, 2).map(p => esc(player(p).name)); return `${drawer ? `<div class="dback" data-close></div>` : ""}<section class="drw${drawer ? " open" : ""}"><button class="lid" data-act="drawer" aria-expanded="${drawer}"><i></i><span><small>${[drawer ? "" : c.length ? "Next up" : "Tonight", so].filter(Boolean).join(", ")}</small><b>${drawer ? two ? "Batting order" : "Tonight's order" : c.length ? c.join(", then ") : "Just one kid so far"}</b></span><em>${drawer ? "Close" : "Order"}</em></button><div class="din">${kidKeys()}${dragHint()}${strips(true)}<button class="txt full" data-act="lineup">Everybody at once</button></div></section>`; };
 /* The R10's own line at the top of a new session: connected, or one tap to connect without leaving. */
 const linkRow = () => { const [c, a, b] = light(), off = !live.on && live.state !== "busy"; return `<div id="lr10" class="lr10 ${c || "off"}" role="status"><span class="lamp"></span><b>${live.on ? "R10 connected" : live.err ? esc(live.err.t) : esc(a)}</b>${off && canBT || off && practice ? `<button type="button" class="go" data-act="linkup">Connect</button>` : `<i>${live.on ? "" : esc(b)}</i>`}</div>`; };
 /* The same list over the TV view, where the menu used to be the only way to it. */
@@ -1239,6 +1239,7 @@ function batCheck(p) {
   if (batSure(p)) return `<div class="bchk ok" role="status"><span>${n}'s bat</span>${say2(on)[0]}<small>${say2(on)[1]}</small><button class="txt" data-bk="?">Change</button></div>`;
   return `<div class="bchk"><p>What bat is ${n} using?</p><div class="bpick" role="group" aria-label="${n}'s bat">${batList(p).sort((a, b) => (b === on) - (a === on)).map(k => { const [t, m] = say2(k); return `<button data-bat="${k}" aria-pressed="${k === on}">${t}<small>${[m, k === on ? "last one used" : ""].filter(Boolean).join(", ") || "Not a named bat"}</small></button>`; }).join("")}<button class="new" data-bk="+">Add a bat</button><button class="new" data-other="${p.id}">Borrowed</button></div></div>`;
 }
+const HOLDOFF = `<button class="hold" data-hold="cancel"><span>Cancel session</span><small>Hold 2 seconds</small></button>`;
 /* Who's up, their round, and what just happened, in one box. */
 function upBox(p) {
   const r = openRound(), L = lap(), mine = r && r.p === p?.id, n = mine ? hitsIn(r).length : 0, u = mayUndo(), done = u && player(u.p), hs = u ? hitsIn(u) : [], g = mine ? r.g : null, d = derbyOn() && p ? turnOf(p.id) : null, b = d && bestTurn(p.id), K = mine && clocked();
@@ -1254,7 +1255,7 @@ function upBox(p) {
   ${tonight() && !isWide() ? "" : `<div class="lab"><b>${two ? "Batting order" : "Who's up"}</b><span>${two ? `${SIDES[at ?? sideUp()]} bats until ${OUTS} outs` : L ? `${L.no > 1 ? `Time ${L.no}, ` : ""}${L.gone.length} of ${L.gone.length + L.left.length} gone` : ""}</span><button class="txt" data-act="lineup">Edit</button></div>`}
   ${tonight() ? isWide() ? dragHint() + strips(true) + kidKeys() : "" : kidBars(db.players, p => `data-up="${p}"`)}
   ${two && !gone_ && at === sideUp() && inning(at).n && !inning(at).done ? `<button class="txt full" data-act="sideend">End ${SIDES[at]}'s turn early</button>` : ""}
-  ${tonight() ? `<button class="hold" data-hold="cancel"><span>Cancel session</span><small>Hold 2 seconds</small></button>` : ""}`;
+  ${tonight() && isWide() ? HOLDOFF : ""}`;
 }
 const delta = (a, b, unit) => { const d = a - b; return Math.abs(d) < .5 ? `<span>same</span>` : `<span class="${d > 0 ? "up2" : "dn"}">${d > 0 ? "+" : "−"}${r1(Math.abs(d))}${unit}</span>`; };
 const callLine = h => `<p class="call ${show(h).call}">${show(h).text}</p>`;
@@ -1297,7 +1298,7 @@ function S_hit() {
   ${menOn() && !db.cfg.game && !plain && !hid ? (q => `<!--card--><div class="lab"><b>Against the fielders</b></div><div class="trio">${stat(`${q.h} for ${q.ab}`, "tonight")}${stat(q.xb, "doubles, triples")}${stat(q.hr, "home runs")}</div><p class="dim small">Pretend fielders, not a real game.</p>`)(line(mine)) : ""}
   ${t && !plain && !hid ? `<!--card--><div class="lab"><b>${esc(p.name)} tonight</b></div><div class="trio">${stat(r1(t.top), "top tonight")}${stat(r1(t.half), "best half avg")}${stat(t.n, "hits")}</div>
   <div class="row"><button data-look="${p.id}">How ${esc(p.name)} did</button>${anyReel(p.id, s.id) ? `<button data-top="all">Top hits</button>` : ""}</div>${before && t.n >= 5 && before.n >= 5 ? `<p class="dim">Best half against ${day(pr.then.start)}: ${delta(t.half, before.half, " mph")}</p>` : ""}<canvas data-chart="${p.id}" style="height:260px"></canvas>` : ""}` : ""}
-  <div class="row tools">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}</div>${tonight() && !isWide() ? drawerBox() : ""}`;
+  <div class="row tools">${db.players.length ? manual : ""}${practice && live.on && p ? `<button class="go" data-act="fakehit">Pretend swing</button>` : ""}</div>${tonight() && !isWide() ? HOLDOFF + drawerBox() : ""}`;
 }
 /* ---------- how it went ----------
    A short recap of one kid's session, worked out here from the saved hits. It only ever compares a kid with that same kid.
