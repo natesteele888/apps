@@ -1440,7 +1440,7 @@ function S_group(days) {
 }
 /* On a kid's own card: the same average beside the kids at their level and the whole league, on the same night and with the same ball. No places and no names. */
 function fitIn(x, at) {
-  const K = kidCards(at).filter(k => k.ball === x.ball && k.hs.length >= FEW), M = K.filter(k => k.lvl === x.lvl), rows = [[x.p.name, x.S.avg, "", lvlTint(x.lvl)], ...(M.length > 1 ? [[x.lvl, avg(M.map(k => k.S.avg)), `${M.length} kids`, lvlTint(x.lvl)]] : []), ...(K.length > M.length && K.length > 1 ? [["League", avg(K.map(k => k.S.avg)), `${K.length} kids`, "#f5a623"]] : [])], top = Math.max(...rows.map(r => r[1])) * 1.04;
+  const K = kidCards(at).filter(k => k.ball === x.ball), M = K.filter(k => k.lvl === x.lvl), rows = [[x.p.name, x.S.avg, "", lvlTint(x.lvl)], ...(M.length > 1 ? [[x.lvl, avg(M.map(k => k.S.avg)), `${M.length} kids`, lvlTint(x.lvl)]] : []), ...(K.length > M.length && K.length > 1 ? [["League", avg(K.map(k => k.S.avg)), `${K.length} kids`, "#f5a623"]] : [])], top = Math.max(...rows.map(r => r[1])) * 1.04;
   return `<!--card--><div class="lab"><b>In the league</b><span>Average mph, ${at ? dayName(at) : "all nights"}</span></div><div class="geach glev">${rows.length > 1 ? rows.map(([n, v, k, c], i) => `<div style="--lv:${c}" class="${i ? "" : "me_"}"><strong>${esc(n)}</strong><span class="gl"><i style="width:${v / top * 100}%"></i><small>${k}</small></span><em>${r1(v)}</em></div>`).join("") : `<p class="dim small">Nobody else to set beside this one yet.</p>`}</div><button class="full" data-fit="${esc(x.lvl)}">See all of ${x.lvl === NOLVL ? "the league" : esc(x.lvl)}</button>`;
 }
 /* The whole card: the same parts as the page a parent gets, with the kid's own nights to hold it up against. */
@@ -2047,6 +2047,7 @@ const wideNav = () => `<b class="brand">Cage <span>Night</span>${practice ? "<sm
 const box = (name, ...kids) => { const d = document.createElement("div"); d.className = name; d.append(...kids.flat().filter(Boolean)); return d; };
 function twoUp(el) {
   wasWide = isWide(); document.body.classList.toggle("wide", wasWide); if (!wasWide || !el.children.length) return;
+  const whose = tab === "kids" && kidOpen ? el.querySelector(":scope>header") : null;   /* a kid's card keeps its name and the way back */
   el.querySelectorAll(":scope>.demo,:scope>.light,:scope>h1,:scope>header").forEach(x => x.remove());   /* the bar across the top has these */
   const all = [...el.children], cards_ = all.filter(x => x.classList.contains("card") || x.classList.contains("open")), top = all.filter(x => !cards_.includes(x) && !x.classList.contains("hero")), tall = x => x.offsetHeight;
   const deal = list => { const A = box("col"), B = box("col"); el.append(A, B); A.append(...list); const h = list.map(tall); let a = 0, b = 0; list.forEach((x, i) => { if (i && b <= a) { B.append(x); b += h[i]; } else a += h[i]; }); return [A, B]; };
@@ -2060,7 +2061,7 @@ function twoUp(el) {
     const who = cards_[0], see_ = who.querySelector(".seew"), act2 = [...who.children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask,.bchk,.bats,.chips,.hold")), doing = document.createElement("section"); doing.className = "card do"; doing.append(...act2); el.classList.toggle("stns", !!who.querySelector(".stkey"));
     el.append(box("col", top.filter(x => !x.matches(".tools")), who), box("col", act2.length ? doing : null), box("col", see_, cards_.slice(1), top.filter(x => x.matches(".tools")))); return;
   }
-  if (tab === "kids") { const W = top.filter(x => x.matches(".lvlg")); if (W.length) { el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols", box("col", top.filter(x => !x.matches(".kdays"))))); return; } el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols")); const c = el.querySelector(".cols"), [A, B] = deal([...cards_, ...top.filter(x => !x.matches(".kdays"))]); c.append(A, B); return; }
+  if (tab === "kids") { const W = top.filter(x => x.matches(".lvlg")); if (W.length) { el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols", box("col", top.filter(x => !x.matches(".kdays"))))); return; } el.append(box("heads", whose, top.filter(x => x.matches(".kdays"))), box("cols")); const c = el.querySelector(".cols"), [A, B] = deal([...cards_, ...top.filter(x => !x.matches(".kdays"))]); c.append(A, B); return; }
   if (tab === "recap") { el.append(box("heads", top.filter(x => x.matches(".dayp,.trio"))), box("cols", top.filter(x => !x.matches(".dayp,.trio")))); const c = el.querySelector(".cols"), [A, B] = deal([...c.children, ...cards_]); c.append(A, B); return; }
   if (tab === "progress") { const heads = top.filter(x => x.matches(".names,.seg,.rcp")); el.append(box("heads", heads), box("cols", top.filter(x => !heads.includes(x)))); const c = el.querySelector(".cols"), [A, B] = deal(cards_); c.append(A, B); return; }
   if (tab === "team") { const rest = cards_.slice(1); el.append(box("col", top, cards_[0]), box("col", rest)); return; }
