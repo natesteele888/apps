@@ -386,7 +386,7 @@ const stale = ids => [...new Set(ids)].map(player).filter(p => p?.web?.sent && p
 let dropped = 0;
 function dropSession() {
   const { rounds, hits } = ofSession(), H = new Set(hits), S = new Set(hits.map(h => h.s)), had = hits.some(h => h.zt); for (const h of hits) TS.dead(db, h); for (const r of rounds) unsent(r);
-  db.hits = db.hits.filter(h => !H.has(h)); db.rounds = (db.rounds || []).filter(r => !rounds.includes(r)); db.sessions = db.sessions.filter(s => !S.has(s.id) || db.hits.some(h => h.s === s.id));
+  db.hits = db.hits.filter(h => !H.has(h)); { const R = new Set(rounds.map(r => r.id)); if (db.aside && !(db.aside = db.aside.filter(h => !R.has(h.n))).length) delete db.aside; } db.rounds = (db.rounds || []).filter(r => !rounds.includes(r)); db.sessions = db.sessions.filter(s => !S.has(s.id) || db.hits.some(h => h.s === s.id));
   const ids = new Set(hits.map(h => h.id)); for (const [p, m] of Object.entries(db.miles || {})) { for (const n in m) if (ids.has(m[n])) delete m[n]; if (!Object.keys(m).length) delete db.miles[p]; }
   db.tonight.over = 1; over = null; demo = null; hot = null; anim = 0; live.miss = null; dropped = Date.now(); memo.clear(); const web = stale(hits.map(h => h.p)); save(); return { web, had };
 }
@@ -407,6 +407,28 @@ function moveHit(x, p) {
   const from = x.p; TS.dead(db, x); x.p = p; delete x.q; { const R = roundsOf(p, x.s).filter(r => r.id !== x.n).at(-1), o = openRound(); if (o && o.p === p) x.n = o.id; else if (R) x.n = R.id; else delete x.n; }
   tag(x, player(p)); if (x.g && x.g === derby().id) enter(x); rebest([from, p], x.t); memo.clear(); stale([from]); save();
 }
+/* ---------- a reading that isn't right ----------
+   Set aside, a hit is kept whole in its own list, db.aside, and leaves db.hits. Every number here, on a kid's page, on a shared team and on a watch is worked out from db.hits,
+   so it stops counting in all of them at once. A game's at bats and score are kept with the round, so they stay as they were played. It goes back the same way, to the same kid or another one. */
+const asideOf = (p, D) => (db.aside || []).filter(h => (p == null || h.p === p) && (!D || kidsWhen(h) === D)).sort((a, b) => b.mph - a.mph), mayAside = h => h && ownNight(sess(h.s));
+function reMile(ids) { for (const p of ids) { const m = (db.miles ||= {})[p] ||= {}, l = of(p).sort((a, b) => a.t - b.t); for (const n in m) if (!l.some(h => h.id === m[n])) delete m[n]; for (const n of MILES) if (l.length >= n && !m[n]) m[n] = l[n - 1].id; if (!Object.keys(m).length) delete db.miles[p]; } }
+function setAside(id) {
+  const h = db.hits.find(h => h.id === id); if (!mayAside(h)) return false; TS.dead(db, h); delete h.q; delete h.nx; h.pb = false; db.hits = db.hits.filter(x => x !== h); db.aside = [...(db.aside || []), h];
+  if (hot?.id === id) hot = null; if (demo?.id === id) demo = null; reMile([h.p]); rebest([h.p], h.t); memo.clear(); plays.clear(); stale([h.p]); save(); return true;
+}
+function putBack(id, to) {
+  const h = (db.aside || []).find(h => h.id === id), p = to || h?.p; if (!h || !player(p) || db.hits.some(x => x.id === id)) return false; db.aside = db.aside.filter(x => x !== h); if (!db.aside.length) delete db.aside; db.hits.push(h); db.hits.sort((a, b) => a.t - b.t); TS.order(db);
+  if (p !== h.p) { const o = openRound(), R = roundsOf(p, h.s).at(-1); h.p = p; if (h.g) { delete h.g; delete h.k; delete h.pts; } if (o?.p === p) h.n = o.id; else if (R) h.n = R.id; else delete h.n; tag(h, player(p)); }
+  reMile([p]); rebest([p], h.t); memo.clear(); plays.clear(); if (player(p).web?.sent) player(p).web.need = true; save(); return true;
+}
+/* That night's hits, hardest first, with one tap to set one aside. */
+let sortAt = null;
+function sortSheet(p, D, give) {
+  sortAt = [p, D]; const q = player(p); if (!q) return; const at = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), hs = of(p).filter(h => sess(h.s) && (!D || kidsWhen(h) === D)).sort((a, b) => b.mph - a.mph || a.t - b.t), A = asideOf(p, D), g = give && A.find(h => h.id === give), far = h => h.up != null && real(h) ? `, ${r0(fly(h).ft)} ft` : "", row = (h, b, c) => `<div class="sa${c}"><b>${r1(h.mph)}</b><span>mph${far(h)}<small>${D ? "" : dayName(kidsWhen(h)) + ", "}${at(h.t)}</small></span>${b}</div>`;
+  if (g) return sheet(`<h2 style="margin-top:0">Who really hit the ${r1(g.mph)}?</h2><p class="dim">It counts for them from now on.</p><div class="names">${db.players.filter(x => x.id !== p).map(x => `<button type="button" data-back="${g.id}|${x.id}">${esc(x.name)}</button>`).join("")}</div><div class="row"><button type="button" data-sort="${p}|${D}">Back</button></div>`, shut);
+  sheet(`<div class="sort"><h2 style="margin-top:0">Is one of ${esc(q.name)}'s hits wrong?</h2>${A.length ? `<div class="lab"><b>Set aside</b><span>Saved, and counts for nobody</span></div>${A.map(h => row(h, `<button type="button" data-back="${h.id}">Put back</button><button type="button" data-give="${h.id}">Another kid's</button>`, " off")).join("")}` : `<p class="dim">Set it aside, and it stays saved but counts for nobody. You can put it back any time.</p>`}<div class="lab"><b>${D ? dayName(D) : "All nights"}</b><span>Hardest first</span></div>${hs.map(h => row(h, mayAside(h) ? `<button type="button" data-aside="${h.id}">Set aside</button>` : `<small>The other coach's phone has this one</small>`, "")).join("") || `<p class="dim">No hits left here.</p>`}<div class="row"><button type="button" class="go" data-act="shut">Done</button></div></div>`, shut);
+}
+const sortKey = (p, D) => { const n = asideOf(p, D).length; return `<button class="full" data-sort="${p}|${D || ""}">Hit looks wrong? Set it aside${n ? `<small>${n} set aside now</small>` : ""}</button>`; };
 /* ---------- one kid entered twice ----------
    Everything under one entry moves to the other: hits, rounds, bats, turns. Nothing is thrown away, and it can be undone until the next hit. */
 let joined = null;
@@ -419,6 +441,7 @@ function joinKids(x, y) {
   const was = JSON.stringify(db), n = of(to.id).length + of(from.id).length, hs = of(from.id), rs = (db.rounds || []).filter(r => r.p === from.id), up = db.up === from.id;
   const turn = new Map(); for (const g of new Set(hs.map(h => h.g).filter(Boolean))) turn.set(g, Math.max(0, ...of(to.id).filter(h => h.g === g).map(h => h.k || 0)) - Math.min(...hs.filter(h => h.g === g).map(h => h.k || 0)) + 1);
   offTeam(from); for (const h of hs) TS.dead(db, h); for (const r of rs) unsent(r);
+  for (const h of db.aside || []) if (h.p === from.id) h.p = to.id;
   for (const h of hs) { h.p = to.id; if (h.g) h.k += turn.get(h.g); } for (const r of rs) { r.p = to.id; if (r.k != null && turn.has(derby().id)) r.k += turn.get(derby().id); }
   for (const q of [...db.players, ...db.hits]) if (q.bo === from.id) q.bo = to.id; for (const q of [to, ...of(to.id)]) if (q.bo === to.id) delete q.bo; for (const h of db.hits) if (h.q === from.id) delete h.q;
   to.bats = [...batsOf(to), ...batsOf(from).filter(b => !batNamed(b.id, to))]; if (!to.bats.length) delete to.bats; if (!to.bat && from.bat) for (const k of ["bat", "bid", "bo"]) if (from[k]) to[k] = from[k]; for (const k of ["born", "age", "level", "team"]) if (!to[k] && from[k]) to[k] = from[k]; if (from.web) to.web = from.web;
@@ -1213,7 +1236,7 @@ function S_home() {
   <div class="modes">${Object.entries(MODES).map(([k, [n, , t]]) => `<button data-start="${k}" class="art ${k}"><b>${n}</b><span>${t}</span></button>`).join("")}</div>${tryit}
   <!--card-->${parkRow()}
   ${ended && !running() ? `<!--card--><div class="did plain"><span><b>Session ended</b><small>${bySides() && score().some(Boolean) ? `${scoreLine().replace(" leads ", " won ")}. ` : ""}Every hit is saved.</small></span><button data-act="tally">See the count</button><button data-act="reopen">Undo</button></div>` : ""}
-  ${s && !running() ? `<!--card--><button class="lastone" data-tab="progress"><span><b>Last session, ${day(s.start)}</b><small>${plural(kids, "hitter", "hitters")}, ${plural(hs.length, "hit", "hits")}${s.temp ? `, ${s.temp}° in the cage` : ""}</small></span><i>See progress</i></button><button class="full batgo coach" data-act="recap">Coaches' recap<small>Stop Smart View first if the TV is on</small></button>${mayText() ? `<button class="full batgo" data-parent="|${pageDay(s.id)}">Text the parents<small>Each kid's own stats, one text at a time</small></button>` : ""}${bare ? `<button class="full batgo" data-batnight="${s.id}">Mark their bats<small>${bare === hs.length ? "None of these hits has one yet" : `${plural(bare, "hit has", "hits have")} none yet`}</small></button>` : ""}` : ""}`}`;
+  ${s && !running() ? `<!--card--><button class="lastone" data-tab="progress"><span><b>Last session, ${day(s.start)}</b><small>${plural(kids, "hitter", "hitters")}, ${plural(hs.length, "hit", "hits")}${s.temp ? `, ${s.temp}° in the cage` : ""}</small></span><i>See progress</i></button><button class="full batgo coach" data-act="kids">Every kid's card<small>Stop Smart View first if the TV is on</small></button><button class="full batgo coach" data-act="recap">Coaches' recap<small>Stop Smart View first if the TV is on</small></button>${mayText() ? `<button class="full batgo" data-parent="|${pageDay(s.id)}">Text the parents<small>Each kid's own stats, one text at a time</small></button>` : ""}${bare ? `<button class="full batgo" data-batnight="${s.id}">Mark their bats<small>${bare === hs.length ? "None of these hits has one yet" : `${plural(bare, "hit has", "hits have")} none yet`}</small></button>` : ""}` : ""}`}`;
 }
 const wrongBat = (p, h) => p?.bat && h?.n ? of(p.id, h.s).filter(x => x.n === h.n && batKey(x, p) !== batKey(p, p)) : [];
 function S_hit() {
@@ -1275,6 +1298,62 @@ function recap(pid, at) {
   else if (many && share(good) < .4) { out.work = `${nOf(good, ang.length)} were at a good angle. Aim for hard line drives into the back net, above head height.`; out.goal = `${next(good)} out of ${ang.length} next time.`; }
   else { out.work = "Nothing stands out to fix. Keep doing this."; out.goal = `Beat ${r1(top)} mph.`; }
   return out;
+}
+/* ---------- every kid ----------
+   One screen for the coaches with a card for each kid, laid out like the page a parent gets, so nobody has to open them one link at a time. A tap opens the whole card.
+   In order of name, never of speed. It's worked out here from the hits on this phone, so the other coach sees the kids on a shared team and no one else. */
+let kidsDay = null, kidOpen = null; const KC = ["g", "l", "f", "p"];
+const kidsWhen = h => localDay((sess(h.s) || {}).start || h.t);
+/* One kid's numbers over some hits, all with the same ball. */
+function cardSum(hs) {
+  const v = hs.map(h => h.mph), ang = hs.filter(h => h.up != null), ft = ang.filter(h => real(h)).map(h => fly(h).ft), aim = hs.filter(h => dir(h) != null), fair = aim.filter(h => Math.abs(dir(h)) <= 45);
+  return { n: hs.length, top: Math.max(...v), avg: avg(v), ang: ang.length, good: ang.filter(GOOD).length, far: ft.length ? Math.max(...ft) : null, kinds: BANDS.map(([k, lo, hi], i) => ({ k, c: KC[i], n: ang.filter(h => h.up >= lo && h.up < hi).length })), fair: fair.length, foul: aim.length - fair.length,
+    zones: [["Left", h => dir(h) < -15, "z1"], ["Middle", h => Math.abs(dir(h)) <= 15, "z2"], ["Right", h => dir(h) > 15, "z3"]].map(([k, f, c]) => ({ k, c, n: fair.filter(f).length })) };
+}
+function kidCards(day) {
+  return db.players.map(p => {
+    const mine = of(p.id).filter(h => sess(h.s)), on = day ? mine.filter(h => kidsWhen(h) === day) : mine; if (!on.length) return null;
+    const ball = day ? mainBall(on) : (sess(mine.reduce((a, h) => h.t > a.t ? h : a).s) || {}).ball, same_ = h => sess(h.s).ball === ball, every = mine.filter(same_).sort((a, b) => a.t - b.t), hs = on.filter(same_).sort((a, b) => a.t - b.t), was = day ? every.filter(h => kidsWhen(h) < day) : [];
+    const days = [...new Set(every.map(kidsWhen))].sort(); return { p, ball, hs, every, days, S: cardSum(hs), other: on.length - hs.length, best: was.length >= FEW && cardSum(hs).top > Math.max(...was.map(h => h.mph)) };
+  }).filter(Boolean).sort((a, b) => a.p.name.localeCompare(b.p.name));
+}
+/* Where they went. The field is sized by the kid's own longest hit, so it stays the same field from night to night. */
+function sprayPic(hs, all, small) {
+  const put = l => l.filter(h => h.up != null && real(h) && dir(h) != null), h = put(hs), every = put(all); if (!every.length) return small ? `<svg class="sp" viewBox="30 -4 240 158" aria-hidden="true"></svg>` : "";
+  const far = h.length ? h.reduce((a, b) => fly(b).ft > fly(a).ft ? b : a) : null, R = Math.max(150, Math.ceil(Math.max(...every.map(x => fly(x).ft)) / 50) * 50), k = 132 / R, A = 45, pt = (a, r) => [150 + Math.sin(a * Math.PI / 180) * r * k, 146 - Math.cos(a * Math.PI / 180) * r * k].map(v => v.toFixed(1)), arc = r => `M${pt(-A, r)}A${r * k} ${r * k} 0 0 1 ${pt(A, r)}`, spot = x => pt(Math.max(-60, Math.min(60, dir(x))), fly(x).ft), rings = [100, 200, 300, 400].filter(r => r < R);
+  return `<svg class="sp" viewBox="30 -4 240 158" ${small ? `aria-hidden="true"` : `role="img" aria-label="Hit chart. ${far ? `The farthest went ${r0(fly(far).ft)} feet.` : "Nothing to show here."}"`}><path d="${arc(R)}L150 146Z" fill="#1f6b3c"/><path d="${arc(Math.min(95, R * .6))}L150 146Z" fill="#a9713f"/><path d="M150 146L${pt(-A, 60)}L${pt(0, 85)}L${pt(A, 60)}Z" fill="#2c8049"/>${rings.map(r => `<path d="${arc(r)}" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width=".7"/>`).join("")}<path d="M${pt(-A, R)}L150 146L${pt(A, R)}" fill="none" stroke="#fff" stroke-width="1.2"/><path d="${arc(R)}" fill="none" stroke="#f5a623" stroke-width="2"/>${small ? "" : [...rings, R].map(r => { const [x, y] = pt(A, r); return `<text x="${+x + 3}" y="${+y + 3}">${r}</text>`; }).join("")}${h.map(x => x === far ? "" : `<circle cx="${spot(x)[0]}" cy="${spot(x)[1]}" r="${small ? 4 : 2.7}" fill="#fff" stroke="#0a1628" stroke-width=".7"/>`).join("")}${far ? `<circle cx="${spot(far)[0]}" cy="${spot(far)[1]}" r="${small ? 7 : 4.6}" fill="#f5a623" stroke="#0a1628" stroke-width=".9"/>` : ""}</svg>`;
+}
+const cutBar = (l, n, name) => `<div class="kcut" role="img" aria-label="${name}: ${l.map(x => `${x.n} ${x.k.toLowerCase()}`).join(", ")}">${n ? l.filter(x => x.n).map(x => `<i class="${x.c}" style="flex:${x.n}"></i>`).join("") : "<i></i>"}</div>`, cutKey = (l, n) => `<div class="kkey" style="--n:${l.length}">${l.map(x => `<span><i class="${x.c}"></i><b>${n >= ENOUGH ? pct(x.n / n) : x.n}</b>${x.k}</span>`).join("")}</div>`;
+const dayPick = (days, D) => days.length > 1 ? `<div class="kdays" role="group" aria-label="Which night">${days.map(d => `<button data-kday="${d}" aria-pressed="${D === d}">${d === localDay(Date.now()) ? "Tonight" : dayName(d)}</button>`).join("")}<button data-kday="" aria-pressed="${!D}">All nights</button></div>` : "";
+function S_kids() {
+  const days = nightDays(), D = kidsDay === "" ? "" : days.includes(kidsDay) ? kidsDay : days[0]; if (D == null) { kidOpen = null; return `<header><button class="back" data-tab="progress">Progress</button><h1>Every kid</h1></header><p class="dim">No hits yet. Every kid gets a card here after their first one.</p>`; }
+  const one = kidOpen && player(kidOpen); if (one) return kidCard(one, D, days);
+  const K = kidCards(D), n = K.reduce((a, x) => a + x.hs.length + x.other, 0);
+  return `<header><button class="back" data-tab="progress">Progress</button><h1>Every kid</h1></header>${dayPick(days, D)}<p class="dim kids_">${plural(K.length, "kid", "kids")}, ${plural(n, "hit", "hits")}${D ? ` on ${dayName(D)}` : ` over ${plural(days.length, "night", "nights")}`}. Tap a card to open it.</p>
+  <div class="wall">${K.map(x => `<button class="kc" data-kc="${x.p.id}"><span class="kt"><strong>${esc(x.p.name)}</strong>${x.best ? `<em>New best</em>` : ""}</span><span class="km"><b>${r1(x.S.top)}</b><small>mph, hardest</small></span>${sprayPic(x.hs, x.every, true)}${cutBar(x.S.kinds, x.S.ang, "Off the bat")}<span class="kf"><u><b>${x.S.n}</b>${x.S.n === 1 ? "hit" : "hits"}</u><u><b>${r1(x.S.avg)}</b>average</u><u><b>${x.S.far == null ? "--" : r0(x.S.far)}</b>ft, farthest</u></span></button>`).join("")}</div>
+  <p class="kkey dim" style="--n:4">${BANDS.map(([k], i) => `<span><i class="${KC[i]}"></i>${k}</span>`).join("")}</p>${otherCoach()}`;
+}
+/* The whole card: the same parts as the page a parent gets, with the kid's own nights to hold it up against. */
+function kidCard(p, D, days) {
+  const mine = [...new Set(of(p.id).filter(h => sess(h.s)).map(kidsWhen))].sort().reverse(), at = mine.includes(D) ? D : "", x = kidCards(at).find(x => x.p === p), K = kidCards(D), i = K.findIndex(k => k.p === p), step = (k, t) => `<button data-kc="${K[(i + k + K.length) % K.length].p.id}">${t}</button>`, head = `<header><button class="back" data-kc="">Every kid</button><h1>${esc(p.name)}</h1></header>`; if (!x) return `${head}<p class="dim">No hits yet.</p>`;
+  const S = x.S, A = cardSum(x.every), solo = x.days.length < 2, tile = (b, k, t) => `<div><b>${b}</b><span>${k}</span><small>${t}</small></div>`, vs = t => solo ? "the one to beat" : at ? t : "", N = x.days.map(d => ({ d, S: cardSum(x.every.filter(h => kidsWhen(h) === d)) })), show = N.slice(-6), lo = Math.min(...show.map(n => n.S.avg)) - 4, hi = Math.max(...show.map(n => n.S.avg));
+  return `${head}${dayPick(mine, at)}
+  <!--card--><div class="velo">${r1(S.top)}</div><p class="vl">mph, ${at ? `hardest on ${dayName(at)}` : "hardest ever"}${x.best ? ` <b>New best!</b>` : at && !solo ? `. Best ever: ${r1(A.top)}` : ""}</p>
+  <div class="trio four">${tile(S.n, S.n === 1 ? "hit" : "hits", solo ? "first night" : at ? `${A.n} all together` : `over ${x.days.length} nights`)}${tile(S.ang ? pct(S.good / S.ang) : "--", "at a good angle", S.ang ? at && !solo && A.ang ? `all nights ${pct(A.good / A.ang)}` : `${S.good} of ${S.ang}` : "no angles read")}${tile(r1(S.avg), "average mph", vs(`all nights ${r1(A.avg)}`))}${tile(S.far == null ? "--" : `${r0(S.far)} ft`, "farthest, est.", S.far == null ? "not read" : vs(A.far == null ? "" : `best ever ${r0(A.far)} ft`))}</div>${x.other ? `<p class="dim small">${plural(x.other, "hit", "hits")} with a different ball ${x.other === 1 ? "isn't" : "aren't"} mixed in.</p>` : ""}
+  ${S.ang ? `<!--card--><div class="lab"><b>How they hit it</b></div>${cutBar(S.kinds, S.ang, "Off the bat")}${cutKey(S.kinds, S.ang)}` : ""}
+  ${x.hs.some(h => h.up != null && real(h) && dir(h) != null) ? `<!--card--><div class="lab"><b>Where they went</b></div>${sprayPic(x.hs, x.every)}` : S.fair ? `<!--card--><div class="lab"><b>Where they went</b></div>` : ""}${S.fair ? `${cutBar(S.zones, S.fair, "Fair balls")}${cutKey(S.zones, S.fair)}<p class="dim small">Fair balls only. ${S.foul ? `${S.foul} more would have been foul.` : "None would have been foul."}</p>` : ""}
+  ${N.length > 1 ? `<!--card--><div class="lab"><b>Night by night</b><span>Average mph</span></div><div class="kbars">${show.map(n => `<div><b>${r1(n.S.avg)}</b><i style="height:${Math.round(14 + (n.S.avg - lo) / (hi - lo) * 58)}%"></i>${dayName(n.d)}</div>`).join("")}</div>` : ""}
+  <button class="full" data-kid="${p.id}" data-on="${at}">What went well, and what to work on</button>${sortKey(p.id, at)}${K.length > 1 && i >= 0 ? `<div class="row knext">${step(-1, "Last kid")}${step(1, "Next kid")}</div>` : ""}`;
+}
+/* Which of these kids the other coach can see, and one way to share the rest. Nothing goes until he says yes to a sheet that lists who and what. */
+const unshared = () => guest() || practice || framed || !link.on ? [] : db.players.filter(p => !p.o && !teamOf(p)?.on && of(p.id).length);
+const otherCoach = () => { const U = unshared(), all = db.players.filter(p => of(p.id).length).length; return guest() ? `<p class="dim small">These are the kids the other coach has shared, and any you added.</p>` : U.length ? `<div class="did plain kshare"><span><b>The other coach sees ${all - U.length} of these ${all} kids</b><small>${plural(U.length, "kid isn't", "kids aren't")} on a shared team.</small></span><button data-act="sharekids">Share all</button></div>` : link.on && teams().some(t => t.on) && all ? `<p class="dim small">The other coach sees all of these kids too.</p>` : ""; };
+function shareKids() {
+  const U = unshared(); if (!U.length) return; const T = new Set(U.map(teamOf).filter(Boolean)), more = db.players.filter(p => T.has(teamOf(p)) && !U.includes(p)), all = [...U, ...more].map(p => esc(p.name)).join(", ").replace(/, (?=[^,]*$)/, " and ");
+  sheet(`<h2 style="margin-top:0">Share every kid with the other coach?</h2><p>They'll see ${all}, and you'll both see every hit either of you records for them.</p><p><b>This goes online:</b> each kid's name as you typed it, age, bat, and all their hits so far.</p><p><b>This stays on your phone:</b> birth dates, and everything about a bat except USA or USSSA.</p><p class="dim">Only the accounts let in to Cage Night can open it. Parents still see only their own kid. ${U.some(p => !teamOf(p)) ? "Kids with no team go on one called Cage nights. " : ""}You can stop any time under Team, and that erases it online.</p>${btns("Share them all")}`, () => {
+    const V = unshared().filter(p => U.includes(p)); if (V.some(p => !teamOf(p))) { let name = "Cage nights"; const t = teams().find(t => same(t.name, name)); if (t?.o) name = "Cage nights 2"; const id = teamId(name); for (const p of V) if (!teamOf(p)) p.team = id; }
+    for (const t of new Set(V.map(teamOf))) if (t && !t.on) { t.on = 1; delete t.o; } link.state = ""; save(); shut(); draw(); round();
+  });
 }
 let recapAt = null, prog = "night";
 const nightAt = (p, at) => { const t = turns(p), [a, n] = at ? at.split("#") : [], s = t.find(x => x.id === a); return s ? (n && of(p, at).length ? at : a) : t.at(-1)?.id; };
@@ -1424,9 +1503,9 @@ function batBox(p) {
 function S_progress() {
   look = player(look) ? look : db.up || db.players[0]?.id; const p = player(look); if (!p) return `<h1>Progress</h1><p class="dim">Add a player on the Team screen.</p>`;
   const { now, then } = pair(p.id), a = now && of(p.id, now.id), b = then && of(p.id, then.id), A = a && sum(a), B = b && sum(b);
-  return `<h1>Progress</h1><button class="full rcp" data-act="recap">Coaches' recap of the night<small>Stop Smart View first if the TV is on</small></button><div class="names pick" role="group" aria-label="Player">${db.players.map(q => `<button data-look="${q.id}" class="${q.id === look ? "up" : ""}" aria-pressed="${q.id === look}">${esc(q.name)}</button>`).join("")}</div>
+  return `<h1>Progress</h1><button class="full rcp go" data-act="kids">Every kid's card<small>Stop Smart View first if the TV is on</small></button><button class="full rcp" data-act="recap">Coaches' recap of the night<small>Stop Smart View first if the TV is on</small></button><div class="names pick" role="group" aria-label="Player">${db.players.map(q => `<button data-look="${q.id}" class="${q.id === look ? "up" : ""}" aria-pressed="${q.id === look}">${esc(q.name)}</button>`).join("")}</div>
   ${!A ? `<p class="dim">No hits yet.</p>` : `${seg("prog", prog, [["night", "By session"], ["bat", "By bat"], ["who", "Profile"]], "What to show")}${prog === "who" ? profileBox(p) : prog === "bat" ? batBox(p) : `${recapBox(p)}<h2>Exit velocity by session</h2>${trend(p.id)}
-  ${topBox(p)}
+  ${topBox(p)}${sortKey(p.id, (x => x ? localDay(x.start) : "")(sess(String(topNight(p.id) || "").split("#")[0])))}
   <h2>Same kind of hit, then and now</h2><table><tr><th>Average mph</th><th>${then ? day(then.start) : "Last time"}</th><th>${day(now.start)}</th><th>Change</th></tr>
   ${BANDS.map(([n, lo, hi]) => { const f = l => (l || []).filter(h => h.up != null && h.up >= lo && h.up < hi).map(h => h.mph), x = f(b), y = f(a); return `<tr><td>${n}</td><td class="n">${x.length ? r1(avg(x)) : "--"}</td><td class="n">${y.length ? r1(avg(y)) : "--"}</td><td>${x.length >= 3 && y.length >= 3 ? delta(avg(y), avg(x), "") : `<span class="dim small">need 3 each</span>`}</td></tr>`; }).join("")}
   <tr><td>Best half</td><td class="n">${B ? r1(B.half) : "--"}</td><td class="n">${r1(A.half)}</td><td>${B ? delta(A.half, B.half, "") : ""}</td></tr>
@@ -1845,6 +1924,7 @@ function twoUp(el) {
     const who = cards_[0], see_ = who.querySelector(".seew"), act2 = [...who.children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask,.bchk,.bats,.chips,.hold")), doing = document.createElement("section"); doing.className = "card do"; doing.append(...act2); el.classList.toggle("stns", !!who.querySelector(".stkey"));
     el.append(box("col", top.filter(x => !x.matches(".tools")), who), box("col", act2.length ? doing : null), box("col", see_, cards_.slice(1), top.filter(x => x.matches(".tools")))); return;
   }
+  if (tab === "kids") { const W = top.filter(x => x.matches(".wall")); if (W.length) { el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols", box("col", top.filter(x => !x.matches(".kdays"))))); return; } el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols")); const c = el.querySelector(".cols"), [A, B] = deal([...cards_, ...top.filter(x => !x.matches(".kdays"))]); c.append(A, B); return; }
   if (tab === "recap") { el.append(box("heads", top.filter(x => x.matches(".dayp,.trio"))), box("cols", top.filter(x => !x.matches(".dayp,.trio")))); const c = el.querySelector(".cols"), [A, B] = deal([...c.children, ...cards_]); c.append(A, B); return; }
   if (tab === "progress") { const heads = top.filter(x => x.matches(".names,.seg,.rcp")); el.append(box("heads", heads), box("cols", top.filter(x => !heads.includes(x)))); const c = el.querySelector(".cols"), [A, B] = deal(cards_); c.append(A, B); return; }
   if (tab === "team") { const rest = cards_.slice(1); el.append(box("col", top, cards_[0]), box("col", rest)); return; }
@@ -1864,7 +1944,7 @@ function draw() {
   const y = $("#tv .strip")?.scrollLeft;
   keepBack();
   if (tvOn) { $("#tv").innerHTML = S_tv(); if (y && $("#tv .strip")) $("#tv .strip").scrollLeft = y; field(); return; }
-  const el = $("#app"), kept = [...el.querySelectorAll(".col,.names")].map(x => [x.scrollTop, x.scrollLeft]), same = el.dataset.at === tab; el.dataset.at = tab; el.innerHTML = cards((practice && (framed || tab !== "home") ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + saveNote() + movedBar() + { home: S_home, hit: S_hit, progress: S_progress, recap: S_recap, team: S_team, setup: S_setup }[tab]()); twoUp(el); if (wasWide && same) [...el.querySelectorAll(".col,.names")].forEach((x, i) => { if (kept[i]) [x.scrollTop, x.scrollLeft] = kept[i]; });
+  const el = $("#app"), kept = [...el.querySelectorAll(".col,.names")].map(x => [x.scrollTop, x.scrollLeft]), same = el.dataset.at === tab; el.dataset.at = tab; el.innerHTML = cards((practice && (framed || tab !== "home") ? `<p class="demo">Pretend mode: made-up players and hits</p>` : "") + saveNote() + movedBar() + { home: S_home, hit: S_hit, progress: S_progress, recap: S_recap, kids: S_kids, team: S_team, setup: S_setup }[tab]()); twoUp(el); if (wasWide && same) [...el.querySelectorAll(".col,.names")].forEach((x, i) => { if (kept[i]) [x.scrollTop, x.scrollLeft] = kept[i]; });
   $("#nav").innerHTML = wasWide ? wideNav() : TABS().map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? `aria-current="page"` : ""}>${n}</button>`).join("");
   const up = $("#app .many .up"); if (up) up.parentNode.scrollLeft = up.offsetLeft - up.parentNode.offsetLeft - 40;
   charts();
@@ -2063,6 +2143,7 @@ const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0");
 /* A backup only ever adds. Anything this phone already has stays as it is, so nothing doubles and nothing newer is lost. */
 function merge(d) {
   if (db.joined && d.players.some(p => db.joined[p.id])) { const to = id => db.joined[id] || id, re = x => db.joined[x.p] ? { ...x, p: to(x.p) } : x; d = { ...d, players: d.players.filter(p => !db.joined[p.id]), hits: d.hits.map(re), ...(Array.isArray(d.rounds) ? { rounds: d.rounds.filter(Boolean).map(re) } : {}) }; }   /* two entries joined since: the old one doesn't come back */
+  { const A = new Set((db.aside || []).map(h => h.id)), H = new Set(db.hits.map(h => h.id)), more = (Array.isArray(d.aside) ? d.aside : []).filter(h => h && h.id != null && !A.has(h.id) && !H.has(h.id) && A.add(h.id)); d = { ...d, hits: d.hits.filter(h => !h || !A.has(h.id)) }; if (more.length) db.aside = [...(db.aside || []), ...more]; }   /* a hit set aside here stays aside */
   const add = (k, ok = () => true) => { const have = new Set(db[k].map(x => x.id)), more = d[k].filter(x => x && x.id != null && !have.has(x.id) && have.add(x.id) && ok(x)); db[k].push(...more); return more.length; };
   const fresh = !db.players.length && !db.hits.length, open = cur(), n = { players: add("players"), sessions: add("sessions"), hits: add("hits", h => db.players.some(p => p.id === h.p)) };
   if (Array.isArray(d.teams)) {   /* a team with the same name is the same team */
@@ -2084,7 +2165,7 @@ const many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 function readBackup(text) { try { const d = JSON.parse(String(text).trim()); if (d.v === 1 && [d.players, d.hits, d.sessions].every(Array.isArray)) return d; } catch (x) {} return null; }
 function loadBackup(text) {
   const d = readBackup(text); if (!d) return say("That isn't a Cage Night backup.");
-  const have = new Set(db.hits.map(h => h.id)), more = d.hits.filter(h => !have.has(h.id)).length;
+  const have = new Set([...db.hits, ...(db.aside || [])].map(h => h.id)), more = d.hits.filter(h => !have.has(h.id)).length;
   sheet(`<h2 style="margin-top:0">Add this backup?</h2><p>It has ${many(d.players.length, "player")} and ${many(d.hits.length, "hit")}. ${more ? `${more === d.hits.length ? (more === 1 ? "It isn't" : "None of them are") : `${more} of them ${more === 1 ? "isn't" : "aren't"}`} on this phone yet, so ${more === 1 ? "it gets" : "they get"} added.` : "This phone already has every one of them."} Everything already here stays.</p>${btns(more ? "Add them" : "OK")}`, () => { const n = merge(d); shut(); draw(); if (saveBad) say("This phone is out of room, so the backup didn't save. Your hits from before are still here."); else say(n.hits ? `Added ${many(n.hits, "hit")}. This phone has ${many(db.hits.length, "hit")} now.` : `Nothing was missing. This phone has ${many(db.hits.length, "hit")}.`); });
 }
 
@@ -2148,6 +2229,7 @@ const act = {
   reopen() { if (db.tonight) delete db.tonight.over; tab = "hit"; save(); draw(); scrollTo(0, 0); },
   undo() { const h = lastMine(db.up); if (h) { gameBack(h); TS.dead(db, h); db.hits = db.hits.filter(x => x !== h); save(); draw(); } },
   move() { const h = lastMine(db.up); if (h) whose(h.n || null, h); },
+  kids() { kidsDay = kidOpen = null; tab = "kids"; draw(); scrollTo(0, 0); }, sharekids: shareKids,
   recap() { recapDay = null; tab = "recap"; draw(); scrollTo(0, 0); }, copyrecap() { const D = $("#recapday")?.value || nightDays()[0]; if (D) copy(coachText(D), "Copied. Paste it wherever you want it."); },
   dropit() { const { web, had } = dropSession(); tab = "home"; shut(); draw(); scrollTo(0, 0); say(`That session is gone. None of its hits count.${had ? " They come off the other coach's phone too, once there's a signal." : ""}${web.length ? ` ${web.map(p => p.name).join(" and ")}'s own page still has them until you send it again, from Kids' own pages in Setup.` : ""}`); },
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
@@ -2214,7 +2296,12 @@ document.addEventListener("click", e => {
   else if (d.cross) { const [k, id] = d.cross.split("|"), d_ = sideAt(); if (k === "end") endSide(); else if (d_ != null) db.tonight.who.find(x => x.p === id).d = d_; demo = null; callUp(id); live.miss = null; save(); shut(); draw(); }
   else if (d.up) { demo = null; callUp(d.up); live.miss = null; save(); draw(); reorder(); }
   else if (d.prog) { prog = d.prog; draw(); }
-  else if (d.kid) { look = d.kid; prog = "night"; recapAt = topAt = null; const D = $("#recapday")?.value || nightDays()[0], t = turns(d.kid).filter(s => localDay(s.start) === D).at(-1); if (t) recapAt = topAt = t.id; tab = "progress"; draw(); scrollTo(0, 0); }
+  else if (d.sort) { const [p, D] = d.sort.split("|"); sortSheet(p, D); }
+  else if (d.give) sortSheet(...sortAt, d.give);
+  else if (d.aside || d.back) { const y = $("#sheet form").scrollTop, [id, to] = (d.aside || d.back).split("|"); d.aside ? setAside(id) : putBack(id, to); draw(); sortSheet(...sortAt); $("#sheet form").scrollTop = y; }
+  else if (d.kday != null) { kidsDay = d.kday; draw(); }
+  else if (d.kc != null) { kidOpen = d.kc || null; draw(); scrollTo(0, 0); }
+  else if (d.kid) { look = d.kid; prog = "night"; recapAt = topAt = null; const D = d.on || $("#recapday")?.value || nightDays()[0], t = turns(d.kid).filter(s => localDay(s.start) === D).at(-1); if (t) recapAt = topAt = t.id; tab = "progress"; draw(); scrollTo(0, 0); }
   else if (d.look) { const same = tab === "progress"; if (tab === "hit") prog = "night"; look = d.look; topAt = recapAt = null; tab = "progress"; draw(); if (!same) scrollTo(0, 0); }
   else if (d.act) act[d.act] && act[d.act]();
   else if (d.bk) batTap(d.bk);
@@ -2258,7 +2345,7 @@ document.addEventListener("click", e => {
   else if (d.wfl) { const w = watches().find(w => w.id === d.wfl); if (!w || !feed) return; feed.flick(w.id, !w.on).catch(() => {}).then(() => draw()); draw(); }
   else if (d.wrm) { if (sure !== d.wrm) { sure = d.wrm; draw(); } else { sure = null; feed?.remove(d.wrm).then(() => draw(), () => say("No signal right now, so it's still added. Try again in a moment.")); } }
   else if (d.noteam) { if (teams().find(t => t.id === d.noteam)?.on) return; for (const p of db.players) if (p.team === d.noteam) delete p.team; db.teams = teams().filter(t => t.id !== d.noteam); save(); shut(); draw(); }
-  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value); } else { const gone = player(d.del); if (!gone || gone.o) return; offTeam(gone); const off = gone.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); for (const x of [...db.players, ...db.hits]) if (x.bo === d.del) { delete x.bo; delete x.bid; } db.rounds = (db.rounds || []).filter(r => r.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
+  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value); } else { const gone = player(d.del); if (!gone || gone.o) return; offTeam(gone); if (db.aside && !(db.aside = db.aside.filter(h => h.p !== gone.id)).length) delete db.aside; const off = gone.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); for (const x of [...db.players, ...db.hits]) if (x.bo === d.del) { delete x.bo; delete x.bid; } db.rounds = (db.rounds || []).filter(r => r.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
   else if (d.joinpick) { const id = d.joinpick, l = db.players.filter(q => q.id !== id && !q.o); sheet(`<h2 style="margin-top:0">Who's the same kid as ${esc(player(id).name)}?</h2><div class="names">${l.map(q => `<button type="button" data-twin="${id}|${q.id}">${esc(q.name)}</button>`).join("")}</div><button type="button" data-act="shut">Close</button>`, shut); }
   else if (d.twin) askJoin(...d.twin.split("|"), !$("#sheet").hidden && $("#sheet .tally") ? countSheet : null);
   else if (d.join) { const back = sheetBack, n = joinKids(...d.join.split("|")); shut(); draw(); if (back && n) back(); else say(n ? `Joined. ${player(joined.id).name} has all ${plural(n, "hit", "hits")} now.` : "They couldn't be joined, so nothing changed."); }
@@ -2441,5 +2528,5 @@ cover();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ watchGame, shirts, batSide, cast, kitOf, outTimes, outsAt, midPlay, basesNow, basesSay, get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, seeing, readBox, watchNight, watchHit, popsOf, coachNight, improved, groupNeeds, goodWord, coachText, basesAfter, runsFor, inning, atBat, sideUp, sideOut, outsNow, runsBy, did, batted, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, log, takeIn, save, joinKids, twins, counted, ofSession, player, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ watchGame, shirts, batSide, cast, kitOf, outTimes, outsAt, midPlay, basesNow, basesSay, get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, seeing, readBox, watchNight, watchHit, popsOf, coachNight, improved, groupNeeds, goodWord, coachText, basesAfter, runsFor, inning, atBat, sideUp, sideOut, outsNow, runsBy, did, batted, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, log, takeIn, save, joinKids, twins, counted, ofSession, player, setAside, putBack, kidCards, unshared, link, tally: countSheet, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
