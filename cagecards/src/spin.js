@@ -37,7 +37,7 @@ function walls(Y) { const F = [], on = (s, l) => l.map(([a, o]) => [s * (a + o) 
 /* The camera goes around a spot on the grass. yaw 0 looks out to center field, pitch 90 looks straight down, and up slides the picture down the screen, in pixels. */
 export function lens(v, W, H) {
   const sy = Math.sin(v.yaw * RAD), cy = Math.cos(v.yaw * RAD), sp = Math.sin(v.pitch * RAD), cp = Math.cos(v.pitch * RAD), f = Math.min(W, H) * 1.7, mid = H / 2 + (v.up || 0), see = (x, y, z = 0) => { x -= v.x; y -= v.y; const r = x * cy - y * sy, a = x * sy + y * cy; return [r, a * sp + z * cp, v.dist + a * cp - z * sp]; }, flat = ([a, b, d]) => [W / 2 + f * a / d, mid - f * b / d, d];
-  return { f, mid, see, flat, at: (x, y, z) => flat(see(x, y, z)), grass: (px, py) => { const a = (px - W / 2) / f, b = (mid - py) / f, dz = b * cp - sp, t = v.dist * sp / -dz; if (dz > -.03) return null; const r = a * t, g = -v.dist * cp + t * (cp + b * sp); return [v.x + r * cy + g * sy, v.y - r * sy + g * cy]; } };
+  return { f, mid, see, flat, aim: (x, y, z) => { const a = x * sy + y * cy; return [x * cy - y * sy, a * sp + z * cp, a * cp - z * sp]; }, at: (x, y, z) => flat(see(x, y, z)), grass: (px, py) => { const a = (px - W / 2) / f, b = (mid - py) / f, dz = b * cp - sp, t = v.dist * sp / -dz; if (dz > -.03) return null; const r = a * t, g = -v.dist * cp + t * (cp + b * sp); return [v.x + r * cy + g * sy, v.y - r * sy + g * cy]; } };
 }
 /* As close as it can be with all of these points in the picture. */
 export function frame(pts, yaw, pitch, W, H, pad = [26, 16, 12, 16]) {
@@ -135,12 +135,24 @@ function flyBall(g, L, s, now, tilt, scale) {
   const S1 = L.see(bx + bz * .22, by - bz * .16, 0), grow = 1 + 1.25 * Math.min(1.7, bz / 65) * clamp(Math.sin(s.v.pitch * RAD), .25, 1), r = 5.6 * scale * grow;
   if (u < 1 && S1[2] > NEAR) { const [sx, sy] = L.flat(S1), soft = clamp(bz / 90, 0, 1), sr = r * (1.05 + soft * .55), k = g.createRadialGradient(0, 0, sr * (.55 - .45 * soft), 0, 0, sr); k.addColorStop(0, `rgba(0,0,0,${(.6 - .26 * soft).toFixed(2)})`); k.addColorStop(1, "rgba(0,0,0,0)"); g.save(); g.translate(sx, sy); g.scale(1, clamp(Math.sin(s.v.pitch * RAD) * 1.1, .28, 1)); g.fillStyle = k; g.beginPath(); g.arc(0, 0, sr, 0, 7); g.fill(); g.restore(); }
   const e = L.see(bx, by, bz); let more = u < 1; if (e[2] < NEAR) return more; const [px, py] = L.flat(e);
-  if (u < 1) ball(g, px, py, r, u * A.secs * 9);
+  if (u < 1) ball(g, L, px, py, r, x.deg, u * A.secs * (x.up != null && x.up < 6 ? -9 : 9));
   else { const k = still() ? 1 : clamp((now - (s.hitAt || 0)) / 550, 0, 1); if (k < 1) { more = true; g.strokeStyle = ink(c, .8 * (1 - k), .4); g.lineWidth = 2.5; g.beginPath(); g.ellipse(px, py, 6 + 26 * k, (6 + 26 * k) * clamp(Math.sin(s.v.pitch * RAD), .3, 1), 0, 0, 7); g.stroke(); } for (const [m, a] of [[2.9, .22], [2, .35]]) disc(g, px, py, 5 * scale * m, ink(c, a), s.v.pitch); disc(g, px, py, 6.9 * scale, "#fff", s.v.pitch); dot(g, px, py, { ...x, c: x.hard || x.far ? c : [120, 140, 170] }, .84 * scale, s.v.pitch); }
   if (tilt > .5 && u >= 1 && A.top > 8) { const q = p.reduce((a, b) => b[2] > a[2] ? b : a), t = L.see(...q); if (t[2] > NEAR) { const [tx, ty] = L.flat(t), f = L.at(q[0], q[1], 0); g.strokeStyle = "rgba(255,255,255,.4)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(tx, ty); g.lineTo(f[0], f[1]); g.stroke(); g.setLineDash([]); g.font = `600 ${s.big ? 15 : 12}px "DM Sans",Barlow,sans-serif`; g.textAlign = "center"; g.lineWidth = 3; g.strokeStyle = "rgba(10,22,40,.8)"; g.fillStyle = "#fff"; g.strokeText(`${Math.round(A.top)} ft high`, tx, ty - 9); g.fillText(`${Math.round(A.top)} ft high`, tx, ty - 9); } }
   return more;
 }
-function ball(g, x, y, r, turn) { const k = g.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r); k.addColorStop(0, "#fff"); k.addColorStop(.7, "#eef1f5"); k.addColorStop(1, "#aab4c2"); g.fillStyle = k; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); if (r < 5) return; g.save(); g.translate(x, y); g.rotate(turn); g.strokeStyle = "#d33"; g.lineWidth = Math.max(.9, r * .11); g.lineCap = "round"; for (const d of [-1, 1]) { g.beginPath(); g.arc(d * r * 1.15, 0, r * .85, d < 0 ? -.85 : Math.PI - .85, d < 0 ? .85 : Math.PI + .85); g.stroke(); } g.restore(); }
+/* The seam, once round, as points on a ball of size 1: [across the way it flies, along it, up]. */
+const SEAM = Array.from({ length: 73 }, (_, i) => { const t = i / 36 * Math.PI, x = .75 * Math.cos(t) + .25 * Math.cos(3 * t), y = .75 * Math.sin(t) - .25 * Math.sin(3 * t), z = .866 * Math.sin(2 * t); return [(x + y) * Math.SQRT1_2, (y - x) * Math.SQRT1_2, z]; });
+/* How the seam lies in the picture once the ball has turned this far: [right, up, away from the eye]. It turns end over end along the way it's going, about a level line across that way,
+   so it looks right from every side. A ball hit in the air backs up as it flies, the way a bat really sends it, and one on the ground rolls forward. */
+export function seam(L, deg, turn) {
+  const tx = Math.sin(deg * RAD), ty = Math.cos(deg * RAD), c = Math.cos(turn), s = Math.sin(turn);
+  return SEAM.map(([a, b, z]) => { const f = b * c - z * s; return L.aim(a * ty + f * tx, f * ty - a * tx, b * s + z * c); });
+}
+function ball(g, L, x, y, r, deg, turn) {
+  const k = g.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r); k.addColorStop(0, "#fff"); k.addColorStop(.7, "#eef1f5"); k.addColorStop(1, "#aab4c2"); g.fillStyle = k; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); if (r < 4) return;
+  const q = seam(L, deg, turn); g.strokeStyle = "#d33"; g.lineCap = "round";
+  for (let i = 1; i < q.length; i++) { const [a, b, d] = q[i - 1], [e, f, h] = q[i], near = -(d + h) / 2; if (near < .08) continue; g.lineWidth = Math.max(.9, r * .13) * (.55 + .45 * near); g.beginPath(); g.moveTo(x + a * r, y - b * r); g.lineTo(x + e * r, y - f * r); g.stroke(); }
+}
 
 /* ---------- fingers ---------- */
 function hold(s) {
