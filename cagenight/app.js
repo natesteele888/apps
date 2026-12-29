@@ -108,23 +108,34 @@ function offTeam(p) { const t = teamOf(p); if (!t?.on) return; db.outs = [...(db
    It follows physicist Alan Nathan's own trajectory calculator (new 3D version, June 2026, baseball.physics.illinois.edu), in our own code:
    his drag and lift, and his usual spin for a batted ball, both the backspin that holds it up and the sidespin that only slows it.
    His spin rule was fitted to hits near 100 mph, so it is scaled with speed here: half as hard, half the spin.
-   The R10's own spin isn't used, since it only guesses spin on a ball it can't read. His calculator leaves spin wear-off out, and so does this:
-   it moves a hit by less than a foot. Nobody's batting side is known, so a hit gets the middle of a righty's and a lefty's. Feet and seconds. */
+   The R10's own spin isn't used, since it mostly says it guessed, and the one it said it read on Dec 28 can't be true: 6735 turns a minute on a 29 mph ball. His calculator leaves spin wear-off out, and so does this:
+   it moves a hit by less than a foot. Nobody's batting side is known, so a hit gets the middle of a righty's and a lefty's. Feet and seconds.
+   His rule for sidespin has two parts. One depends on the batting side, so it isn't used. The other is the same for everybody: a ball hit toward a line bends toward that line, more the harder
+   and the higher it's hit. That one bends the path here. It never touches how far a hit went, and a ball that starts out fair is never bent foul. bend is how far around it had come, in degrees,
+   when it landed, and back is its backspin in turns a minute, under zero when it was topped. Both are worked out, not read. */
 const airOf = f => { const c = (f - 32) / 1.8, k = c + 273.15, wet = .5 * 610.94 * Math.exp(17.625 * c / (c + 243.04)); return (101325 - wet) / (287.058 * k) + wet / (461.495 * k); };   /* kg per cubic metre, sea level, half humid */
 const airF = () => +db.cfg.air || 70;
+const brg = p => Math.atan2(p[0], p[1]) * 180 / Math.PI;   /* which way a spot on the field is from home, in degrees right of center */
 function flight(mph, up, side, f = airF()) {
-  const back = (120 * up - 763) * mph / 100, wide = Math.hypot(849, 94 * side) * mph / 100, rpm = Math.hypot(back, wide), k = 5.509e-3 * airOf(f) / 1.225, cd = .3008 + .0292 * rpm / 1000, rim = 9.125 / 12 / (2 * Math.PI) * rpm * Math.PI / 30, turn = rpm ? back / rpm : 0;
-  const pull = ([, , vx, vy]) => { const v = Math.hypot(vx, vy) || 1e-6, S = rim / v, cl = turn * 1.12 * S / (.583 + 2.333 * S); return [vx, vy, -k * v * (cd * vx + cl * vy), -k * v * (cd * vy - cl * vx) - 32.174]; };
-  const go = (s, d, h) => s.map((x, i) => x + d[i] * h), a = up * Math.PI / 180, dt = .01, sx = Math.sin(side * Math.PI / 180), sy = Math.cos(side * Math.PI / 180);
-  let s = [0, 2.5, mph * 22 / 15 * Math.cos(a), mph * 22 / 15 * Math.sin(a)], t = 0, top = s[1], ft = 0; const path = [[0, 0, s[1]]];
+  const back = (120 * up - 763) * mph / 100, push = 94 * side * mph / 100, wide = Math.hypot(849, 94 * side) * mph / 100, rpm = Math.hypot(back, wide), k = 5.509e-3 * airOf(f) / 1.225, cd = .3008 + .0292 * rpm / 1000, rim = 9.125 / 12 / (2 * Math.PI) * rpm * Math.PI / 30, turn = rpm ? back / rpm : 0, lean = rpm ? push / rpm : 0;
+  const lift = v => { const S = rim / v; return 1.12 * S / (.583 + 2.333 * S); }, pull = ([, , vx, vy]) => { const v = Math.hypot(vx, vy) || 1e-6, cl = turn * lift(v); return [vx, vy, -k * v * (cd * vx + cl * vy), -k * v * (cd * vy - cl * vx) - 32.174]; };
+  const go = (s, d, h) => s.map((x, i) => x + d[i] * h), a = up * Math.PI / 180, dt = .01, R = 180 / Math.PI, room = Math.abs(side) <= 45 ? 45 - Math.abs(side) : 90;
+  let s = [0, 2.5, mph * 22 / 15 * Math.cos(a), mph * 22 / 15 * Math.sin(a)], t = 0, top = s[1], ft = 0, off = 0, vo = 0, bend = 0; const path = [[0, 0, s[1]]];
   while (s[1] > 0 && t < 12) {
     const p = s, A = pull(s), B = pull(go(s, A, dt / 2)), C = pull(go(s, B, dt / 2)), D = pull(go(s, C, dt)); s = s.map((x, i) => x + dt / 6 * (A[i] + 2 * B[i] + 2 * C[i] + D[i])); t += dt; top = Math.max(top, s[1]);
-    ft = s[1] > 0 ? s[0] : p[0] + (s[0] - p[0]) * p[1] / (p[1] - s[1]); path.push([sx * ft, sy * ft, Math.max(0, s[1])]);
+    ft = s[1] > 0 ? s[0] : p[0] + (s[0] - p[0]) * p[1] / (p[1] - s[1]);
+    const v = Math.hypot(p[2], p[3]) || 1e-6, ao = k * v * (lean * lift(v) * p[2] - cd * vo); off += vo * dt + ao * dt * dt / 2; vo += ao * dt;
+    bend = Math.sign(off) * Math.min(room, Math.asin(Math.min(1, Math.abs(off) / Math.max(ft, .01))) * R); const w = (side + bend) / R; path.push([Math.sin(w) * ft, Math.cos(w) * ft, Math.max(0, s[1])]);
   }
-  return { ft, top, secs: t, path };
+  return { ft, top, secs: t, path, back, bend, deg: side + bend };
 }
 const memo = new Map();
 const fly = h => { const k = h.id + "/" + dir(h) + "/" + airF(); if (!memo.has(k)) memo.set(k, flight(h.mph, h.up ?? 15, dir(h) ?? 0)); return memo.get(k); };
+/* The bend came in with this version. A night from before it keeps the calls, outs and points it had, so its plays are still worked out on the straight line. Its charts and replays show the bend:
+   that moves no distance. The same date on every phone, so two coaches never see two scores. */
+let SINCE = Date.UTC(2026, 11, 30, 9);
+const early = h => !!h.t && h.t < SINCE && !h.top;   /* top: one played back from a card or a top five */
+const flew = h => { const f = fly(h); if (!early(h) || !f.bend) return f; const k = h.id + "/" + dir(h) + "/" + airF() + "/s"; if (!memo.has(k)) { const w = dir(h) * Math.PI / 180, x = Math.sin(w), y = Math.cos(w); memo.set(k, { ...f, bend: 0, deg: dir(h), path: f.path.map(p => { const r = Math.hypot(p[0], p[1]); return [x * r, y * r, p[2]]; }) }); } return memo.get(k); };
 
 /* ---------- reading the numbers fairly ---------- */
 const BANDS = [["Grounders", -91, 10], ["Line drives", 10, 25], ["Fly balls", 25, 50], ["Pop-ups", 50, 91]];
@@ -483,10 +494,10 @@ let sheetBack = null;
 const twinBar = () => twins().slice(0, 1).map(([a, b]) => `<div class="did plain twin"><span><b>${esc(a.name)} is on the list twice</b><small>${of(a.id).length} and ${plural(of(b.id).length, "hit", "hits")}</small></span><button data-twin="${a.id}|${b.id}">Same kid?</button></div>`).join("");
 function skipTurn(p) { const x = tonight()?.find(x => x.p === p); if (x) x.c++; }
 const mayUndo = () => { const r = over && db.rounds?.find(x => x.id === over); if (!r || !r.e) return null; const now = openRound(); return now && (hitsIn(now).length || now.g?.was.length) || db.rounds.some(x => x.e > r.e) ? null : r; };
-function addHit({ mph, up, side, src, at, rid }, who) {
+function addHit({ mph, up, side, src, at, rid, sp }, who) {
   if (takeIn()) twice = Date.now();   /* another open copy may have moved on */
   const s = session(), before = of(who).filter(h => (sess(h.s) || {}).ball === s.ball);
-  const h = { id: uid(), p: who, s: s.id, t: at || Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src };
+  const h = { id: uid(), p: who, s: s.id, t: at || Date.now(), mph: +mph.toFixed(1), up: up == null ? null : +up.toFixed(1), side: side == null ? null : +side.toFixed(1), src, ...(sp ? { sp } : {}) };   /* sp: the spin the R10 sent, how it lies, and whether it says it read it or guessed. Kept on this phone to look into later. Nothing uses or shows it */
   h.pb = before.length >= 5 && before.some(x => x.s !== s.id) && h.mph > Math.max(...before.map(x => x.mph));
   joinIn(who); h.n = rid || roundFor(who, s); tag(h, player(who)); db.hits.push(h); if (at) db.hits.sort((a, b) => a.t - b.t); reached(h); if (derbyOn()) enter(h); gameHit(h); feed?.changed(true); save(); return h;
 }
@@ -601,7 +612,7 @@ function heard(e) {
     const lost = lostBall(e.hit); if (lost) { if (noRead(lost, who)) { hot = null; anim = 0; demo = null; } }
     else if (!who) { live.miss = `Read ${seeing() === "none" ? "a hit" : r1(b.mph) + " mph"}, but nobody was picked. Tap who's up.`; live.read++; }
     else if (Date.now() - dropped < LATE && !tonight()) live.miss = null;   /* it was already in the air when the session was thrown out */
-    else { live.miss = null; live.read++; if (tab === "home" && !running()) tab = "hit"; const h = addHit({ mph: b.mph, up: b.up, side: b.side, src: "r10", ...(late >= HELDUP ? { at, rid } : {}) }, who); if (ask && player(ask)) { h.q = ask; save(); }
+    else { live.miss = null; live.read++; if (tab === "home" && !running()) tab = "hit"; const h = addHit({ mph: b.mph, up: b.up, side: b.side, src: "r10", sp: b.spin ? [Math.round(b.spin), Math.round(b.axis || 0), b.spinHow] : null, ...(late >= HELDUP ? { at, rid } : {}) }, who); if (ask && player(ask)) { h.q = ask; save(); }
       if (rid && rid !== openRound()?.id) live.miss = `${seeing() === "none" ? "A hit" : r1(b.mph) + " mph"} came in ${Math.round(late / 1000)} seconds late, so it went to ${player(who).name}'s last turn.`; shown(h); }
     if (live.read) live.gotHit = true;
   }
@@ -697,13 +708,13 @@ const fence = deg => wallAt(deg).r;
 /* One hit in the park that's picked: does it clear the wall, hit it or stay in, and the path to draw. */
 const trips = new Map();
 function trip(h) {
-  const key = [h.id, dir(h), shape(), airF()].join("/"); if (trips.has(key)) return trips.get(key);
-  const f = fly(h), d = dir(h), out = { pts: f.path, cut: Infinity, call: "in", text: "In the park" };
+  const key = [h.id, dir(h), shape(), airF(), early(h)].join("/"); if (trips.has(key)) return trips.get(key);
+  const f = flew(h), d = dir(h), out = { pts: f.path, cut: Infinity, call: "in", text: "In the park" };
   if (Math.abs(d) > 45) { out.call = "foul"; out.text = "Foul ball"; }
   else {
-    const w = wallAt(d), i = f.path.findIndex(p => Math.hypot(p[0], p[1]) >= w.r);
+    const i = f.path.findIndex(p => Math.hypot(p[0], p[1]) >= wallAt(brg(p)).r), at = i > 0 ? brg(f.path[i]) : d, w = wallAt(at);
     if (i > 0) {
-      const A = f.path[i - 1], B = f.path[i], ra = Math.hypot(A[0], A[1]), rb = Math.hypot(B[0], B[1]), t = (w.r - ra) / (rb - ra || 1), z = A[2] + (B[2] - A[2]) * t, on = r => pol(r, d);
+      const A = f.path[i - 1], B = f.path[i], ra = Math.hypot(A[0], A[1]), rb = Math.hypot(B[0], B[1]), t = (w.r - ra) / (rb - ra || 1), z = A[2] + (B[2] - A[2]) * t, on = r => pol(r, at);
       if (z > w.h) {
         const by = z - w.h, name = w.real ? `${r0(w.r)} ft fence` : "wall"; out.call = "over"; out.text = by < 1 ? `Just over the ${name}!` : `Over the ${name} by ${r0(by)} ft!`; out.cut = i;
         const F = w.real; if (F) {   /* still inside the park: it lands on the grass, hits the park's own wall, or goes over that one too */
@@ -747,11 +758,11 @@ const targets = () => derbyKind() !== "target" ? [] : TARGETS.filter(t => worth(
 const rides = new Map();
 function ride(h) {
   if (h.late) { const t = trip(h); return { ...t, marks: [], score: 0, text: "After the clock, no points" }; }
-  const d = dir(h), key = [h.id, d, shape(), airF(), derbyKind(), JSON.stringify(derby().pts || 0)].join("/"); if (rides.has(key)) return rides.get(key);
-  const f = fly(h), kind = derbyKind(), out = { pts: [], marks: [], cut: Infinity, call: "in", score: 0, text: "" };
+  const d = dir(h), key = [h.id, d, early(h), shape(), airF(), derbyKind(), JSON.stringify(derby().pts || 0)].join("/"); if (rides.has(key)) return rides.get(key);
+  const f = flew(h), kind = derbyKind(), out = { pts: [], marks: [], cut: Infinity, call: "in", score: 0, text: "" };
   if (Math.abs(d) > 45) { const t = trip(h); return { ...t, marks: [], score: 0, text: derbyKind() === "homer" ? "Foul ball" : "Foul ball, no points" }; }
-  const W = wallAt(d), T = targets().map(t => { const a = (d - t.deg) * Math.PI / 180, ramp = t.id === "ramp"; return { ...t, at: t.r / Math.cos(a) - (ramp ? 8 : 0), off: Math.abs(t.r * Math.tan(a)), ramp }; }).filter(t => t.off < t.w / 2 + .12).sort((x, y) => x.at - y.at);
-  const put = (r, z) => { const [x, y] = pol(r, d); out.pts.push([x, y, z]); }, pay = (t, i) => { out.marks.push({ i, id: t.id, name: t.name, pts: t.pts }); out.score += t.pts; };
+  const way = r => { const p = f.path.find(p => Math.hypot(p[0], p[1]) >= r); return p ? brg(p) : f.deg; }, W = wallAt(way(wallAt(f.deg).r)), T = targets().map(t => { const a = (way(t.r) - t.deg) * Math.PI / 180, ramp = t.id === "ramp"; return { ...t, at: t.r / Math.cos(a) - (ramp ? 8 : 0), off: Math.abs(t.r * Math.tan(a)), ramp }; }).filter(t => t.off < t.w / 2 + .12).sort((x, y) => x.at - y.at);
+  const put = (r, z) => { const [x, y] = pol(r, r > 0 ? way(r) : d); out.pts.push([x, y, z]); }, pay = (t, i) => { out.marks.push({ i, id: t.id, name: t.name, pts: t.pts }); out.score += t.pts; };
   const P = f.path.map(p => [Math.hypot(p[0], p[1]), p[2]]), dt = .01; let i = 0, r = 0, z = P[0][1], vr = 0, vz = 0, air = true, on = null, n = 0;
   put(0, z);
   while (n++ < 1400) {
@@ -817,11 +828,11 @@ const plays = new Map();
 const whereMen = (men, t) => (men || stand().map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 }))).map(m => { const leg = (x0, y0, q) => { const u = Math.max(0, Math.min(1, (t - q.t0) / Math.max(.01, q.t1 - q.t0))); return { x: x0 + (q.x1 - x0) * u, y: y0 + (q.y1 - y0) * u }; }; return m.b && t > m.b.t0 ? leg(m.x1, m.y1, m.b) : leg(m.x0, m.y0, m); });
 const play = h => playAs(young(h.p) && h.n != null, () => play_(h));
 function play_(h) {
-  const T = trip(h), on = onAt(h), key = [h.id, dir(h), shape(), airF(), kidsOn(), on.join(""), outsAt(h), little()].join("/"); if (plays.has(key)) return plays.get(key);
+  const T = trip(h), on = onAt(h), key = [h.id, dir(h), early(h), shape(), airF(), kidsOn(), on.join(""), outsAt(h), little()].join("/"); if (plays.has(key)) return plays.get(key);
   let S = stand(on); const o0 = outsAt(h), KID = kidsOn(), roll = dice(h), still = S.map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 })); let out;
   if (T.call === "over" || T.call === "foul") out = { ...T, men: still, base: T.call === "over" ? 4 : 0, ...(T.call === "over" && on.some(Boolean) ? { go: on.map(o => o ? 4 : null) } : {}) };
   else {
-    const dt = .01, d = dir(h), W = wallAt(d), b = leg_(), pts = T.pts.map(p => [...p]), down = T.call === "wall" ? T.hit : pts.length - 1, end = pts.length - 1;
+    const dt = .01, d = brg(T.pts.at(-1)), W = wallAt(d), b = leg_(), pts = T.pts.map(p => [...p]), down = T.call === "wall" ? T.hit : pts.length - 1, end = pts.length - 1;
     const A = pts[Math.max(0, end - 3)], B = pts[Math.max(0, end - 1)], R = p => Math.hypot(p[0], p[1]);
     let r = R(pts[end]), z = 0, vr = (R(B) - R(A)) / dt / Math.max(1, end - 1 - Math.max(0, end - 3)), vz = Math.max(2, (A[2] - B[2]) / dt / Math.max(1, end - 1 - Math.max(0, end - 3))) * .42, hop = true;
     if (T.call === "wall") { vr = -9; vz = 0; hop = false; } else vr *= .72;
@@ -1039,7 +1050,7 @@ function chart(cv, hits, hot, tint) {
   if (closer()) { const l = []; for (let d = -45; d <= 45; d += 1) if (closer() < real(d) - 2) l.push(pol(closer(), d)); if (l.length > 1) { c.strokeStyle = "#ff8a3d"; c.lineWidth = 3; line(l); c.stroke(); } }
   const lim = far * 1.15;
   for (const x of hits.filter(drawn)) {
-    const f = fly(x), me = hot && x.id === hot.id, got_ = me && !demo && db.cfg.game && menOn() ? play(x) : null, r = got_?.caught ? Math.hypot(got_.pts[got_.at][0], got_.pts[got_.at][1]) : Math.min(trip(x).call === "wall" ? fence(dir(x)) : f.ft, lim), d = Math.max(-80, Math.min(80, dir(x)));
+    const f = flew(x), me = hot && x.id === hot.id, got_ = me && !demo && db.cfg.game && menOn() ? play(x) : null, r = got_?.caught ? Math.hypot(got_.pts[got_.at][0], got_.pts[got_.at][1]) : Math.min(trip(x).call === "wall" ? fence(f.deg) : f.ft, lim), d = Math.max(-80, Math.min(80, got_?.caught ? brg(got_.pts[got_.at]) : f.deg));
     const [X, Y] = P(pol(r, d)); const cx = Math.max(8, Math.min(w - 8, X)), cy = Math.max(8, Math.min(h - 8, Y));
     if (me) { c.strokeStyle = "#ff5a47"; c.lineWidth = 3; c.beginPath(); c.moveTo(...P([0, 0])); c.lineTo(cx, cy); c.stroke(); }
     c.beginPath(); c.arc(cx, cy, me ? 9 : 5.5, 0, 7); c.fillStyle = me ? "#ff5a47" : tint ? tint(x) : "#fbbf24"; c.fill(); c.lineWidth = 1.5; c.strokeStyle = "#0a1628"; c.stroke();
@@ -1470,7 +1481,7 @@ function frame(pts, yaw, pitch, W, H, pad = [26, 16, 12, 16]) {
 }
 const Y0 = p => p.reduce((a, q) => a + q[1], 0) / p.length;
 /* One hit's way through the air, ending on its own spot. No angle read: along the ground. */
-function arc(h) { if (h.arc) return h.arc; const F = h.fly(), k = F.ft ? h.ft / F.ft : 0, p = F.path.map(([x, y, z]) => [x * k, y * k, h.up == null ? .3 : z]); p.push([...spotAt(h.deg, h.ft), 0]); return h.arc = { p, secs: F.secs, top: Math.max(...p.map(q => q[2])) }; }
+function arc(h) { if (h.arc) return h.arc; const F = h.fly(), k = F.ft ? h.ft / F.ft : 0, p = F.path.map(([x, y, z]) => [x * k, y * k, h.up == null ? .3 : z]); p.push([...spotAt(h.deg, h.ft), 0]); return h.arc = { p, secs: F.secs, turn: h.up == null || F.back == null ? -9 : F.back * RAD * 6 / 20, top: Math.max(...p.map(q => q[2])) }; }
 const kindOf = u => u == null ? "" : u < 10 ? "Grounder" : u < 25 ? "Line drive" : u < 50 ? "Fly ball" : "Pop-up";
 
 const ICON = big => `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="${big ? "M4 4l12 12M16 4L4 16" : "M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"}"/></svg>`, swap = (b, big) => { b.innerHTML = ICON(big); b.setAttribute("aria-label", big ? "Close" : "Full screen"); };
@@ -1554,7 +1565,7 @@ function flyBall(g, L, s, now, tilt, scale) {
   const S1 = L.see(bx + bz * .22, by - bz * .16, 0), grow = 1 + 1.25 * Math.min(1.7, bz / 65) * clamp(Math.sin(s.v.pitch * RAD), .25, 1), r = 5.6 * scale * grow;
   if (u < 1 && S1[2] > NEAR) { const [sx, sy] = L.flat(S1), soft = clamp(bz / 90, 0, 1), sr = r * (1.05 + soft * .55), k = g.createRadialGradient(0, 0, sr * (.55 - .45 * soft), 0, 0, sr); k.addColorStop(0, `rgba(0,0,0,${(.6 - .26 * soft).toFixed(2)})`); k.addColorStop(1, "rgba(0,0,0,0)"); g.save(); g.translate(sx, sy); g.scale(1, clamp(Math.sin(s.v.pitch * RAD) * 1.1, .28, 1)); g.fillStyle = k; g.beginPath(); g.arc(0, 0, sr, 0, 7); g.fill(); g.restore(); }
   const e = L.see(bx, by, bz); let more = u < 1; if (e[2] < NEAR) return more; const [px, py] = L.flat(e);
-  if (u < 1) ball(g, L, px, py, r, x.deg, u * A.secs * (x.up != null && x.up < 6 ? -9 : 9));
+  if (u < 1) ball(g, L, px, py, r, headed(p, i, x.deg), u * A.secs * A.turn);
   else { const k = still() ? 1 : clamp((now - (s.hitAt || 0)) / 550, 0, 1); if (k < 1) { more = true; g.strokeStyle = ink(c, .8 * (1 - k), .4); g.lineWidth = 2.5; g.beginPath(); g.ellipse(px, py, 6 + 26 * k, (6 + 26 * k) * clamp(Math.sin(s.v.pitch * RAD), .3, 1), 0, 0, 7); g.stroke(); } for (const [m, a] of [[2.9, .22], [2, .35]]) disc(g, px, py, 5 * scale * m, ink(c, a), s.v.pitch); disc(g, px, py, 6.9 * scale, "#fff", s.v.pitch); dot(g, px, py, { ...x, c: x.hard || x.far ? c : [120, 140, 170] }, .84 * scale, s.v.pitch); }
   if (tilt > .5 && u >= 1 && A.top > 8) { const q = p.reduce((a, b) => b[2] > a[2] ? b : a), t = L.see(...q); if (t[2] > NEAR) { const [tx, ty] = L.flat(t), f = L.at(q[0], q[1], 0); g.strokeStyle = "rgba(255,255,255,.4)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(tx, ty); g.lineTo(f[0], f[1]); g.stroke(); g.setLineDash([]); g.font = `600 ${s.big ? 15 : 12}px "DM Sans",Barlow,sans-serif`; g.textAlign = "center"; g.lineWidth = 3; g.strokeStyle = "rgba(10,22,40,.8)"; g.fillStyle = "#fff"; g.strokeText(`${Math.round(A.top)} ft high`, tx, ty - 9); g.fillText(`${Math.round(A.top)} ft high`, tx, ty - 9); } }
   return more;
@@ -1562,7 +1573,9 @@ function flyBall(g, L, s, now, tilt, scale) {
 /* The seam, once round, as points on a ball of size 1: [across the way it flies, along it, up]. */
 const SEAM = Array.from({ length: 73 }, (_, i) => { const t = i / 36 * Math.PI, x = .75 * Math.cos(t) + .25 * Math.cos(3 * t), y = .75 * Math.sin(t) - .25 * Math.sin(3 * t), z = .866 * Math.sin(2 * t); return [(x + y) * Math.SQRT1_2, (y - x) * Math.SQRT1_2, z]; });
 /* How the seam lies in the picture once the ball has turned this far: [right, up, away from the eye]. It turns end over end along the way it's going, about a level line across that way,
-   so it looks right from every side. A ball hit in the air backs up as it flies, the way a bat really sends it, and one on the ground rolls forward. */
+   so it looks right from every side. A ball hit in the air backs up as it flies, the way a bat really sends it, and a topped one rolls forward. How fast goes by that hit's own worked-out backspin,
+   slowed down 20 times so an eye can follow it: twice the spin turns twice as fast. */
+const headed = (p, i, deg) => { const a = p[Math.max(0, i - 1)], b = p[i], x = b[0] - a[0], y = b[1] - a[1]; return Math.hypot(x, y) > .01 ? Math.atan2(x, y) / RAD : deg; };
 function seam(L, deg, turn) {
   const tx = Math.sin(deg * RAD), ty = Math.cos(deg * RAD), c = Math.cos(turn), s = Math.sin(turn);
   return SEAM.map(([a, b, z]) => { const f = b * c - z * s; return L.aim(a * ty + f * tx, f * ty - a * tx, b * s + z * c); });
@@ -1612,7 +1625,7 @@ const yardOf = FIELD.yardOf, onChart = h => h.up != null && real(h) && dir(h) !=
 /* The longest hit on each size of field, so every card there is the same height. */
 const yardHigh = () => { const top = new Map(), of_ = new Map(db.players.map(p => [p.id, yardOf(lvlOf(p)).k])); for (const h of db.hits) if (of_.has(h.p) && onChart(h)) { const k = of_.get(h.p); top.set(k, Math.max(top.get(k) || 0, fly(h).ft)); } return Y => top.get(Y.k) || 0; };
 function sprayPic(hs, lvl, small, high = yardHigh()) {
-  const h = hs.filter(onChart), Y = yardOf(lvl); return FIELD.chart(Y, h.map(x => [dir(x), fly(x).ft]), { high: high(Y), small, label: `Hit chart on ${Y.n}. ${h.length ? `The farthest went ${r0(Math.max(...h.map(x => fly(x).ft)))} feet.` : "Nothing to show here."}` });
+  const h = hs.filter(onChart), Y = yardOf(lvl); return FIELD.chart(Y, h.map(x => [fly(x).deg, fly(x).ft]), { high: high(Y), small, label: `Hit chart on ${Y.n}. ${h.length ? `The farthest went ${r0(Math.max(...h.map(x => fly(x).ft)))} feet.` : "Nothing to show here."}` });
 }
 const cutBar = (l, n, name) => `<div class="kcut" role="img" aria-label="${name}: ${l.map(x => `${x.n} ${x.k.toLowerCase()}`).join(", ")}">${n ? l.filter(x => x.n).map(x => `<i class="${x.c}" style="flex:${x.n}"></i>`).join("") : "<i></i>"}</div>`, cutKey = (l, n) => `<div class="kkey" style="--n:${l.length}">${l.map(x => `<span><i class="${x.c}"></i><b>${n >= ENOUGH ? pct(x.n / n) : x.n}</b><br>${x.k}</span>`).join("")}</div>`;
 const dayPick = (days, D) => days.length > 1 ? `<div class="kdays" role="group" aria-label="Which night">${days.map(d => `<button data-kday="${d}" aria-pressed="${D === d}">${d === localDay(Date.now()) ? "Tonight" : dayName(d)}</button>`).join("")}<button data-kday="" aria-pressed="${!D}">All nights</button></div>` : "";
@@ -1681,7 +1694,7 @@ const TOUR = "https://cagenight-cards.web.app/";
 /* The kid's chart that spins, put over the flat one after each draw. The same five hardest and five farthest as everywhere else. */
 function spinner() {
   const e = $("#app [data-spinner]"); if (!e) return; const p = player(e.dataset.spinner), D = kidsDay ?? nightDays()[0], x = kidCards(kidCards(D).some(k => k.p === p) ? D : "").find(k => k.p === p); if (!x) return; const at = kidCards(D).some(k => k.p === p) ? D : "", s = "day:" + at, no = by => new Map(best(p.id, s, by).map(q => [q.h.id, q.no])), hard = no("hard"), far = no("far");
-  try { SPIN.spin(e, yardOf(x.lvl), x.hs.filter(onChart).map(h => ({ id: h.id, mph: h.mph, up: h.up, deg: dir(h), ft: fly(h).ft, hard: hard.get(h.id) || 0, far: far.get(h.id) || 0, when: at ? "" : dayName(kidsWhen(h)), fly: () => fly(h) })), { key: p.id + s, label: $("svg", e).getAttribute("aria-label"), back: false, replay: q => { const h = db.hits.find(h => h.id === q.id); SPIN.shut(); if (h) oneHit(p.id, s, h, q.hard || q.far); } }); window.CageTour?.near(e, { history: false, video: TOUR + "tour.mp4", poster: TOUR + "tour.webp" }); } catch (err) { log("Hit chart: " + err.message); e.classList.remove("on"); $(".spin3", e)?.remove(); }
+  try { SPIN.spin(e, yardOf(x.lvl), x.hs.filter(onChart).map(h => ({ id: h.id, mph: h.mph, up: h.up, deg: fly(h).deg, ft: fly(h).ft, hard: hard.get(h.id) || 0, far: far.get(h.id) || 0, when: at ? "" : dayName(kidsWhen(h)), fly: () => fly(h) })), { key: p.id + s, label: $("svg", e).getAttribute("aria-label"), back: false, replay: q => { const h = db.hits.find(h => h.id === q.id); SPIN.shut(); if (h) oneHit(p.id, s, h, q.hard || q.far); } }); window.CageTour?.near(e, { history: false, video: TOUR + "tour.mp4", poster: TOUR + "tour.webp" }); } catch (err) { log("Hit chart: " + err.message); e.classList.remove("on"); $(".spin3", e)?.remove(); }
 }
 /* The whole card: the same parts as the page a parent gets, with the kid's own nights to hold it up against. */
 function kidCard(p, D, days) {
@@ -2936,5 +2949,5 @@ cover();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ night, skyNow, picOf, nextSky, setSky, looks3d, SPIN, oneHit, localDay, FIELD, where_: dir, bestFive: best, get demo_() { return demo; }, onFire, hotLine, watchGame, shirts, batSide, cast, kitOf, outTimes, outsAt, midPlay, basesNow, basesSay, get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, seeing, readBox, watchNight, watchHit, popsOf, coachNight, improved, groupNeeds, goodWord, coachText, basesAfter, runsFor, inning, atBat, sideUp, sideOut, outsNow, runsBy, did, batted, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, young, playAs, leg_, DIA, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, log, takeIn, save, joinKids, twins, counted, ofSession, player, setAside, putBack, keepOff, backOn, kidCards, unshared, link, tally: countSheet, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ night, skyNow, picOf, nextSky, setSky, looks3d, SPIN, oneHit, localDay, FIELD, where_: dir, bestFive: best, get demo_() { return demo; }, fly, flew, trip, ride, play, get SINCE() { return SINCE; }, set SINCE(v) { SINCE = v; memo.clear(); trips.clear(); rides.clear(); plays.clear(); }, onFire, hotLine, watchGame, shirts, batSide, cast, kitOf, outTimes, outsAt, midPlay, basesNow, basesSay, get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, seeing, readBox, watchNight, watchHit, popsOf, coachNight, improved, groupNeeds, goodWord, coachText, basesAfter, runsFor, inning, atBat, sideUp, sideOut, outsNow, runsBy, did, batted, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, young, playAs, leg_, DIA, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, log, takeIn, save, joinKids, twins, counted, ofSession, player, setAside, putBack, keepOff, backOn, kidCards, unshared, link, tally: countSheet, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }

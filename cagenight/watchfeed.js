@@ -24,16 +24,16 @@ var WatchFeed = (() => {
   }
   /* H: { cloud() gives { fs, stamp, at }, list(), keep(list), night(), name(id), show(hit), live(), saved(who) }. A watch is { id, who, on, open, shut, sid, ses, c, ns } */
   function make(H) {
-    const last = new Map(); let timer = 0, busy = false, state = "", sent = 0, hold = 0, looked = 0;
-    const line = (c, id) => c.fs.collection("live").doc(id), old = (c, id) => c.fs.collection("past").doc(id), get = id => H.list().find(w => w.id === id), set = (id, x) => H.keep(H.list().map(w => w.id === id ? { ...w, ...x } : w));
-    const put = (c, w, body) => soon(line(c, w.id).set({ on: true, until: c.at(Date.now() + KEEP), at: c.stamp(), ...body }));
+    const last = new Map(); let timer = 0, busy = false, state = "", sent = 0, hold = 0, looked = 0; const going = new Set();   /* watches being removed right now: nothing more may be written for them, or a late word would open the line again */
+    const line = (c, id) => c.fs.collection("live").doc(id), old = (c, id) => c.fs.collection("past").doc(id), get = id => going.has(id) ? undefined : H.list().find(w => w.id === id), set = (id, x) => H.keep(H.list().map(w => w.id === id ? { ...w, ...x } : w));
+    const put = (c, w, body) => going.has(w.id) ? Promise.resolve() : soon(line(c, w.id).set({ on: true, until: c.at(Date.now() + KEEP), at: c.stamp(), ...body }));
     const NONE = { for: "", sid: "", state: "off", wall: null, base: null, game: null, up: null, n: 0, hit: null };
-    async function blank(w, x) { const c = await H.cloud(); last.delete(w.id); await soon(line(c, w.id).set({ on: false, until: c.at(0), at: c.stamp(), ...NONE })); set(w.id, { open: 0, ...x }); }
+    async function blank(w, x) { const c = await H.cloud(); last.delete(w.id); if (going.has(w.id)) return; await soon(line(c, w.id).set({ on: false, until: c.at(0), at: c.stamp(), ...NONE })); set(w.id, { open: 0, ...x }); }
     /* Earlier nights. Never during a session, so it can't get in the way of a live hit. H.saved(who) is null when now isn't the time. */
-    async function erase(w) { const c = await H.cloud(); await soon(old(c, w.id).set({ on: false, until: c.at(0), at: c.stamp(), j: "" })); set(w.id, { pz: "", pt: 0 }); }
+    async function erase(w) { const c = await H.cloud(); if (going.has(w.id)) return; await soon(old(c, w.id).set({ on: false, until: c.at(0), at: c.stamp(), j: "" })); set(w.id, { pz: "", pt: 0 }); }
     async function earlier() {
       if (Date.now() - looked < LOOK) return; const todo = []; for (const w of H.list()) { const gone = !w.on || w.who != null && !H.name(w.who), j = gone ? "" : H.saved(w.who); if (j == null) return; todo.push([w.id, gone, j]); } looked = Date.now();
-      for (const [id, gone, j] of todo) { const w = get(id); if (!w) continue; if (gone) { if (w.pz) await erase(w); continue; } const z = sig(j); if (w.pz === z && Date.now() - w.pt < 864e5) continue; const c = await H.cloud(); await soon(old(c, id).set({ on: true, until: c.at(Date.now() + MONTH), at: c.stamp(), j })); set(id, { pz: z, pt: Date.now() }); }
+      for (const [id, gone, j] of todo) { const w = get(id); if (!w) continue; if (gone) { if (w.pz) await erase(w); continue; } const z = sig(j); if (w.pz === z && Date.now() - w.pt < 864e5) continue; const c = await H.cloud(); if (going.has(id)) continue; await soon(old(c, id).set({ on: true, until: c.at(Date.now() + MONTH), at: c.stamp(), j })); set(id, { pz: z, pt: Date.now() }); }
     }
     /* Packing and handing over happen in one breath, so a newer word can never be overtaken by an older one, and a hit doesn't wait for the last write to finish. */
     async function send() {
@@ -41,7 +41,7 @@ var WatchFeed = (() => {
       try {
         const c = await H.cloud(), live = H.live(), night = H.night(), at = night.hits.at(-1)?.t || 0, go = [];
         for (const { id } of H.list()) {
-          const w = get(id);
+          const w = get(id); if (!w) continue;
           if (!live || !w.on || w.who != null && !H.name(w.who)) { if (w.open && (w.c || Date.now() - (w.made || 0) > 120000)) go.push(blank(w, { shut: 0 })); else if (w.shut) set(id, { shut: 0 }); continue; }   /* a watch just added stays open a little, so it can see that it's in */
           if (w.shut && at <= w.shut) continue;   /* it cleared by itself after three quiet hours: the next hit opens it again */
           if (w.open && Date.now() - Math.max(at, w.open) > LONG) { go.push(blank(w, { shut: Date.now() })); continue; }
@@ -65,7 +65,11 @@ var WatchFeed = (() => {
       const id = got.data().u, w = { id, who: who ?? null, on: true, open: Date.now(), made: Date.now(), shut: 0 }, first = pack(w, { ses: "new", state: "off", up: null, hits: [] }, H.name, H.show);
       last.delete(id); await put(c, w, first.body); H.keep([...H.list().filter(x => x.id !== id), { ...w, ...first.mem }]); await soon(ref.delete()); await door(false).catch(() => {}); hold = 0; looked = 0; changed(); return id;
     }
-    async function remove(id) { const c = await H.cloud(); await soon(Promise.all([old(c, id).delete(), line(c, id).delete()])); last.delete(id); H.keep(H.list().filter(w => w.id !== id)); }
+    async function remove(id) {
+      going.add(id);
+      try { const c = await H.cloud(); await soon(Promise.all([old(c, id).delete(), line(c, id).delete()])); last.delete(id); H.keep(H.list().filter(w => w.id !== id)); }
+      finally { going.delete(id); }   /* no signal: it's still added, so its words go again */
+    }
     async function flick(id, yes) { if (yes) { set(id, { on: true, shut: 0 }); hold = 0; looked = 0; changed(); } else { set(id, { on: false }); const w = get(id); if (w.pz) await erase(w); if (w.open) await blank(w); } }
     return { send, changed, door, add, remove, flick, get state() { return state; } };
   }
