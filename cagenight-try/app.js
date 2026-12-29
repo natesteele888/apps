@@ -1308,7 +1308,7 @@ const kidsWhen = h => localDay((sess(h.s) || {}).start || h.t);
 const LEVELS = [["T-ball", /^t.?ball/i, "#f472b6"], ["Farm", /^farm/i, "#2dd4bf"], ["Rookies", /^rook/i, "#fb923c"], ["Minors", /^minor/i, "#34d399"], ["Majors", /^major/i, "#60a5fa"], ["Seniors", /^senior|^intermediate|^junior/i, "#fbbf24"], ["High school", /^(high|hs\b)/i, "#c084fc"]], NOLVL = "No level yet";
 const lvlOf = p => { const own = (p.level || "").trim(), at = t => LEVELS.find(l => l[1].test(t)); return own ? at(own)?.[0] || own[0].toUpperCase() + own.slice(1) : at(teamOf(p)?.name || "")?.[0] || NOLVL; }, lvlTint = l => LEVELS.find(x => x[0] === l)?.[2] || "#8fa3c4", lvlAt = l => { const i = LEVELS.findIndex(x => x[0] === l); return i < 0 ? l === NOLVL ? 99 : 50 : i; };
 /* How far a kid has come: this night against his own last one, or his latest night against his first. */
-function jumpOf(every, day) {
+function gainOf(every, day) {
   const by = new Map(); for (const h of every) { const d = kidsWhen(h); if (!day || d <= day) by.set(d, [...(by.get(d) || []), h.mph]); } const ok = [...by.keys()].sort().filter(d => by.get(d).length >= FEW), to = day || ok.at(-1), from = day ? ok.filter(d => d < day).at(-1) : ok[0];
   if (!from || !ok.includes(to) || from === to) return null; const A = by.get(from), B = by.get(to), a = avg(A), b = avg(B); return { from, to, a, b, by: b - a, top: [Math.max(...A), Math.max(...B)], real: Math.min(A.length, B.length) >= ENOUGH && Math.abs(apart(B, A)) >= 2 && Math.abs(b - a) >= 1 };
 }
@@ -1323,7 +1323,7 @@ function kidCards(day) {
   return db.players.map(p => {
     const mine = of(p.id).filter(h => sess(h.s)), on = day ? mine.filter(h => kidsWhen(h) === day) : mine; if (!on.length) return null;
     const ball = day ? mainBall(on) : (sess(mine.reduce((a, h) => h.t > a.t ? h : a).s) || {}).ball, same_ = h => sess(h.s).ball === ball, every = mine.filter(same_).sort((a, b) => a.t - b.t), hs = on.filter(same_).sort((a, b) => a.t - b.t), was = day ? every.filter(h => kidsWhen(h) < day) : [];
-    const days = [...new Set(every.map(kidsWhen))].sort(); return { p, ball, hs, every, days, lvl: lvlOf(p), jump: jumpOf(every, day), S: cardSum(hs), other: on.length - hs.length, best: was.length >= FEW && cardSum(hs).top > Math.max(...was.map(h => h.mph)) };
+    const days = [...new Set(every.map(kidsWhen))].sort(); return { p, ball, hs, every, days, lvl: lvlOf(p), jump: gainOf(every, day), S: cardSum(hs), other: on.length - hs.length, best: was.length >= FEW && cardSum(hs).top > Math.max(...was.map(h => h.mph)) };
   }).filter(Boolean).sort((a, b) => a.p.name.localeCompare(b.p.name));
 }
 /* Where they went. The field is sized by the kid's own longest hit, so it stays the same field from night to night. */
