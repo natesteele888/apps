@@ -46,6 +46,7 @@
   }
   function open() {
     if (!opening) opening = (async () => {
+      await script("tour.js").catch(() => {});   // only a how-to video, so the app opens without it
       for (const f of ["r10.js", "fake-r10.js", "teams.js", "app.js"]) await script(f);
       inside = true; $("#gate").remove();
     })().catch(() => { opening = null; gate("The app didn't finish loading. Close it and open it again."); });

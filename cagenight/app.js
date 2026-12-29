@@ -1676,10 +1676,12 @@ function fitIn(x, at) {
   const K = kidCards(at).filter(k => k.ball === x.ball), M = K.filter(k => k.lvl === x.lvl), rows = [[x.p.name, x.S.avg, "", lvlTint(x.lvl)], ...(M.length > 1 ? [[x.lvl, avg(M.map(k => k.S.avg)), `${M.length} kids`, lvlTint(x.lvl)]] : []), ...(K.length > M.length && K.length > 1 ? [["League", avg(K.map(k => k.S.avg)), `${K.length} kids`, "#f5a623"]] : [])], top = Math.max(...rows.map(r => r[1])) * 1.04;
   return `<!--card--><div class="lab"><b>In the league</b><span>Average mph, ${at ? dayName(at) : "all nights"}</span></div><div class="geach glev">${rows.length > 1 ? rows.map(([n, v, k, c], i) => `<div style="--lv:${c}" class="${i ? "" : "me_"}"><strong>${esc(n)}</strong><span class="gl"><i style="width:${v / top * 100}%"></i><small>${k}</small></span><em>${r1(v)}</em></div>`).join("") : `<p class="dim small">Nobody else to set beside this one yet.</p>`}</div><button class="full" data-fit="${esc(x.lvl)}">See all of ${x.lvl === NOLVL ? "the league" : esc(x.lvl)}</button>`;
 }
+/* George's tour lives with the kids' pages, so there is one copy of the video, and it never goes through sw.js, which can't hand an iPhone a video in pieces. */
+const TOUR = "https://cagenight-cards.web.app/";
 /* The kid's chart that spins, put over the flat one after each draw. The same five hardest and five farthest as everywhere else. */
 function spinner() {
   const e = $("#app [data-spinner]"); if (!e) return; const p = player(e.dataset.spinner), D = kidsDay ?? nightDays()[0], x = kidCards(kidCards(D).some(k => k.p === p) ? D : "").find(k => k.p === p); if (!x) return; const at = kidCards(D).some(k => k.p === p) ? D : "", s = "day:" + at, no = by => new Map(best(p.id, s, by).map(q => [q.h.id, q.no])), hard = no("hard"), far = no("far");
-  try { SPIN.spin(e, yardOf(x.lvl), x.hs.filter(onChart).map(h => ({ id: h.id, mph: h.mph, up: h.up, deg: dir(h), ft: fly(h).ft, hard: hard.get(h.id) || 0, far: far.get(h.id) || 0, when: at ? "" : dayName(kidsWhen(h)), fly: () => fly(h) })), { key: p.id + s, label: $("svg", e).getAttribute("aria-label"), back: false, replay: q => { const h = db.hits.find(h => h.id === q.id); SPIN.shut(); if (h) oneHit(p.id, s, h, q.hard || q.far); } }); } catch (err) { log("Hit chart: " + err.message); e.classList.remove("on"); $(".spin3", e)?.remove(); }
+  try { SPIN.spin(e, yardOf(x.lvl), x.hs.filter(onChart).map(h => ({ id: h.id, mph: h.mph, up: h.up, deg: dir(h), ft: fly(h).ft, hard: hard.get(h.id) || 0, far: far.get(h.id) || 0, when: at ? "" : dayName(kidsWhen(h)), fly: () => fly(h) })), { key: p.id + s, label: $("svg", e).getAttribute("aria-label"), back: false, replay: q => { const h = db.hits.find(h => h.id === q.id); SPIN.shut(); if (h) oneHit(p.id, s, h, q.hard || q.far); } }); window.CageTour?.near(e, { history: false, video: TOUR + "tour.mp4", poster: TOUR + "tour.webp" }); } catch (err) { log("Hit chart: " + err.message); e.classList.remove("on"); $(".spin3", e)?.remove(); }
 }
 /* The whole card: the same parts as the page a parent gets, with the kid's own nights to hold it up against. */
 function kidCard(p, D, days) {
@@ -2250,7 +2252,7 @@ const deep = () => window.CageParks?.on || tvOn || tab !== "home" || !$("#sheet"
 function keepBack() { if (framed || spare || leaving || !deep()) return; try { history.pushState({ cage: 1 }, ""); spare = true; } catch (e) {} }
 addEventListener("popstate", () => {
   if (framed || leaving || !spare) return; spare = false;
-  if (window.CageParks?.back() || SPIN.shut()) ;
+  if (window.CageTour?.back() || window.CageParks?.back() || SPIN.shut()) ;
   else if (!$("#sheet").hidden) shut();
   else if (tvOn) act.tvoff();
   else if (drawer && tab === "hit") act.drawer();
