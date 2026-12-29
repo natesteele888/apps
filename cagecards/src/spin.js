@@ -51,7 +51,7 @@ export function frame(pts, yaw, pitch, W, H, pad = [26, 16, 12, 16]) {
 }
 const Y0 = p => p.reduce((a, q) => a + q[1], 0) / p.length;
 /* One hit's way through the air, ending on its own spot. No angle read: along the ground. */
-export function arc(h) { if (h.arc) return h.arc; const F = h.fly(), k = F.ft ? h.ft / F.ft : 0, p = F.path.map(([x, y, z]) => [x * k, y * k, h.up == null ? .3 : z]); p.push([...spotAt(h.deg, h.ft), 0]); return h.arc = { p, secs: F.secs, top: Math.max(...p.map(q => q[2])) }; }
+export function arc(h) { if (h.arc) return h.arc; const F = h.fly(), k = F.ft ? h.ft / F.ft : 0, p = F.path.map(([x, y, z]) => [x * k, y * k, h.up == null ? .3 : z]); p.push([...spotAt(h.deg, h.ft), 0]); return h.arc = { p, secs: F.secs, turn: h.up == null || F.back == null ? -9 : F.back * RAD * 6 / 20, top: Math.max(...p.map(q => q[2])) }; }
 const kindOf = u => u == null ? "" : u < 10 ? "Grounder" : u < 25 ? "Line drive" : u < 50 ? "Fly ball" : "Pop-up";
 
 const ICON = big => `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="${big ? "M4 4l12 12M16 4L4 16" : "M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"}"/></svg>`, swap = (b, big) => { b.innerHTML = ICON(big); b.setAttribute("aria-label", big ? "Close" : "Full screen"); };
@@ -135,7 +135,7 @@ function flyBall(g, L, s, now, tilt, scale) {
   const S1 = L.see(bx + bz * .22, by - bz * .16, 0), grow = 1 + 1.25 * Math.min(1.7, bz / 65) * clamp(Math.sin(s.v.pitch * RAD), .25, 1), r = 5.6 * scale * grow;
   if (u < 1 && S1[2] > NEAR) { const [sx, sy] = L.flat(S1), soft = clamp(bz / 90, 0, 1), sr = r * (1.05 + soft * .55), k = g.createRadialGradient(0, 0, sr * (.55 - .45 * soft), 0, 0, sr); k.addColorStop(0, `rgba(0,0,0,${(.6 - .26 * soft).toFixed(2)})`); k.addColorStop(1, "rgba(0,0,0,0)"); g.save(); g.translate(sx, sy); g.scale(1, clamp(Math.sin(s.v.pitch * RAD) * 1.1, .28, 1)); g.fillStyle = k; g.beginPath(); g.arc(0, 0, sr, 0, 7); g.fill(); g.restore(); }
   const e = L.see(bx, by, bz); let more = u < 1; if (e[2] < NEAR) return more; const [px, py] = L.flat(e);
-  if (u < 1) ball(g, L, px, py, r, x.deg, u * A.secs * (x.up != null && x.up < 6 ? -9 : 9));
+  if (u < 1) ball(g, L, px, py, r, headed(p, i, x.deg), u * A.secs * A.turn);
   else { const k = still() ? 1 : clamp((now - (s.hitAt || 0)) / 550, 0, 1); if (k < 1) { more = true; g.strokeStyle = ink(c, .8 * (1 - k), .4); g.lineWidth = 2.5; g.beginPath(); g.ellipse(px, py, 6 + 26 * k, (6 + 26 * k) * clamp(Math.sin(s.v.pitch * RAD), .3, 1), 0, 0, 7); g.stroke(); } for (const [m, a] of [[2.9, .22], [2, .35]]) disc(g, px, py, 5 * scale * m, ink(c, a), s.v.pitch); disc(g, px, py, 6.9 * scale, "#fff", s.v.pitch); dot(g, px, py, { ...x, c: x.hard || x.far ? c : [120, 140, 170] }, .84 * scale, s.v.pitch); }
   if (tilt > .5 && u >= 1 && A.top > 8) { const q = p.reduce((a, b) => b[2] > a[2] ? b : a), t = L.see(...q); if (t[2] > NEAR) { const [tx, ty] = L.flat(t), f = L.at(q[0], q[1], 0); g.strokeStyle = "rgba(255,255,255,.4)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(tx, ty); g.lineTo(f[0], f[1]); g.stroke(); g.setLineDash([]); g.font = `600 ${s.big ? 15 : 12}px "DM Sans",Barlow,sans-serif`; g.textAlign = "center"; g.lineWidth = 3; g.strokeStyle = "rgba(10,22,40,.8)"; g.fillStyle = "#fff"; g.strokeText(`${Math.round(A.top)} ft high`, tx, ty - 9); g.fillText(`${Math.round(A.top)} ft high`, tx, ty - 9); } }
   return more;
@@ -143,7 +143,9 @@ function flyBall(g, L, s, now, tilt, scale) {
 /* The seam, once round, as points on a ball of size 1: [across the way it flies, along it, up]. */
 const SEAM = Array.from({ length: 73 }, (_, i) => { const t = i / 36 * Math.PI, x = .75 * Math.cos(t) + .25 * Math.cos(3 * t), y = .75 * Math.sin(t) - .25 * Math.sin(3 * t), z = .866 * Math.sin(2 * t); return [(x + y) * Math.SQRT1_2, (y - x) * Math.SQRT1_2, z]; });
 /* How the seam lies in the picture once the ball has turned this far: [right, up, away from the eye]. It turns end over end along the way it's going, about a level line across that way,
-   so it looks right from every side. A ball hit in the air backs up as it flies, the way a bat really sends it, and one on the ground rolls forward. */
+   so it looks right from every side. A ball hit in the air backs up as it flies, the way a bat really sends it, and a topped one rolls forward. How fast goes by that hit's own worked-out backspin,
+   slowed down 20 times so an eye can follow it: twice the spin turns twice as fast. */
+const headed = (p, i, deg) => { const a = p[Math.max(0, i - 1)], b = p[i], x = b[0] - a[0], y = b[1] - a[1]; return Math.hypot(x, y) > .01 ? Math.atan2(x, y) / RAD : deg; };
 export function seam(L, deg, turn) {
   const tx = Math.sin(deg * RAD), ty = Math.cos(deg * RAD), c = Math.cos(turn), s = Math.sin(turn);
   return SEAM.map(([a, b, z]) => { const f = b * c - z * s; return L.aim(a * ty + f * tx, f * ty - a * tx, b * s + z * c); });

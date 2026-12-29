@@ -1,6 +1,6 @@
 /* Watching a hit again, on the field for the kid's level. The park is the app's own 3D one, fetched only when somebody taps a hit.
    A phone that can't draw it, or can't keep up, gets the same flight over the drawn field instead. */
-import { flight } from "./flight.js"; import { YARDS, chart } from "./field.js"; import PARKS from "./parks.json";
+import { flight, brg } from "./flight.js"; import { YARDS, chart } from "./field.js"; import PARKS from "./parks.json";
 const pol = (r, d) => [Math.sin(d * Math.PI / 180) * r, Math.cos(d * Math.PI / 180) * r], FENCE = 4, r1 = n => n.toFixed(1);
 /* How far the fence is in one direction. */
 export function fenceAt(Y, deg) {
@@ -12,11 +12,11 @@ export function trip(Y, [mph, up, side]) {
   const f = flight(mph, up, side), out = { pts: f.path, cut: Infinity, call: "in", text: "" };
   if (Math.abs(side) > 45) { out.call = "foul"; out.text = "Foul ball"; }
   else {
-    const w = fenceAt(Y, side), tall = Y.base > 80 ? 8 : FENCE, i = f.path.findIndex(p => Math.hypot(p[0], p[1]) >= w);
+    const i = f.path.findIndex(p => Math.hypot(p[0], p[1]) >= fenceAt(Y, brg(p))), at = i > 0 ? brg(f.path[i]) : side, w = fenceAt(Y, at), tall = Y.base > 80 ? 8 : FENCE;
     if (i > 0) {
       const A = f.path[i - 1], B = f.path[i], ra = Math.hypot(A[0], A[1]), rb = Math.hypot(B[0], B[1]), t = (w - ra) / (rb - ra || 1), z = A[2] + (B[2] - A[2]) * t;
       if (z > tall) { out.call = "over"; out.cut = i; const by = z - tall; out.text = by < 1 ? "Home run! Just over the fence" : `Home run! Over the fence by ${Math.round(by)} ft`; }
-      else { out.call = "wall"; out.text = "Off the fence!"; out.pts = f.path.slice(0, i); out.pts.push([...pol(w - .4, side), z]); out.hit = out.pts.length - 1; for (let s = .01, y = z; y > 0; s += .01) { y = z - 16.1 * s * s; out.pts.push([...pol(w - .4 - 11 * s, side), Math.max(0, y)]); } }
+      else { out.call = "wall"; out.text = "Off the fence!"; out.pts = f.path.slice(0, i); out.pts.push([...pol(w - .4, at), z]); out.hit = out.pts.length - 1; for (let s = .01, y = z; y > 0; s += .01) { y = z - 16.1 * s * s; out.pts.push([...pol(w - .4 - 11 * s, at), Math.max(0, y)]); } }
     }
   }
   out.secs = out.pts.length * .01; return out;
