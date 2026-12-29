@@ -5,7 +5,7 @@ window.CageParks = (() => {
   const HOME = "Lunenburg, Mass.", AT = { mini: "Massachusetts", c_anaheim: "California", c_arlington: "Texas", c_atlanta: "Georgia", c_baltimore: "Maryland", c_chicagon: "Illinois", c_chicagos: "Illinois", c_cincinnati: "Ohio", c_cleveland: "Ohio", c_denver: "Colorado", c_detroit: "Michigan", c_houston: "Texas", c_kansascity: "Missouri", c_losangeles: "California", c_miami: "Florida", c_milwaukee: "Wisconsin", c_minneapolis: "Minnesota", c_queens: "New York", c_bronx: "New York", c_philadelphia: "Pennsylvania", c_phoenix: "Arizona", c_pittsburgh: "Pennsylvania", c_sandiego: "California", c_sanfrancisco: "California", c_seattle: "Washington", c_stlouis: "Missouri", c_tampabay: "Florida", c_toronto: "Ontario", c_washington: "D.C.", c_westsacramento: "California" };
   let H = null, pick = null, show = null, raf = 0;
   const calm = () => { try { return matchMedia("(prefers-reduced-motion:reduce)").matches; } catch (e) { return false; } };
-  const own = k => !!H.city(k)?.own, plain = k => k !== "mini" && !k.startsWith("c_"), place = k => own(k) ? HOME : AT[k] || "", file = k => `parks/${k}.webp`;
+  const own = k => !!H.city(k)?.own, plain = k => k !== "mini" && !k.startsWith("c_"), place = k => own(k) ? HOME : AT[k] || "", file = k => H.picOf(k);
   const pic = k => `<i class="pic" style="background-image:url(${file(k)})"></i>`;
   const feet = k => { const [l, c, r] = H.feet(k); return `<span><b>${l}</b>left</span><span><b>${c}</b>center</span><span><b>${r}</b>right</span>`; };
 
@@ -23,11 +23,12 @@ window.CageParks = (() => {
     return G = { cv, g, m: g.getUniformLocation(p, "m"), c: g.getUniformLocation(p, "c"), tex: new Map() };
   }
   /* A park's picture on the graphics side. Only the last dozen or so are kept. */
-  function texture(k) {
+  function texture(park) {
+    const k = file(park);
     const old = G.tex.get(k); if (old) { G.tex.delete(k); G.tex.set(k, old); return old.t; }
     const e = { t: null }, im = new Image(); G.tex.set(k, e);
     im.onload = () => { if (G.dead || !G.tex.has(k)) return; const g = G.g, t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, im); for (const [a, b] of [[g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR]]) g.texParameteri(g.TEXTURE_2D, a, b); e.t = t; };
-    im.src = file(k); if (G.tex.size > 16) { const [x, y] = G.tex.entries().next().value; G.tex.delete(x); if (y.t) G.g.deleteTexture(y.t); }
+    im.src = k; if (G.tex.size > 16) { const [x, y] = G.tex.entries().next().value; G.tex.delete(x); if (y.t) G.g.deleteTexture(y.t); }
     return null;
   }
   /* Draws one park into a canvas. The picture is 16 by 9 and always covers the canvas. */
@@ -45,12 +46,13 @@ window.CageParks = (() => {
   function open() {
     if (pick) return; const on = H.now(), all = H.keys(), el = document.createElement("section"); el.id = "parks"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Pick a park");
     const by = (a, b) => H.name(a).localeCompare(H.name(b)), mlb = all.filter(k => !own(k) && !plain(k)).sort(by);
-    el.innerHTML = `<header><h1>Pick a park</h1><button data-go="local">Local</button><button data-go="mlb">MLB</button><button data-close aria-label="Close">Close</button></header>
+    el.innerHTML = `<header><h1>Pick a park</h1><button data-go="local">Local</button><button data-go="mlb">MLB</button><button data-close aria-label="Close">Close</button><div class="seg sky" role="group" aria-label="Day, sunset or night">${["Day", "Sunset", "Night"].map(t => `<button data-sky="${t.toLowerCase()}" aria-pressed="${H.sky() === t.toLowerCase()}">${t}</button>`).join("")}</div></header>
       <h2 id="p-local">Local</h2><div class="pks big">${all.filter(own).map(k => card(k, on)).join("")}</div>
       <h2 id="p-mlb">MLB</h2><p class="dim small">Every one is shrunk, so its deepest fence is 200 ft.</p><div class="pks">${mlb.map(k => card(k, on)).join("")}</div>
       <h2>Just grass</h2><div class="pls">${all.filter(plain).map(k => `<button data-park="${k}" class="${on === k ? "on" : ""}">${H.esc(H.name(k).replace("Plain field, ", ""))}</button>`).join("")}</div>`;
     el.addEventListener("click", e => {
-      e.stopPropagation(); const b = e.target.closest("button"); if (!b) return; if (b.dataset.close != null) return close();
+      e.stopPropagation(); const b = e.target.closest("button"); if (!b) return; if (b.dataset.close != null) return close(); if (b.dataset.sky) { H.setSky(b.dataset.sky); for (const x of el.querySelectorAll("[data-sky]")) x.setAttribute("aria-pressed", x.dataset.sky === b.dataset.sky);
+        for (const c of el.querySelectorAll(".pk")) { const i = c.querySelector(".pic"), url = `url(${file(c.dataset.park)})`; if (i.style.backgroundImage.replace(/"/g, "") === url) continue; i.style.backgroundImage = url; c.classList.remove("moves"); } return; }
       if (b.dataset.go) return el.querySelector("#p-" + b.dataset.go).scrollIntoView({ behavior: calm() ? "auto" : "smooth" }); if (b.dataset.park) { const k = b.dataset.park; close(true); choose(k); }
     });
     document.body.append(el); pick = { el, seen: new Set(), y: document.documentElement.style.overflow }; document.documentElement.style.overflow = "hidden"; H.opened();
