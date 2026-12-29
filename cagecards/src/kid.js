@@ -1,12 +1,13 @@
 import { initializeApp } from "firebase/app"; import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, signInAnonymously } from "firebase/auth"; import { getFirestore } from "firebase/firestore/lite"; import { getMessaging, getToken, deleteToken } from "firebase/messaging";
-import { look, tryPin, isCode } from "./client.js"; import { claim, nights, blend, today, lastRound } from "./live.js"; import { note, pad, stats, onShow, canPlay } from "./page.js"; import * as ring from "./ring.js"; import * as play from "./play.js"; import example from "./example.json";
+import { look, tryPin, isCode } from "./client.js"; import { claim, nights, blend, today, lastRound } from "./live.js"; import { note, pad, stats, swings } from "./page.js"; import * as turn3 from "./spin.js"; import * as ring from "./ring.js"; import * as play from "./play.js"; import example from "./example.json";
 const app = initializeApp({ apiKey: "AIzaSyBUW4xdrFvCfzQE5Zh2CjoR2KzpWVo2bdc", authDomain: "cagenight-cards.firebaseapp.com", projectId: "cagenight-cards", messagingSenderId: "194820824946", appId: "1:194820824946:web:b994bbabcd7710c77947eb" });
 const db = getFirestore(app), auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence] }), box = document.querySelector("main"), KEY = "cage.card";
 const keep = v => { try { return v === undefined ? localStorage.getItem(KEY) : v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) { return null; } };
 let docs = new Map(), sent = [], touched = false, tick = 0, code = "", uid = "", typed = "", busy = false, pick = -1, data = null, turn = 0, want = "";   /* want: the night a link was sent for */
 const push = { token: reg => getToken(getMessaging(app), { serviceWorkerRegistration: reg }), drop: () => deleteToken(getMessaging(app)) }; let bellSays = "", ringing = false;
 const page = () => stats(data, pick, data?.live && !data.example ? { is: ring.state(), says: bellSays, busy: ringing } : null);
-const put = h => { box.innerHTML = h; }, FAR = "Can't get through right now. Check your signal and try again.", again = '<button class="go" data-again="1">Try again</button>';
+const names = x => [x.hard && `No. ${x.hard} hardest`, x.far && `No. ${x.far} farthest`].filter(Boolean).join(", ");
+const put = h => { box.innerHTML = h; const e = box.querySelector("#spin"); if (e && data) try { const O = swings(data, pick); turn3.spin(e, O.Y, O.l, { key: data.who || "", label: e.querySelector("svg").getAttribute("aria-label"), ready: () => play.warm(O.Y), replay: x => play.open([{ h: x.h, when: x.when, name: names(x) }], O.Y) }); (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => play.fetchAhead(), { timeout: 4000 }); } catch (x) { e.classList.remove("on"); e.querySelector(".spin3")?.remove(); } }, FAR = "Can't get through right now. Check your signal and try again.", again = '<button class="go" data-again="1">Try again</button>';
 const pin = (msg = "", shut) => put(pad(typed, msg, shut));
 const SHUT = { off: () => put(note("This card is off", "Ask your coach about it. If you got a new card, scan that one.")), locked: () => pin("Too many wrong tries. Ask your coach for a new PIN.", true) };
 const says = { wrong: r => `That's not it. ${r.left} ${r.left === 1 ? "try" : "tries"} left.`, wait: r => `Too many wrong tries. Wait ${r.mins} ${r.mins === 1 ? "minute" : "minutes"}, then try again.`, again: () => "That didn't go through. Try once more." };
@@ -38,7 +39,6 @@ async function enter() {
 const key = n => { if (busy) return; if (n === "Del") typed = typed.slice(0, -1); else if (typed.length < 4) typed += n; typed.length === 4 ? enter() : pin(); box.querySelector(`[data-n="${n}"]`)?.focus({ preventScroll: true }); };
 addEventListener("click", e => { const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
   if (d.play) return play.press(d.play);
-  if (d.top) { const [k, n] = d.top.split("|"), O = onShow(data, pick), l = O[k].filter(t => canPlay(t.h)), name = k === "hard" ? "Hardest" : "Farthest"; play.open(n === "all" ? l.reverse() : l.filter(t => t.no === +n), O.Y, name); if (n === "all") play.playAll(); return; }
   if (d.n) key(d.n); else if (d.again) open();
   else if (d.night) { touched = true; pick = +d.night; redraw(); box.querySelector(`[data-night="${d.night}"]`)?.focus({ preventScroll: true }); }
   else if (d.bell) bell(d.bell);

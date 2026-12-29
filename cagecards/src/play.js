@@ -24,23 +24,34 @@ export function trip(Y, [mph, up, side]) {
 const kind = up => up < 10 ? "Grounder" : up < 25 ? "Line drive" : up < 50 ? "Fly ball" : "Pop-up", to = d => Math.abs(d) > 45 ? "" : d < -15 ? " to left" : d > 15 ? " to right" : " up the middle";
 const says = (T, h) => T.text || `${kind(h[1])}${to(h[2])}`;
 let on = null, file = null;
-const load = () => file ||= new Promise((ok, no) => { if (window.Park3D) return ok(); const e = document.createElement("script"); e.src = "park3d.js?v=1"; e.onload = ok; e.onerror = () => { file = null; no(new Error("no file")); }; document.head.append(e); });
+const load = () => file ||= new Promise((ok, no) => { if (window.Park3D) return ok(); const e = document.createElement("script"); e.src = "park3d.js?v=2"; e.onload = ok; e.onerror = () => { file = null; no(new Error("no file")); }; document.head.append(e); });
 /* A phone too slow for the 3D field gets the drawn one, until the page is closed. */
 const SLOW = "cage.drawn", slow = v => { try { localStorage.removeItem("cage.flat"); if (v) sessionStorage.setItem(SLOW, "1"); return sessionStorage.getItem(SLOW); } catch (e) { return v || null; } };
-/* list: [{ no, h: [mph, up, side, feet], when }], in the order to play them. name: which list. */
-export function open(list, Y, name) {
+/* list: [{ h: [mph, up, side, feet], when, name }], in the order to play them. */
+export function open(list, Y) {
   close(true); const box = document.createElement("div"); box.className = "play"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "Watch the hit");
   box.innerHTML = `<div class="scene"></div><header><div class="pn"></div><button data-play="shut" aria-label="Close">Close</button></header><footer><p class="pt" role="status"></p><div class="pb"><button data-play="again">Again</button><button class="on" data-play="next">Next</button></div></footer>`;
   document.body.append(box); document.documentElement.style.overflow = "hidden";
-  on = { box, list, Y, name, i: 0, raf: 0, park: null, from: document.activeElement, level: 0, gaps: [], key: 0 }; history.pushState({ play: 1 }, ""); show(0); box.querySelector('[data-play="shut"]').focus({ preventScroll: true });
+  on = { box, list, Y, i: 0, raf: 0, park: null, from: document.activeElement, level: 0, gaps: [], key: 0 }; history.pushState({ play: 1 }, ""); show(0); box.querySelector('[data-play="shut"]').focus({ preventScroll: true });
 }
 /* Which way it's drawn, decided once for each time the player opens. */
 async function start() {
   const me = on, key = Object.keys(YARDS).find(k => YARDS[k] === me.Y), spec = PARKS[key]; if (me.how) return;
   if (!spec || slow() || !window.WebGL2RenderingContext) { me.how = "flat"; return; }
-  me.how = "wait"; try { await Promise.all([load(), document.fonts?.load("20px 'Bebas Neue'").catch(() => {})]); if (on !== me) return; await new Promise(r => setTimeout(r, 30)); if (on !== me) return;
-    const cv = document.createElement("canvas"); cv.addEventListener("webglcontextlost", e => { e.preventDefault(); flatten(me); }); me.park = window.Park3D.stadium(cv, spec); me.cv = cv; me.how = "3d"; me.box.querySelector(".scene").replaceChildren(cv); size(); }
+  me.how = "wait"; try { await new Promise(r => setTimeout(r, 30)); const P = await build(key); if (on !== me) return; me.park = P.park; me.cv = P.cv; me.how = "3d"; me.box.querySelector(".scene").replaceChildren(P.cv); size(); }
   catch (e) { if (on === me) { me.park = me.cv = null; me.how = "flat"; } }
+}
+/* The park is built once and kept, so only the first replay can have a wait in it, and warm() takes that away too: it builds the park quietly while somebody is still reading a hit's numbers. */
+let kept = null;
+function build(key) {
+  if (kept?.key === key) return kept.is; lose(); const me = kept = { key };
+  return me.is = Promise.all([load(), document.fonts?.load("20px 'Bebas Neue'").catch(() => {})]).then(() => { const cv = document.createElement("canvas"); cv.addEventListener("webglcontextlost", e => { e.preventDefault(); if (kept === me) lose(); if (on?.cv === cv) flatten(on); }); const park = window.Park3D.stadium(cv, PARKS[key]); park.back = park.low = true; return Object.assign(me, { cv, park }); }).catch(e => { if (kept === me) kept = null; throw e; });
+}
+function lose() { try { kept?.park?.stop(); } catch (e) {} kept = null; }
+export const fetchAhead = () => { if (!slow() && window.WebGL2RenderingContext) load().catch(() => {}); };
+export async function warm(Y) {
+  const key = Object.keys(YARDS).find(k => YARDS[k] === Y); if (on || !PARKS[key] || slow() || !window.WebGL2RenderingContext || kept?.shown) return;
+  try { const P = await build(key); if (on || P.shown) return; P.shown = true; const w = document.documentElement.clientWidth, h = innerHeight; P.park.size(w, h, Math.min(devicePixelRatio || 1, DETAIL[0][0]), { y: 90, h: h - 200, left: 0, right: 1 }); P.park.crowd(1); P.park.men([]); P.park.targets([]); const T = trip(Y, [60, 25, 5]); P.park.calm = false; P.park.play(T, "WARM"); P.park.frame(.5, T.secs / 2, 0); } catch (e) {}
 }
 const DETAIL = [[1.5, 1], [1, .7], [.75, .4]];
 function size() {
@@ -48,7 +59,7 @@ function size() {
   on.cv.style.cssText = "width:100%;height:100%;display:block"; on.park.size(w, h, Math.min(devicePixelRatio || 1, dpr), { y: top, h: Math.max(120, end - top), left: 0, right: 1 }); on.park.crowd(crowd); on.park.bags?.(on.Y.base); on.park.men([]); on.park.targets([]);
 }
 function flatten(me) { if (on !== me || me.how === "flat") return; drop(me); show(me.i); }
-function drop(me) { try { me.park?.stop(); } catch (e) {} me.park = me.cv = null; me.how = "flat"; }
+function drop(me) { lose(); me.park = me.cv = null; me.how = "flat"; }
 /* How fast it's really drawing, only while the ball is in play. After that it draws slower on purpose, and a tab in the background is slow for its own reasons. Goes by the middle of 20 frames, so a hiccup doesn't count.
    Slow: less detail. Slower than 11 a second at the least detail: this one plays out, and the next one is drawn. */
 function pace(me, gap) {
@@ -57,9 +68,9 @@ function pace(me, gap) {
 }
 async function show(i) {
   const me = on, my = ++me.key, x = me.list[i]; me.i = i; cancelAnimationFrame(me.raf); clearTimeout(me.wait); const T = trip(me.Y, x.h), q = s => me.box.querySelector(s), many = me.list.length > 1;
-  q(".pn").innerHTML = `<b>No. ${x.no}</b><span>${me.name}${x.when ? `, ${x.when}` : ""}</span><p><i>${r1(x.h[0])}</i> mph${x.h[3] == null ? "" : `<i>${Math.round(x.h[3])}</i> ft`}</p>`; q(".pt").textContent = me.how ? "" : "Getting the field"; const nx = q('[data-play="next"]'); nx.hidden = !many || i >= me.list.length - 1; q('[data-play="again"]').classList.toggle("on", nx.hidden);
+  q(".pn").innerHTML = `<span>${[x.name, x.when].filter(Boolean).join(", ")}</span><p><i>${r1(x.h[0])}</i> mph${x.h[3] == null ? "" : `<i>${Math.round(x.h[3])}</i> ft`}</p>`; q(".pt").textContent = me.how ? "" : "Getting the field"; const nx = q('[data-play="next"]'); nx.hidden = !many || i >= me.list.length - 1; q('[data-play="again"]').classList.toggle("on", nx.hidden);
   if (me.tired && me.how === "3d") drop(me); me.gaps = []; await start(); if (on !== me || me.key !== my) return; if (me.how === "wait") return; q(".pt").textContent = "";
-  let draw, len = T.secs; if (me.how === "3d") { size(); me.park.calm = false; me.park.low = true; me.park.play(T, r1(x.h[0]) + " MPH"); len = me.park.length(T); draw = (s, now) => { me.park.runners?.([]); me.park.frame(Math.min(1, s / T.secs), s, now / 1000); }; } else draw = flat(q(".scene"), me.Y, T, x.h);
+  let draw, len = T.secs; if (me.how === "3d") { size(); me.park.calm = false; me.park.low = me.park.back = true; if (kept) kept.shown = true; me.park.play(T, r1(x.h[0]) + " MPH"); len = me.park.length(T); draw = (s, now) => { me.park.runners?.([]); me.park.frame(Math.min(1, s / T.secs), s, now / 1000); }; } else draw = flat(q(".scene"), me.Y, T, x.h);
   const LEAD = me.how === "3d" ? .5 : .35; let t0 = 0, last = 0, told = false;
   const go = now => {
     if (on !== me || me.key !== my) return; me.raf = requestAnimationFrame(go); if (document.hidden) { if (last) t0 += now - last; last = now; return; } t0 ||= now; const gap = last ? now - last : 0, s = Math.max(0, (now - t0) / 1000 - LEAD); if (told && s > len + 1 && gap < 60) return; last = now;
@@ -74,7 +85,7 @@ function flat(host, Y, T, h) {
   const line = mk("path", { fill: "none", stroke: "#f5a623", "stroke-width": 1.8, "stroke-linecap": "round" }), shade = mk("ellipse", { rx: 2.4, ry: 1.5, fill: "#000", "fill-opacity": .45 }), ball = mk("circle", { fill: "#fff", stroke: "#0a1628", "stroke-width": .7 }), at = p => [p[0] * k, -p[1] * k];
   return s => { const n = Math.min(T.pts.length - 1, Math.round(s * 100)), p = T.pts[n], [x, y] = at(p); let d = ""; for (let i = 0; i <= n; i += 3) { const [a, b] = at(T.pts[i]); d += `${d ? "L" : "M"}${a.toFixed(1)} ${(b - T.pts[i][2] * k * LIFT).toFixed(1)}`; } line.setAttribute("d", d); shade.setAttribute("cx", x); shade.setAttribute("cy", y); ball.setAttribute("cx", x); ball.setAttribute("cy", y - p[2] * k * LIFT); ball.setAttribute("r", 2.6 + Math.min(3, p[2] * .035)); };
 }
-export function close(quiet) { const me = on; if (!me) return; on = null; cancelAnimationFrame(me.raf); clearTimeout(me.wait); try { me.park?.stop(); } catch (e) {} me.box.remove(); document.documentElement.style.overflow = ""; if (!quiet) { if (history.state?.play) history.back(); me.from?.isConnected && me.from.focus({ preventScroll: true }); } }
+export function close(quiet) { const me = on; if (!me) return; on = null; cancelAnimationFrame(me.raf); clearTimeout(me.wait); me.box.remove(); document.documentElement.style.overflow = ""; if (!quiet) { if (history.state?.play) history.back(); me.from?.isConnected && me.from.focus({ preventScroll: true }); } }
 export const isOpen = () => !!on;
 export function press(k) { if (!on) return; if (k === "shut") close(); else if (k === "again") { on.all = false; show(on.i); } else if (k === "next" && on.i < on.list.length - 1) show(on.i + 1); }
 export const playAll = () => { if (on) on.all = true; };
