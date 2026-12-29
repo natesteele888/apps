@@ -1,0 +1,73 @@
+/* Watching a hit again, on the field for the kid's level. The park is the app's own 3D one, fetched only when somebody taps a hit.
+   A phone that can't draw it, or can't keep up, gets the same flight over the drawn field instead. */
+import { flight } from "./flight.js"; import { YARDS, chart } from "./field.js"; import PARKS from "./parks.json";
+const pol = (r, d) => [Math.sin(d * Math.PI / 180) * r, Math.cos(d * Math.PI / 180) * r], FENCE = 4, r1 = n => n.toFixed(1);
+/* How far the fence is in one direction. */
+export function fenceAt(Y, deg) {
+  const d = Math.max(-45, Math.min(45, deg)), q = Y.q; let i = 0; while (i < q.length - 4 && d > q[i + 2]) i += 2;
+  const [ax, ay] = pol(q[i + 1], q[i]), [bx, by] = pol(q[i + 3], q[i + 2]), [ux, uy] = pol(1, d); return (ax * (by - ay) - ay * (bx - ax)) / (ux * (by - ay) - uy * (bx - ax));
+}
+/* One hit at this field: over the fence, off it or in the park, and the path to draw. The same sums as trip() in cagenight/app.js; play.test.mjs checks that the two agree. */
+export function trip(Y, [mph, up, side]) {
+  const f = flight(mph, up, side), out = { pts: f.path, cut: Infinity, call: "in", text: "" };
+  if (Math.abs(side) > 45) { out.call = "foul"; out.text = "Foul ball"; }
+  else {
+    const w = fenceAt(Y, side), tall = Y.base > 80 ? 8 : FENCE, i = f.path.findIndex(p => Math.hypot(p[0], p[1]) >= w);
+    if (i > 0) {
+      const A = f.path[i - 1], B = f.path[i], ra = Math.hypot(A[0], A[1]), rb = Math.hypot(B[0], B[1]), t = (w - ra) / (rb - ra || 1), z = A[2] + (B[2] - A[2]) * t;
+      if (z > tall) { out.call = "over"; out.cut = i; const by = z - tall; out.text = by < 1 ? "Home run! Just over the fence" : `Home run! Over the fence by ${Math.round(by)} ft`; }
+      else { out.call = "wall"; out.text = "Off the fence!"; out.pts = f.path.slice(0, i); out.pts.push([...pol(w - .4, side), z]); out.hit = out.pts.length - 1; for (let s = .01, y = z; y > 0; s += .01) { y = z - 16.1 * s * s; out.pts.push([...pol(w - .4 - 11 * s, side), Math.max(0, y)]); } }
+    }
+  }
+  out.secs = out.pts.length * .01; return out;
+}
+const kind = up => up < 10 ? "Grounder" : up < 25 ? "Line drive" : up < 50 ? "Fly ball" : "Pop-up", to = d => Math.abs(d) > 45 ? "" : d < -15 ? " to left" : d > 15 ? " to right" : " up the middle";
+const says = (T, h) => T.text || `${kind(h[1])}${to(h[2])}`;
+let on = null, file = null;
+const load = () => file ||= new Promise((ok, no) => { if (window.Park3D) return ok(); const e = document.createElement("script"); e.src = "park3d.js?v=1"; e.onload = ok; e.onerror = () => { file = null; no(new Error("no file")); }; document.head.append(e); });
+const SLOW = "cage.flat", slow = v => { try { if (v) localStorage.setItem(SLOW, "1"); return localStorage.getItem(SLOW); } catch (e) { return null; } };
+/* list: [{ no, h: [mph, up, side, feet], when }], in the order to play them. name: which list. */
+export function open(list, Y, name) {
+  close(true); const box = document.createElement("div"); box.className = "play"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "Watch the hit");
+  box.innerHTML = `<div class="scene"></div><header><div class="pn"></div><button data-play="shut" aria-label="Close">Close</button></header><footer><p class="pt" role="status"></p><div class="pb"><button data-play="again">Again</button><button class="on" data-play="next">Next</button></div></footer>`;
+  document.body.append(box); document.documentElement.style.overflow = "hidden";
+  on = { box, list, Y, name, i: 0, raf: 0, park: null, from: document.activeElement, level: 0, n: 0, sum: 0, key: 0 }; history.pushState({ play: 1 }, ""); show(0); box.querySelector('[data-play="shut"]').focus({ preventScroll: true });
+}
+/* Which way it's drawn, decided once for each time the player opens. */
+async function start() {
+  const me = on, key = Object.keys(YARDS).find(k => YARDS[k] === me.Y), spec = PARKS[key]; if (me.how) return;
+  if (!spec || slow() || !window.WebGL2RenderingContext) { me.how = "flat"; return; }
+  me.how = "wait"; try { await Promise.all([load(), document.fonts?.load("20px 'Bebas Neue'").catch(() => {})]); if (on !== me) return; await new Promise(r => setTimeout(r, 30)); if (on !== me) return;
+    const cv = document.createElement("canvas"); cv.addEventListener("webglcontextlost", e => { e.preventDefault(); flatten(me); }); me.park = window.Park3D.stadium(cv, spec); me.cv = cv; me.how = "3d"; me.box.querySelector(".scene").replaceChildren(cv); size(); }
+  catch (e) { if (on === me) { me.park = me.cv = null; me.how = "flat"; } }
+}
+const DETAIL = [[1.5, 1], [1, .7], [.75, .4]];
+function size() {
+  if (!on?.park) return; const b = on.box, w = b.clientWidth, h = b.clientHeight, top = b.querySelector("header").offsetHeight, end = h - b.querySelector("footer").offsetHeight, [dpr, crowd] = DETAIL[on.level]; if (!w || !h) return;
+  on.cv.style.cssText = "width:100%;height:100%;display:block"; on.park.size(w, h, Math.min(devicePixelRatio || 1, dpr), { y: top, h: Math.max(120, end - top), left: 0, right: 1 }); on.park.crowd(crowd); on.park.bags?.(on.Y.base); on.park.men([]); on.park.targets([]);
+}
+function flatten(me, keep) { if (on !== me || me.how === "flat") return; try { me.park?.stop(); } catch (e) {} me.park = me.cv = null; me.how = "flat"; if (keep) slow(1); show(me.i); }
+async function show(i) {
+  const me = on, my = ++me.key, x = me.list[i]; me.i = i; cancelAnimationFrame(me.raf); clearTimeout(me.wait); const T = trip(me.Y, x.h), q = s => me.box.querySelector(s), many = me.list.length > 1;
+  q(".pn").innerHTML = `<b>No. ${x.no}</b><span>${me.name}${x.when ? `, ${x.when}` : ""}</span><p><i>${r1(x.h[0])}</i> mph${x.h[3] == null ? "" : `<i>${Math.round(x.h[3])}</i> ft`}</p>`; q(".pt").textContent = me.how ? "" : "Getting the field"; const nx = q('[data-play="next"]'); nx.hidden = !many || i >= me.list.length - 1; q('[data-play="again"]').classList.toggle("on", nx.hidden);
+  await start(); if (on !== me || me.key !== my) return; if (me.how === "wait") return; q(".pt").textContent = "";
+  let draw, len = T.secs; if (me.how === "3d") { size(); me.park.calm = false; me.park.low = true; me.park.play(T, r1(x.h[0]) + " MPH"); len = me.park.length(T); draw = (s, now) => { me.park.runners?.([]); me.park.frame(Math.min(1, s / T.secs), s, now / 1000); }; } else draw = flat(q(".scene"), me.Y, T, x.h);
+  const LEAD = me.how === "3d" ? .5 : .35; let t0 = 0, last = 0, told = false;
+  const go = now => {
+    if (on !== me || me.key !== my) return; me.raf = requestAnimationFrame(go); if (document.hidden) { if (last) t0 += now - last; last = now; return; } t0 ||= now; const gap = last ? now - last : 0, s = Math.max(0, (now - t0) / 1000 - LEAD); if (told && s > len + 1 && gap < 60) return; last = now;
+    try { draw(s, now); } catch (e) { return flatten(me); }
+    if (me.how === "3d" && s > .3 && gap > 0 && gap < 1500) { me.sum += gap; if (++me.n >= 20) { const avg = me.sum / me.n; me.n = me.sum = 0; if (avg > 45) { if (++me.level >= DETAIL.length) return flatten(me, true); size(); } } }   /* too slow: less detail, then the drawn field */
+    if (!told && s >= T.secs) { told = true; q(".pt").textContent = says(T, x.h); if (me.all && i < me.list.length - 1) me.wait = setTimeout(() => on === me && me.key === my && show(i + 1), (len - T.secs + 2.4) * 1000); }
+  }; me.raf = requestAnimationFrame(go);
+}
+/* The drawn field from above: the ball gets bigger as it goes up, and its shadow runs along the ground under it. */
+function flat(host, Y, T, h) {
+  host.innerHTML = chart(Y, [], { high: Math.max(0, ...T.pts.map(p => p[1])), label: "The field from above" }); const svg = host.querySelector("svg"), NS = "http://www.w3.org/2000/svg", mk = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; }, k = Y.k, LIFT = .45;
+  const line = mk("path", { fill: "none", stroke: "#f5a623", "stroke-width": 1.8, "stroke-linecap": "round" }), shade = mk("ellipse", { rx: 2.4, ry: 1.5, fill: "#000", "fill-opacity": .45 }), ball = mk("circle", { fill: "#fff", stroke: "#0a1628", "stroke-width": .7 }), at = p => [p[0] * k, -p[1] * k];
+  return s => { const n = Math.min(T.pts.length - 1, Math.round(s * 100)), p = T.pts[n], [x, y] = at(p); let d = ""; for (let i = 0; i <= n; i += 3) { const [a, b] = at(T.pts[i]); d += `${d ? "L" : "M"}${a.toFixed(1)} ${(b - T.pts[i][2] * k * LIFT).toFixed(1)}`; } line.setAttribute("d", d); shade.setAttribute("cx", x); shade.setAttribute("cy", y); ball.setAttribute("cx", x); ball.setAttribute("cy", y - p[2] * k * LIFT); ball.setAttribute("r", 2.6 + Math.min(3, p[2] * .035)); };
+}
+export function close(quiet) { const me = on; if (!me) return; on = null; cancelAnimationFrame(me.raf); clearTimeout(me.wait); try { me.park?.stop(); } catch (e) {} me.box.remove(); document.documentElement.style.overflow = ""; if (!quiet) { if (history.state?.play) history.back(); me.from?.isConnected && me.from.focus({ preventScroll: true }); } }
+export const isOpen = () => !!on;
+export function press(k) { if (!on) return; if (k === "shut") close(); else if (k === "again") { on.all = false; show(on.i); } else if (k === "next" && on.i < on.list.length - 1) show(on.i + 1); }
+export const playAll = () => { if (on) on.all = true; };
+addEventListener("popstate", () => close(true)); addEventListener("resize", () => size()); addEventListener("keydown", e => { if (e.key === "Escape" && on) close(); });

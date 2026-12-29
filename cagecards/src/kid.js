@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app"; import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, signInAnonymously } from "firebase/auth"; import { getFirestore } from "firebase/firestore/lite"; import { getMessaging, getToken, deleteToken } from "firebase/messaging";
-import { look, tryPin, isCode } from "./client.js"; import { claim, nights, blend, today, lastRound } from "./live.js"; import { note, pad, stats } from "./page.js"; import * as ring from "./ring.js"; import example from "./example.json";
+import { look, tryPin, isCode } from "./client.js"; import { claim, nights, blend, today, lastRound } from "./live.js"; import { note, pad, stats, onShow, canPlay } from "./page.js"; import * as ring from "./ring.js"; import * as play from "./play.js"; import example from "./example.json";
 const app = initializeApp({ apiKey: "AIzaSyBUW4xdrFvCfzQE5Zh2CjoR2KzpWVo2bdc", authDomain: "cagenight-cards.firebaseapp.com", projectId: "cagenight-cards", messagingSenderId: "194820824946", appId: "1:194820824946:web:b994bbabcd7710c77947eb" });
 const db = getFirestore(app), auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence] }), box = document.querySelector("main"), KEY = "cage.card";
 const keep = v => { try { return v === undefined ? localStorage.getItem(KEY) : v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) { return null; } };
@@ -37,6 +37,8 @@ async function enter() {
 }
 const key = n => { if (busy) return; if (n === "Del") typed = typed.slice(0, -1); else if (typed.length < 4) typed += n; typed.length === 4 ? enter() : pin(); box.querySelector(`[data-n="${n}"]`)?.focus({ preventScroll: true }); };
 addEventListener("click", e => { const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
+  if (d.play) return play.press(d.play);
+  if (d.top) { const [k, n] = d.top.split("|"), O = onShow(data, pick), l = O[k].filter(t => canPlay(t.h)), name = k === "hard" ? "Hardest" : "Farthest"; play.open(n === "all" ? l.reverse() : l.filter(t => t.no === +n), O.Y, name); if (n === "all") play.playAll(); return; }
   if (d.n) key(d.n); else if (d.again) open();
   else if (d.night) { touched = true; pick = +d.night; redraw(); box.querySelector(`[data-night="${d.night}"]`)?.focus({ preventScroll: true }); }
   else if (d.bell) bell(d.bell);
