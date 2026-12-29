@@ -1410,7 +1410,7 @@ function ground(Y) {
 function chart(Y, hits, { high = 0, small = false, label = "" } = {}) {
   const k = Y.k, mid = Y.q[Y.q.indexOf(0) + 1], f = v => +v.toFixed(1), top = -Math.max(mid + (small ? 4 : 11) / k, high + 6 / k) * k, low = (Math.max(...Y.back.map(b => -b[1])) + 3) * k, far = hits.length ? hits.reduce((a, b) => b[1] > a[1] ? b : a) : null;
   const put = ([d, ft], r) => { const [x, y] = spotAt(d, ft); return [f(Math.max(r - 119, Math.min(119 - r, x * k))), f(Math.max(top + r, Math.min(low - r, -y * k)))]; }, dot = (h, r, c) => { const [x, y] = put(h, r); return `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="#0a1628" stroke-width="${small ? 1 : .8}"/>`; };
-  const num = (d, ft, dx, dy, at) => { const [x, y] = spotAt(d, ft); return `<text x="${f(x * k + dx)}" y="${f(-y * k + dy)}" text-anchor="${at}">${ft}</text>`; };
+  const num = (d, ft, dx, dy, at) => { const [x, y] = spotAt(d, ft); return `<text class="ft" x="${f(x * k + dx)}" y="${f(-y * k + dy)}" text-anchor="${at}">${ft}</text>`; };
   return `<svg class="sp" viewBox="-120 ${f(top)} 240 ${f(low - top)}" ${small ? `aria-hidden="true"` : `role="img" aria-label="${label}"`}><g transform="scale(${k} ${-k})">${ground(Y)}</g>${small ? "" : num(Y.q[0], Y.q[1], -4, -3, "end") + num(0, mid, 0, -4, "middle") + num(Y.q.at(-2), Y.q.at(-1), 4, -3, "start")}<g class="hits">${hits.map(h => h === far ? "" : dot(h, small ? 3.6 : 2.7, "#fff")).join("")}${far ? dot(far, small ? 6 : 4.4, "#f5a623") : ""}</g></svg>`;
 }
 return { YARDS, yardOf, chart };
