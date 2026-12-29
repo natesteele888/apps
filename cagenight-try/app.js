@@ -1302,8 +1302,17 @@ function recap(pid, at) {
 /* ---------- every kid ----------
    One screen for the coaches with a card for each kid, laid out like the page a parent gets, so nobody has to open them one link at a time. A tap opens the whole card.
    In order of name, never of speed. It's worked out here from the hits on this phone, so the other coach sees the kids on a shared team and no one else. */
-let kidsDay = null, kidOpen = null; const KC = ["g", "l", "f", "p"];
+let kidsDay = null, kidOpen = null, kidsLvl = ""; const KC = ["g", "l", "f", "p"];
 const kidsWhen = h => localDay((sess(h.s) || {}).start || h.t);
+/* Levels keep Minors, Majors and High school apart, so nobody's numbers sit in the wrong group. A shared player comes without a level, so a team named after one says it there. */
+const LEVELS = [["T-ball", /^t.?ball/i, "#f472b6"], ["Farm", /^farm/i, "#2dd4bf"], ["Rookies", /^rook/i, "#fb923c"], ["Minors", /^minor/i, "#34d399"], ["Majors", /^major/i, "#60a5fa"], ["Seniors", /^senior|^intermediate|^junior/i, "#fbbf24"], ["High school", /^(high|hs\b)/i, "#c084fc"]], NOLVL = "No level yet";
+const lvlOf = p => { const own = (p.level || "").trim(), at = t => LEVELS.find(l => l[1].test(t)); return own ? at(own)?.[0] || own[0].toUpperCase() + own.slice(1) : at(teamOf(p)?.name || "")?.[0] || NOLVL; }, lvlTint = l => LEVELS.find(x => x[0] === l)?.[2] || "#8fa3c4", lvlAt = l => { const i = LEVELS.findIndex(x => x[0] === l); return i < 0 ? l === NOLVL ? 99 : 50 : i; };
+/* How far a kid has come: this night against his own last one, or his latest night against his first. */
+function jumpOf(every, day) {
+  const by = new Map(); for (const h of every) { const d = kidsWhen(h); if (!day || d <= day) by.set(d, [...(by.get(d) || []), h.mph]); } const ok = [...by.keys()].sort().filter(d => by.get(d).length >= FEW), to = day || ok.at(-1), from = day ? ok.filter(d => d < day).at(-1) : ok[0];
+  if (!from || !ok.includes(to) || from === to) return null; const A = by.get(from), B = by.get(to), a = avg(A), b = avg(B); return { from, to, a, b, by: b - a, top: [Math.max(...A), Math.max(...B)], real: Math.min(A.length, B.length) >= ENOUGH && Math.abs(apart(B, A)) >= 2 && Math.abs(b - a) >= 1 };
+}
+const jumpSay = j => `${j.by >= 0 ? "+" : "-"}${r1(Math.abs(j.by))}`, jumpCls = j => j.real ? j.by > 0 ? "up" : "dn" : "";
 /* One kid's numbers over some hits, all with the same ball. */
 function cardSum(hs) {
   const v = hs.map(h => h.mph), ang = hs.filter(h => h.up != null), ft = ang.filter(h => real(h)).map(h => fly(h).ft), aim = hs.filter(h => dir(h) != null), fair = aim.filter(h => Math.abs(dir(h)) <= 45);
@@ -1314,7 +1323,7 @@ function kidCards(day) {
   return db.players.map(p => {
     const mine = of(p.id).filter(h => sess(h.s)), on = day ? mine.filter(h => kidsWhen(h) === day) : mine; if (!on.length) return null;
     const ball = day ? mainBall(on) : (sess(mine.reduce((a, h) => h.t > a.t ? h : a).s) || {}).ball, same_ = h => sess(h.s).ball === ball, every = mine.filter(same_).sort((a, b) => a.t - b.t), hs = on.filter(same_).sort((a, b) => a.t - b.t), was = day ? every.filter(h => kidsWhen(h) < day) : [];
-    const days = [...new Set(every.map(kidsWhen))].sort(); return { p, ball, hs, every, days, S: cardSum(hs), other: on.length - hs.length, best: was.length >= FEW && cardSum(hs).top > Math.max(...was.map(h => h.mph)) };
+    const days = [...new Set(every.map(kidsWhen))].sort(); return { p, ball, hs, every, days, lvl: lvlOf(p), jump: jumpOf(every, day), S: cardSum(hs), other: on.length - hs.length, best: was.length >= FEW && cardSum(hs).top > Math.max(...was.map(h => h.mph)) };
   }).filter(Boolean).sort((a, b) => a.p.name.localeCompare(b.p.name));
 }
 /* Where they went. The field is sized by the kid's own longest hit, so it stays the same field from night to night. */
@@ -1328,30 +1337,44 @@ const dayPick = (days, D) => days.length > 1 ? `<div class="kdays" role="group" 
 function S_kids() {
   const days = nightDays(), D = kidsDay === "" ? "" : days.includes(kidsDay) ? kidsDay : days[0]; if (D == null) { kidOpen = null; return `<header><button class="back" data-tab="progress">Progress</button><h1>Every kid</h1></header><p class="dim">No hits yet. Every kid gets a card here after their first one.</p>`; }
   const one = kidOpen && player(kidOpen); if (one) return kidCard(one, D, days);
-  const K = kidCards(D), n = K.reduce((a, x) => a + x.hs.length + x.other, 0);
-  return `<header><button class="back" data-tab="progress">Progress</button><h1>Every kid</h1></header>${dayPick(days, D)}<p class="dim kids_">${plural(K.length, "kid", "kids")}, ${plural(n, "hit", "hits")}${D ? ` on ${dayName(D)}` : ` over ${plural(days.length, "night", "nights")}`}. Tap a card to open it.</p>
-  <div class="wall">${K.map(x => `<button class="kc" data-kc="${x.p.id}"><span class="kt"><strong>${esc(x.p.name)}</strong>${x.best ? `<em>New best</em>` : ""}</span><span class="km"><b>${r1(x.S.top)}</b><small>mph, hardest</small></span>${sprayPic(x.hs, x.every, true)}${cutBar(x.S.kinds, x.S.ang, "Off the bat")}<span class="kf"><u><b>${x.S.n}</b>${x.S.n === 1 ? "hit" : "hits"}</u><u><b>${r1(x.S.avg)}</b>average</u><u><b>${x.S.far == null ? "--" : r0(x.S.far)}</b>ft, farthest</u></span></button>`).join("")}</div>
-  <p class="kkey dim" style="--n:4">${BANDS.map(([k], i) => `<span><i class="${KC[i]}"></i>${k}</span>`).join("")}</p>${otherCoach()}`;
+  const all = kidCards(D), L = [...new Set(all.map(x => x.lvl))].sort((a, b) => lvlAt(a) - lvlAt(b) || a.localeCompare(b)), at = L.includes(kidsLvl) ? kidsLvl : "", n = l => l.reduce((a, x) => a + x.hs.length + x.other, 0), G = L.filter(l => !at || l === at);
+  const card = x => `<button class="kc" data-kc="${x.p.id}"><span class="kt"><strong>${esc(x.p.name)}</strong>${x.best ? `<em>New best</em>` : ""}</span><span class="km"><b>${r1(x.S.top)}</b><small>mph, hardest</small></span>${sprayPic(x.hs, x.every, true)}${cutBar(x.S.kinds, x.S.ang, "Off the bat")}<span class="kf"><u><b>${x.S.n}</b>${x.S.n === 1 ? "hit" : "hits"}</u><u><b>${r1(x.S.avg)}</b>average</u><u><b>${x.S.far == null ? "--" : r0(x.S.far)}</b>ft, farthest</u></span><span class="kj ${x.jump ? jumpCls(x.jump) : "none"}">${x.jump ? `<b>${jumpSay(x.jump)}</b> mph since ${dayName(x.jump.from)}` : x.days.length > 1 ? "Too few hits to compare" : "First night"}</span></button>`;
+  const group = l => {
+    const K = all.filter(x => x.lvl === l), most = f => K.filter(x => f(x) != null).sort((a, b) => f(b) - f(a))[0], top = most(x => x.S.top), far = most(x => x.S.far), J = K.filter(x => x.jump).sort((a, b) => b.jump.by - a.jump.by), best = J.find(x => x.jump.by > 0), max = Math.max(1, ...J.flatMap(x => [x.jump.a, x.jump.b])), tile = (b, k, w) => `<div><small>${k}</small><b>${b}</b><span>${w}</span></div>`, w = v => Math.max(6, (v / max) * 100);
+    return `<section class="lvlg" style="--lv:${lvlTint(l)}"><div class="lvh"><b>${esc(l)}</b><span>${plural(K.length, "kid", "kids")}, ${plural(n(K), "hit", "hits")}</span>${l === NOLVL && !guest() ? `<button data-act="setlevels">Set levels</button>` : ""}</div>
+    <div class="tops3">${tile(`${r1(top.S.top)}<i>mph</i>`, "Hardest", esc(top.p.name))}${far ? tile(`${r0(far.S.far)}<i>ft</i>`, "Farthest, est.", esc(far.p.name)) : tile("--", "Farthest", "not read")}${best ? tile(`+${r1(best.jump.by)}<i>mph</i>`, "Biggest jump", esc(best.p.name)) : tile(`${r1(avg(K.map(x => x.S.avg)))}<i>mph</i>`, "Average hit", "all of them")}</div>
+    ${J.length ? `<div class="jumps"><p class="jh"><b>Progress</b><span>Average mph, each kid against their own ${D ? "last" : "first"} night</span></p>${J.map(x => `<button data-kc="${x.p.id}"><strong>${esc(x.p.name)}</strong><span class="jb"><i style="width:${w(x.jump.a)}%"></i><i class="now" style="width:${w(x.jump.b)}%"></i></span><span class="jn"><u>${r1(x.jump.a)}</u> to <b>${r1(x.jump.b)}</b><small>${dayName(x.jump.from)} to ${dayName(x.jump.to)}</small></span><em class="${jumpCls(x.jump)}">${jumpSay(x.jump)}</em></button>`).join("")}${J.length < K.length ? `<p class="dim small">${plural(K.length - J.length, "kid shows", "kids show")} up here after a second night.</p>` : ""}</div>` : `<p class="jumps dim small">Progress starts after a second night.</p>`}
+    <div class="wall">${K.map(card).join("")}</div></section>`;
+  };
+  return `<header><button class="back" data-tab="progress">Progress</button><h1>Every kid</h1></header>${dayPick(days, D)}${L.length > 1 ? `<div class="kdays klv" role="group" aria-label="Which level">${["", ...L].map(l => `<button data-klv="${esc(l)}" style="--lv:${l ? lvlTint(l) : "#f5a623"}" aria-pressed="${at === l}">${l ? esc(l) : "Everybody"}</button>`).join("")}</div>` : ""}
+  ${G.map(group).join("")}<p class="kkey dim" style="--n:4">${BANDS.map(([k], i) => `<span><i class="${KC[i]}"></i>${k}</span>`).join("")}</p>${otherCoach()}`;
 }
 /* The whole card: the same parts as the page a parent gets, with the kid's own nights to hold it up against. */
 function kidCard(p, D, days) {
   const mine = [...new Set(of(p.id).filter(h => sess(h.s)).map(kidsWhen))].sort().reverse(), at = mine.includes(D) ? D : "", x = kidCards(at).find(x => x.p === p), K = kidCards(D), i = K.findIndex(k => k.p === p), step = (k, t) => `<button data-kc="${K[(i + k + K.length) % K.length].p.id}">${t}</button>`, head = `<header><button class="back" data-kc="">Every kid</button><h1>${esc(p.name)}</h1></header>`; if (!x) return `${head}<p class="dim">No hits yet.</p>`;
   const S = x.S, A = cardSum(x.every), solo = x.days.length < 2, tile = (b, k, t) => `<div><b>${b}</b><span>${k}</span><small>${t}</small></div>`, vs = t => solo ? "the one to beat" : at ? t : "", N = x.days.map(d => ({ d, S: cardSum(x.every.filter(h => kidsWhen(h) === d)) })), show = N.slice(-6), lo = Math.min(...show.map(n => n.S.avg)) - 4, hi = Math.max(...show.map(n => n.S.avg));
   return `${head}${dayPick(mine, at)}
-  <!--card--><div class="velo">${r1(S.top)}</div><p class="vl">mph, ${at ? `hardest on ${dayName(at)}` : "hardest ever"}${x.best ? ` <b>New best!</b>` : at && !solo ? `. Best ever: ${r1(A.top)}` : ""}</p>
+  <!--card--><p class="klvl" style="--lv:${lvlTint(x.lvl)}"><span>${esc(x.lvl)}</span></p><div class="velo">${r1(S.top)}</div><p class="vl">mph, ${at ? `hardest on ${dayName(at)}` : "hardest ever"}${x.best ? ` <b>New best!</b>` : at && !solo ? `. Best ever: ${r1(A.top)}` : ""}</p>
   <div class="trio four">${tile(S.n, S.n === 1 ? "hit" : "hits", solo ? "first night" : at ? `${A.n} all together` : `over ${x.days.length} nights`)}${tile(S.ang ? pct(S.good / S.ang) : "--", "at a good angle", S.ang ? at && !solo && A.ang ? `all nights ${pct(A.good / A.ang)}` : `${S.good} of ${S.ang}` : "no angles read")}${tile(r1(S.avg), "average mph", vs(`all nights ${r1(A.avg)}`))}${tile(S.far == null ? "--" : `${r0(S.far)} ft`, "farthest, est.", S.far == null ? "not read" : vs(A.far == null ? "" : `best ever ${r0(A.far)} ft`))}</div>${x.other ? `<p class="dim small">${plural(x.other, "hit", "hits")} with a different ball ${x.other === 1 ? "isn't" : "aren't"} mixed in.</p>` : ""}
+  ${x.jump ? `<!--card--><div class="jcard ${jumpCls(x.jump)}"><b>${jumpSay(x.jump)}</b><span>mph on average since ${dayName(x.jump.from)}<small>${r1(x.jump.a)} to ${r1(x.jump.b)}. Hardest ${r1(x.jump.top[0])} to ${r1(x.jump.top[1])}. ${x.jump.real ? "That's more than good and bad swings make." : "Good and bad swings can make that much difference."}</small></span></div>` : ""}
   ${S.ang ? `<!--card--><div class="lab"><b>How they hit it</b></div>${cutBar(S.kinds, S.ang, "Off the bat")}${cutKey(S.kinds, S.ang)}` : ""}
   ${x.hs.some(h => h.up != null && real(h) && dir(h) != null) ? `<!--card--><div class="lab"><b>Where they went</b></div>${sprayPic(x.hs, x.every)}` : S.fair ? `<!--card--><div class="lab"><b>Where they went</b></div>` : ""}${S.fair ? `${cutBar(S.zones, S.fair, "Fair balls")}${cutKey(S.zones, S.fair)}<p class="dim small">Fair balls only. ${S.foul ? `${S.foul} more would have been foul.` : "None would have been foul."}</p>` : ""}
   ${N.length > 1 ? `<!--card--><div class="lab"><b>Night by night</b><span>Average mph</span></div><div class="kbars">${show.map(n => `<div><b>${r1(n.S.avg)}</b><i style="height:${Math.round(14 + (n.S.avg - lo) / (hi - lo) * 58)}%"></i>${dayName(n.d)}</div>`).join("")}</div>` : ""}
   <button class="full" data-kid="${p.id}" data-on="${at}">What went well, and what to work on</button>${sortKey(p.id, at)}${K.length > 1 && i >= 0 ? `<div class="row knext">${step(-1, "Last kid")}${step(1, "Next kid")}</div>` : ""}`;
 }
+/* Kids with no level, sorted in one place: a tap each. */
+function setLevels() {
+  const K = db.players.filter(p => !p.o && (levelling.has(p.id) || lvlOf(p) === NOLVL && of(p.id).length)); for (const p of K) levelling.add(p.id);
+  sheet(`<h2 style="margin-top:0">What level are they?</h2>${K.map(p => `<div class="lset"><b>${esc(p.name)}</b><div class="chips">${["Rookies", "Minors", "Majors", "High school"].map(l => `<button type="button" data-lset="${p.id}|${l}" aria-pressed="${lvlOf(p) === l}">${l}</button>`).join("")}</div></div>`).join("")}<div class="row"><button type="button" class="go" data-act="shut">Done</button></div>`, shut);
+}
+const levelling = new Set();
 /* Which of these kids the other coach can see, and one way to share the rest. Nothing goes until he says yes to a sheet that lists who and what. */
 const unshared = () => guest() || practice || framed || !link.on ? [] : db.players.filter(p => !p.o && !teamOf(p)?.on && of(p.id).length);
 const otherCoach = () => { const U = unshared(), all = db.players.filter(p => of(p.id).length).length; return guest() ? `<p class="dim small">These are the kids the other coach has shared, and any you added.</p>` : U.length ? `<div class="did plain kshare"><span><b>The other coach sees ${all - U.length} of these ${all} kids</b><small>${plural(U.length, "kid isn't", "kids aren't")} on a shared team.</small></span><button data-act="sharekids">Share all</button></div>` : link.on && teams().some(t => t.on) && all ? `<p class="dim small">The other coach sees all of these kids too.</p>` : ""; };
 function shareKids() {
   const U = unshared(); if (!U.length) return; const T = new Set(U.map(teamOf).filter(Boolean)), more = db.players.filter(p => T.has(teamOf(p)) && !U.includes(p)), all = [...U, ...more].map(p => esc(p.name)).join(", ").replace(/, (?=[^,]*$)/, " and ");
-  sheet(`<h2 style="margin-top:0">Share every kid with the other coach?</h2><p>They'll see ${all}, and you'll both see every hit either of you records for them.</p><p><b>This goes online:</b> each kid's name as you typed it, age, bat, and all their hits so far.</p><p><b>This stays on your phone:</b> birth dates, and everything about a bat except USA or USSSA.</p><p class="dim">Only the accounts let in to Cage Night can open it. Parents still see only their own kid. ${U.some(p => !teamOf(p)) ? "Kids with no team go on one called Cage nights. " : ""}You can stop any time under Team, and that erases it online.</p>${btns("Share them all")}`, () => {
-    const V = unshared().filter(p => U.includes(p)); if (V.some(p => !teamOf(p))) { let name = "Cage nights"; const t = teams().find(t => same(t.name, name)); if (t?.o) name = "Cage nights 2"; const id = teamId(name); for (const p of V) if (!teamOf(p)) p.team = id; }
+  sheet(`<h2 style="margin-top:0">Share every kid with the other coach?</h2><p>They'll see ${all}, and you'll both see every hit either of you records for them.</p><p><b>This goes online:</b> each kid's name as you typed it, age, bat, and all their hits so far.</p><p><b>This stays on your phone:</b> birth dates, and everything about a bat except USA or USSSA.</p><p class="dim">Only the accounts let in to Cage Night can open it. Parents still see only their own kid. ${U.some(p => !teamOf(p)) ? "Kids with no team go on one named for their level, like Minors. " : ""}You can stop any time under Team, and that erases it online.</p>${btns("Share them all")}`, () => {
+    const V = unshared().filter(p => U.includes(p)); for (const p of V) if (!teamOf(p)) { const l = lvlOf(p), name = l === NOLVL ? "Cage nights" : l, t = teams().find(t => same(t.name, name)); p.team = teamId(t?.o ? name + " 2" : name); }
     for (const t of new Set(V.map(teamOf))) if (t && !t.on) { t.on = 1; delete t.o; } link.state = ""; save(); shut(); draw(); round();
   });
 }
@@ -1924,7 +1947,7 @@ function twoUp(el) {
     const who = cards_[0], see_ = who.querySelector(".seew"), act2 = [...who.children].filter(x => x.matches(".count,.keys,.trio,.go2,.rnd,.did,.ask,.bchk,.bats,.chips,.hold")), doing = document.createElement("section"); doing.className = "card do"; doing.append(...act2); el.classList.toggle("stns", !!who.querySelector(".stkey"));
     el.append(box("col", top.filter(x => !x.matches(".tools")), who), box("col", act2.length ? doing : null), box("col", see_, cards_.slice(1), top.filter(x => x.matches(".tools")))); return;
   }
-  if (tab === "kids") { const W = top.filter(x => x.matches(".wall")); if (W.length) { el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols", box("col", top.filter(x => !x.matches(".kdays"))))); return; } el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols")); const c = el.querySelector(".cols"), [A, B] = deal([...cards_, ...top.filter(x => !x.matches(".kdays"))]); c.append(A, B); return; }
+  if (tab === "kids") { const W = top.filter(x => x.matches(".lvlg")); if (W.length) { el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols", box("col", top.filter(x => !x.matches(".kdays"))))); return; } el.append(box("heads", top.filter(x => x.matches(".kdays"))), box("cols")); const c = el.querySelector(".cols"), [A, B] = deal([...cards_, ...top.filter(x => !x.matches(".kdays"))]); c.append(A, B); return; }
   if (tab === "recap") { el.append(box("heads", top.filter(x => x.matches(".dayp,.trio"))), box("cols", top.filter(x => !x.matches(".dayp,.trio")))); const c = el.querySelector(".cols"), [A, B] = deal([...c.children, ...cards_]); c.append(A, B); return; }
   if (tab === "progress") { const heads = top.filter(x => x.matches(".names,.seg,.rcp")); el.append(box("heads", heads), box("cols", top.filter(x => !heads.includes(x)))); const c = el.querySelector(".cols"), [A, B] = deal(cards_); c.append(A, B); return; }
   if (tab === "team") { const rest = cards_.slice(1); el.append(box("col", top, cards_[0]), box("col", rest)); return; }
@@ -2229,7 +2252,7 @@ const act = {
   reopen() { if (db.tonight) delete db.tonight.over; tab = "hit"; save(); draw(); scrollTo(0, 0); },
   undo() { const h = lastMine(db.up); if (h) { gameBack(h); TS.dead(db, h); db.hits = db.hits.filter(x => x !== h); save(); draw(); } },
   move() { const h = lastMine(db.up); if (h) whose(h.n || null, h); },
-  kids() { kidsDay = kidOpen = null; tab = "kids"; draw(); scrollTo(0, 0); }, sharekids: shareKids,
+  setlevels() { levelling.clear(); setLevels(); }, kids() { kidsDay = kidOpen = null; kidsLvl = ""; tab = "kids"; draw(); scrollTo(0, 0); }, sharekids: shareKids,
   recap() { recapDay = null; tab = "recap"; draw(); scrollTo(0, 0); }, copyrecap() { const D = $("#recapday")?.value || nightDays()[0]; if (D) copy(coachText(D), "Copied. Paste it wherever you want it."); },
   dropit() { const { web, had } = dropSession(); tab = "home"; shut(); draw(); scrollTo(0, 0); say(`That session is gone. None of its hits count.${had ? " They come off the other coach's phone too, once there's a signal." : ""}${web.length ? ` ${web.map(p => p.name).join(" and ")}'s own page still has them until you send it again, from Kids' own pages in Setup.` : ""}`); },
   /* Draw first. Full screen is a bonus: some places never answer that request, and the picture must not wait for it. */
@@ -2299,6 +2322,8 @@ document.addEventListener("click", e => {
   else if (d.sort) { const [p, D] = d.sort.split("|"); sortSheet(p, D); }
   else if (d.give) sortSheet(...sortAt, d.give);
   else if (d.aside || d.back) { const y = $("#sheet form").scrollTop, [id, to] = (d.aside || d.back).split("|"); d.aside ? setAside(id) : putBack(id, to); draw(); sortSheet(...sortAt); $("#sheet form").scrollTop = y; }
+  else if (d.klv != null) { kidsLvl = d.klv; draw(); }
+  else if (d.lset) { const [id, l] = d.lset.split("|"), p = player(id); if (p && !p.o) { p.level = l; save(); draw(); setLevels(); } }
   else if (d.kday != null) { kidsDay = d.kday; draw(); }
   else if (d.kc != null) { kidOpen = d.kc || null; draw(); scrollTo(0, 0); }
   else if (d.kid) { look = d.kid; prog = "night"; recapAt = topAt = null; const D = d.on || $("#recapday")?.value || nightDays()[0], t = turns(d.kid).filter(s => localDay(s.start) === D).at(-1); if (t) recapAt = topAt = t.id; tab = "progress"; draw(); scrollTo(0, 0); }

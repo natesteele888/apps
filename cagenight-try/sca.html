@@ -163,7 +163,14 @@ Object.assign(HW,{
  d2:["The boards, before a swing",async o=>{await crew(o);start(o,"derby",6);o.click('#sheet [data-dkind="target"]');go(o);ready(o);o.click('[data-act="roundstart"]');o.T.act.tv();o.T.draw();await wait(500)}],
  d3:["A board gets hit",async o=>{await crew(o);start(o,"derby",6);o.click('#sheet [data-dkind="target"]');go(o);ready(o);o.click('[data-act="roundstart"]');const p=o.T.db.up;o.T.act.tv();const h=aim(o,p,s=>s.call==="target");h.pb=false;await freeze(o,h,o.T.show(h).secs+.5)}]});
 
+const lv=async o=>{await nights(o);o.T.db.players.forEach((p,i)=>{p.level=i<6?"Minors":i<16?"Majors":"High school"});for(const h of o.T.db.hits){const i=+h.p.slice(1);if(i>=16)h.mph=+(h.mph+14).toFixed(1);else if(i<6)h.mph=+(h.mph-9).toFixed(1)}o.T.db.hits=o.T.db.hits.filter(h=>!(h.s==="w0"&&[1,4,8,9,12,14].includes(+h.p.slice(1))));o.T.act.kids();await wait(300)};
+const toG=(o,n)=>{const g=o.d.querySelectorAll(".lvlg")[n];o.w.scrollTo(0,g.getBoundingClientRect().top+o.w.scrollY-10)};
 Object.assign(HW,{
+ x1:["Every kid, with Minors first",async o=>{await lv(o);o.w.scrollTo(0,0)}],
+ x2:["Majors, with their own numbers",async o=>{await lv(o);toG(o,1)}],
+ x3:["Then a card for each kid",async o=>{await lv(o);toG(o,1);o.w.scrollBy(0,650)}],
+ x4:["Tap one, and it opens",async o=>{await lv(o);o.click('[data-kc="s6"]');await wait(300);o.w.scrollTo(0,0)}],
+ x5:["High school on its own",async o=>{await lv(o);o.click('[data-klv="High school"]');o.w.scrollTo(0,0)}],
  w1:["Every kid's card, on one screen",async o=>{await nights(o);o.T.act.kids();await wait(300);o.w.scrollTo(0,0)}],
  w2:["Tap one and it opens, like a parent's page",async o=>{await nights(o);o.T.act.kids();await wait(200);o.click('[data-kc="s2"]');await wait(300);o.w.scrollTo(0,0)}],
  w3:["Further down his card",async o=>{await nights(o);o.T.act.kids();await wait(200);o.click('[data-kc="s2"]');await wait(300);o.w.scrollTo(0,99999)}],
