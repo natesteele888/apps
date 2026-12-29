@@ -7,8 +7,8 @@ const { T, frame, ack, wrap, parseFrame, pbFrame, fields, fMsg, fInt, fFloat, u1
 class Em { constructor() { this.l = {}; } addEventListener(t, f) { (this.l[t] ||= new Set()).add(f); } removeEventListener(t, f) { this.l[t]?.delete(f); } fire(t, e) { for (const f of [...(this.l[t] || [])]) f(e); } }
 class FakeR10 {
   constructor(o = {}) {
-    this.o = Object.assign({ handle: 3, chunk: 20, failLinks: 0, quietTimes: 0, registerStatus: 0, helloOn: "2810", wrongHello: "quiet", pairWaits: 0, wake: 0, notLevel: false, dupes: true, delay: 1 }, o);
-    this.buf = []; this.sent = []; this.shot = 0; this.notify = new Em();
+    this.o = Object.assign({ handle: 3, chunk: 20, failLinks: 0, quietTimes: 0, registerStatus: 0, helloOn: "2810", wrongHello: "quiet", pairWaits: 0, wake: 0, notLevel: false, dupes: true, delay: 1, resend: 7500, tries: 3 }, o);
+    this.buf = []; this.sent = []; this.shot = 0; this.num = 5800; this.waiting = new Map(); this.repeats = 0; this.notify = new Em();
     const self = this, dev = this.device = new Em();
     dev.name = "Approach R10";
     dev.gatt = {
@@ -22,6 +22,11 @@ class FakeR10 {
     this.bluetooth = { requestDevice: async o => { self.asked = o; return dev; } };
   }
   raw(bytes) { const u = new Uint8Array(bytes); this.notify.fire("characteristicvaluechanged", { target: { value: new DataView(u.buffer) } }); }
+  /* Like the real one in the log of Dec 28: every message has a number, and it's sent again until an answer names that number, three times in all. `lose` drops the first copy on the way. */
+  tell(id, pb, type) {
+    const key = type + "/" + id, w = { n: 1, timer: 0 }, go = () => this.push(pbFrame(id, pb, type)); if (this.lose > 0) this.lose--; else go();
+    if (this.o.resend) { this.waiting.set(key, w); const again = () => { if (!this.device.gatt.connected || !this.waiting.has(key)) return this.waiting.delete(key); this.repeats++; go(); if (++w.n < this.o.tries) w.timer = setTimeout(again, this.o.resend); else this.waiting.delete(key); }; w.timer = setTimeout(again, this.o.resend); w.timer.unref?.(); }
+  }
   push(f) { if (!this.device.gatt.connected) return; const w = wrap(f); for (let i = 0; i < w.length; i += this.o.chunk - 1) this.raw([this.o.handle, ...w.slice(i, i + this.o.chunk - 1)]); }
   /* helloOn says which channel this pretend R10 listens on; on the other it stays quiet or refuses the write */
   async hello(name, b) {
@@ -45,12 +50,13 @@ class FakeR10 {
   }
   got(f) {
     this.sent.push(f);
+    if (f.type === T.ACK && f.payload.length >= 9) { const key = (f.payload[0] | f.payload[1] << 8) + "/" + (f.payload[3] | f.payload[4] << 8), w = this.waiting.get(key); if (w && !f.payload[2] && !f.payload[9] && !f.payload[10]) { clearTimeout(w.timer); this.waiting.delete(key); } }
     const of = f.type === T.ACK ? L.fields && (f.payload[0] | f.payload[1] << 8) : 0;
     if (of === T.INFO) { this.push(frame(T.FIT_DEF, [1, 2, 3])); this.push(frame(T.CONFIG, [13, 0, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0])); }
     if (f.type === T.CONFIG) { if (!(f.payload[4] & 0x40)) throw new Error("no swing sensor bit"); this.push(ack(T.CONFIG)); }
     if (f.type !== T.PB_REQ) return;
-    this.push(ack(T.PB_REQ));
-    const e = fields(f.payload.slice(14)), res = pb => this.push(pbFrame(1, pb, T.PB_RES));
+    const id = f.payload[0] | f.payload[1] << 8; this.push(ack(T.PB_REQ, [...u16(id), ...u32(0), 0, 0]));
+    const e = fields(f.payload.slice(14)), res = pb => this.tell(id, pb, T.PB_RES);
     if (e[30]) res(fMsg(30, fMsg(2, fMsg(1, [...fInt(1, 0), ...fMsg(2, fInt(1, 8))]))));
     if (e[38]) {
       const c = fields(e[38]);
@@ -59,13 +65,13 @@ class FakeR10 {
       if (c[7]) { res(fMsg(38, fMsg(8, fInt(1, 0)))); this.o.notLevel = false; this.report(fMsg(4, [...fInt(1, 1), ...fInt(2, 0)])); this.phase(2); }
     }
   }
-  report(m) { this.push(pbFrame(9, fMsg(30, fMsg(3, [...fInt(1, 8), ...fMsg(1001, m)])))); }
+  report(m) { this.tell(++this.num & 0xffff, fMsg(30, fMsg(3, [...fInt(1, 8), ...fMsg(1001, m)])), T.PB_REQ); }
   phase(p) { this.report(fMsg(1, fInt(1, p))); }
   fault(c) { this.report(fMsg(3, [...fInt(1, c), ...fInt(2, 2), ...fMsg(3, [...fFloat(1, 4.5), ...fFloat(2, 21)])])); }
   async hit(mph, up, side, spin = 2400) {
     this.phase(3); await tick(this.o.delay * 10); this.phase(4); await tick(this.o.delay * 10);
     const ball = mph == null ? [] : fMsg(3, [...fFloat(1, up), ...fFloat(2, side), ...fFloat(3, mph / 2.236936), ...fFloat(4, 3), ...fFloat(5, spin), ...fInt(6, 0), ...fInt(7, 1)]);
-    const m = fMsg(2, [...fInt(1, ++this.shot), ...fInt(2, 1), ...ball, ...fMsg(4, [...fFloat(1, 20), ...fFloat(2, 0), ...fFloat(3, 0), ...fFloat(4, 0)])]);
+    const m = fMsg(2, [...fInt(1, ++this.shot), ...fInt(2, 1), ...ball, ...fMsg(4, [...fFloat(1, 20), ...fFloat(2, 0), ...fFloat(3, 0), ...fFloat(4, 0)]), ...fMsg(5, fInt(3, this.clock?.() ?? Date.now() % 1e9))]);
     this.report(m); if (this.o.dupes) this.report(m);
     this.phase(2);
   }

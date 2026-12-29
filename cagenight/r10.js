@@ -51,6 +51,8 @@ function frame(type, payload) {
   return [...f, ...u16(crc16(f))];
 }
 const ack = (type, extra = []) => frame(T.ACK, [...u16(type), 0, ...extra]);
+/* The answer to a protobuf message, laid out the way the R10 answers ours: which message, how far into it, kept, no error. */
+const got = (type, id, off = 0) => ack(type, [...u16(id), ...u32(off), 0, 0]);
 const wrap = f => [0, ...cobsEncode(f), 0];
 function parseFrame(cobs) {
   let f = cobsDecode(cobs);
@@ -128,7 +130,7 @@ function decode(pb) {
 }
 const tilt = b => { const t = fields(b); return { roll: t[1] || 0, pitch: t[2] || 0 }; };
 function readHit(s) {
-  const r = { kind: "hit", id: s[1] || 0, regular: s[2] === 1, ball: null, bat: null };
+  const r = { kind: "hit", id: s[1] || 0, clock: s[5] ? fields(s[5])[3] || null : null, regular: s[2] === 1, ball: null, bat: null };
   if (s[3]) {
     const b = fields(s[3]);
     r.ball = { mph: (b[3] || 0) * 2.236936, up: b[1] || 0, side: b[2] || 0, spin: b[5] || 0, spinHow: SPIN[b[6] || 0] || "other",
@@ -183,7 +185,7 @@ class R10 {
   }
   step(at, n) { this.at = at; this.log("Step: " + at); this.on({ step: at, attempt: n }); }
   async once(n) {
-    this.live = false; this.handle = null; this.buf = []; this.queue = Promise.resolve(); this.reqId = 1; this.stage = "register"; this.parts = null;
+    this.live = false; this.handle = null; this.buf = []; this.queue = Promise.resolve(); this.reqId = 1; this.had = new Map(); this.newest = null; this.stage = "register"; this.parts = null;
     this.busy = true;
     const done = new Promise((ok, no) => { this.ok = ok; this.no = no; });
     done.catch(() => {});
@@ -270,10 +272,11 @@ class R10 {
     }
   }
   handleFrame({ type, payload }) {
-    // Messages that carry the device's own serial number are never written to the log.
-    const priv = [T.INFO, T.FIT_DEF, T.FIT_DATA, 5003, 5004].includes(type) || (type >= 5101 && type <= 5112);
+    // Messages that carry the device's own serial number are never written to the log. Answers we sent aren't either, and a message that only says what the R10 is doing goes in
+    // as those few words, so one night of readings fits.
+    const pb_ = type === T.PB_REQ || type === T.PB_RES, priv = [T.INFO, T.FIT_DEF, T.FIT_DATA, 5003, 5004].includes(type) || (type >= 5101 && type <= 5112);
     if (type === T.INFO) this.log(`in  5024 device info: product ${rd16(payload, 2)}, software ${rd16(payload, 8)}, protocol ${rd16(payload, 0)}`);
-    else this.log(`in  ${type} ${priv ? "(not kept)" : hex(payload)}`);
+    else if (!pb_ && type !== T.ACK) this.log(`in  ${type} ${priv ? "(not kept)" : hex(payload)}`);
     if (type === T.INFO) { this.version = rd16(payload, 8); this.send(hostInfo(), "hello back"); this.stage = "caps"; }
     else if (type === T.FIT_DEF || type === T.FIT_DATA) this.send(ack(type, [0]));
     else if (type === T.CONFIG) { this.send(ack(type)); this.send(hostCaps(), "what we can do"); this.stage = "capsAck"; }
@@ -283,8 +286,9 @@ class R10 {
       if (of === T.CONFIG && this.stage === "capsAck") { this.stage = "subscribe"; this.request(REQ.subscribe, "send me hits"); }
     }
     else if (type === T.PB_REQ || type === T.PB_RES) {
-      this.send(ack(type));                          // answer first, so it does not send the hit again
       const id = rd16(payload, 0), off = rd32(payload, 2), total = rd32(payload, 6), len = rd32(payload, 10);
+      this.send(this.oldAck ? ack(type) : got(type, id, off));                 // answer first, and say which message, or it sends the same one again every 7 to 8 seconds
+      if (this.again(type, id, off)) return;
       let pb = payload.slice(14, 14 + len);
       if (total > pb.length) {
         if (off === 0) this.parts = { id, got: [] };
@@ -292,9 +296,18 @@ class R10 {
         this.parts.got.push(...pb); if (this.parts.got.length < total) return;
         pb = this.parts.got; this.parts = null;
       }
-      for (const ev of decode(pb)) this.event(ev);
+      const evs = decode(pb), old = type === T.PB_REQ && this.older(id);
+      if (evs.some(ev => ev.kind !== "phase") || !evs.length) this.log(`in  ${type} ${hex(payload)}`);
+      for (const ev of evs) if (ev.kind === "phase" && old) this.log(`#${id} came late (${PHASES[ev.phase] || ev.phase}), skipped`); else this.event(ev);
     }
   }
+  /* A message the R10 sends twice counts once. */
+  again(type, id, off) {
+    const k = type + "/" + id + "/" + off, now = Date.now(); for (const [q, t] of this.had) if (now - t > 60000) this.had.delete(q); else break;
+    if (this.had.has(k)) { this.log(`#${id} again`); return true; } this.had.set(k, now); return false;
+  }
+  /* Its messages are numbered. One that shows up after a newer one is old news about what the R10 is doing. A hit still counts, whenever it comes. */
+  older(id) { if (this.newest == null) { this.newest = id; return false; } const d = (id - this.newest) & 0xffff; if (d && d < 0x8000) { this.newest = id; return false; } return d !== 0; }
   event(ev) {
     switch (ev.kind) {
       case "subscribed":
@@ -331,7 +344,7 @@ class R10 {
   ask(what) { if (this.live) this.request(REQ[what], what); }
   setTee(feet) { if (this.live) this.request(REQ.tee(feet / 3), `set back ${feet} ft`); }
   send(f, why) {
-    this.log(`out ${rd16(f, 2)} ${why || "ok"}`);
+    if (rd16(f, 2) !== T.ACK || why) this.log(`out ${rd16(f, 2)} ${why || "ok"}`);
     const w = wrap(f), h = this.handle, ch = this.cw, run = this.run;
     this.queue = this.queue.then(async () => {
       for (let i = 0; i < w.length; i += 19) {
@@ -352,6 +365,6 @@ class R10 {
   close() { this.busy = false; this.live = false; try { this.device && this.device.gatt.connected && this.device.gatt.disconnect(); } catch (e) {} }
   disconnect() { this.stop = true; this.run++; if (this.cbOn) { this.cbOn.removeEventListener("characteristicvaluechanged", this.cb); this.cbOn = null; } this.log("Disconnected by hand"); this.close(); this.phase = null; this.on({ off: true }); }
 }
-const api = { R10, SERVICE, CH_NOTIFY, CH_WRITE, T, crc16, cobsEncode, cobsDecode, frame, ack, wrap, parseFrame, pbFrame, decode, fields, fMsg, fInt, fFloat, REQ, hostCaps, hostInfo, u16, u32, hex };
+const api = { R10, SERVICE, CH_NOTIFY, CH_WRITE, T, crc16, cobsEncode, cobsDecode, frame, ack, got, wrap, parseFrame, pbFrame, decode, fields, fMsg, fInt, fFloat, REQ, hostCaps, hostInfo, u16, u32, hex };
 if (typeof module !== "undefined") module.exports = api; else root.R10Lib = api;
 })(typeof window !== "undefined" ? window : globalThis);
