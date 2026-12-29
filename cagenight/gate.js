@@ -16,6 +16,8 @@
   if (location.hash === "#guest") { if (!home && !get(OWN.key)) put(DOOR, "guest"); history.replaceState(null, "", plain); }
   const guest = home || get(DOOR) === "guest", D = home ? { ...GUEST, key: "cagenight.gate" } : guest ? GUEST : OWN;
   const apple = /iPhone|iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, hasBT = () => !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
+  /* A link that ends in #kids is only for looking at the kids' numbers. It opens right in Safari or Chrome after the same sign-in, with no trip to Bluefy, which is only for the R10. */
+  const looking = home && location.hash === "#kids", needsBluefy = () => guest && apple && !hasBT() && !looking;
   if (apple) put("nate.install.later:" + location.pathname.split("/").slice(0, 3).join("/"), String(Date.now()));   // a home screen copy on an iPhone opens without Bluetooth, so don't offer one
 
   const FB = "https://www.gstatic.com/firebasejs/11.6.0/", $ = s => document.querySelector(s);
@@ -58,7 +60,7 @@
     if (carried && carry(user)) return;
     if (trading) return;                     // a code is being traded in: enter() checks once it's done
     if (!user) { lock(); gate(refused ? NOPE : ""); refused = false; return; }
-    const known = saved() === user.uid, here = guest && apple && !hasBT();
+    const known = saved() === user.uid, here = needsBluefy();
     if (known && !here) open();              // this account got in before on this phone, so no signal is needed at the cage
     try { await store(f).doc(D.line).get({ source: "server" }); if (home) put(ROLE, await role(f)); saved(user.uid); here ? handOff() : await open(); }
     catch (e) {
@@ -152,12 +154,12 @@
 
   async function start() {
     /* Wi-Fi that's connected but goes nowhere never answers and never fails. An account that got in before gets in after a few seconds, the same as with no signal. */
-    if (saved() && !(guest && apple && !hasBT())) setTimeout(() => { if (!inside && !opening && !trading && !carried && saved()) open(); }, 6000);
+    if (saved() && !needsBluefy()) setTimeout(() => { if (!inside && !opening && !trading && !carried && saved()) open(); }, 6000);
     carried = takeCarried(); window.addEventListener("hashchange", async () => { const c = takeCarried(); if (c && !inside && !trading) { carried = c; const f = await fb().catch(() => null); if (f) carry(auth(f).currentUser); } });
     try {
       const f = await fb(); if (!guest) auth(f).getRedirectResult().catch(() => {});
       auth(f).onAuthStateChanged(check);
-    } catch (e) { saved() && !(guest && apple && !hasBT()) ? open() : gate(FAR); }   // sign-in can't load without signal: an account that got in before still gets in
+    } catch (e) { saved() && !needsBluefy() ? open() : gate(FAR); }   // sign-in can't load without signal: an account that got in before still gets in
   }
   /* For shared teams, at the new address only: the storage, as whoever is signed in. The storage's own rules decide what they can see. */
   const cloud = async () => {
