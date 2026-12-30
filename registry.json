@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-27",
+  "updated": "2026-12-30",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,31 +766,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 27, 2026",
-          "t": "Phone alerts read far less: a quiet minute is one small read, and only new log lines and notes are read; versions 20261227b",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/11bdee223ae471d7b1d071640d468d29fb708e8f"
+          "d": "Dec 30, 2026",
+          "t": "Bring the called-off game fix in with the computer calendar; versions 20261230b",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/c00f47a3dec89d5da7c9864455601da7c6a51052"
         },
-        "version": "1.54.4",
+        "version": "1.55.1",
         "history": [
           {
-            "v": "1.54.4",
-            "t": "Phone alerts read far less: a quiet minute is one small read, and only new log lines and notes are read; versions 20261227b"
+            "v": "1.55.1",
+            "t": "Bring the called-off game fix in with the computer calendar; versions 20261230b"
           },
           {
-            "v": "1.54.3",
-            "t": "Phone alerts: a lost test says when it was sent and to which app; Samsung Internet is pointed to Chrome; versions 20261227a"
+            "v": "1.55.0",
+            "t": "A called-off game can't come back over a practice, by hand or through a swap; new block times that would stack two bookings are caught"
           },
           {
-            "v": "1.54.2",
-            "t": "Event sheet lines wrap; the buttons beside a month stay inside the list's edge; versions 20261226p"
+            "v": "1.54.9",
+            "t": "The overlap fix under the computer calendar, together; versions 20261230b"
           },
           {
-            "v": "1.54.1",
-            "t": "The picked look: rows grow with bigger text, a double tap never reaches the page under a closing sheet; versions 20261226o"
+            "v": "1.54.8",
+            "t": "Overlap screen test reads the same on the coming computer calendar"
           },
           {
-            "v": "1.54.0",
-            "t": "The picked look: family, fan and public pages, tablet header, month and week taps open the sheet; tests for the sheet and the tabs"
+            "v": "1.54.7",
+            "t": "Bookings that overlap on one field block each other, also at the same second: a count per field and day in the rules, the board, moves, loaded games and called-off games covered; v"
           }
         ],
         "caps": [
