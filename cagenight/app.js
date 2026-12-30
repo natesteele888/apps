@@ -669,7 +669,7 @@ CITIES.marshall = { n: "Powell Field", own: 1, base: 70, mound: 50, q: Array.fro
 CITIES.marshallup = { ...CITIES.marshall, n: "Marshall Softball", own: 3, base: 60, mound: 40 };
 /* The same field in 1995, when it was the Little League diamond: a grass infield, 60 foot bases, a mound at 46. */
 /* Marshall's little gravel T-ball field, for fun: about 94 feet down the right line, 98 to center, 103 down the left, 50 foot bases. It's played at half size, so the 3D park draws it twice as big, people too. */
-CITIES.marshalltee = { ...CITIES.marshall, n: "Marshall T-Ball", own: 5, base: 50, mound: 31, size: .5, grow: 1.8, trees: 1, q: Array.from({ length: 19 }, (_, i) => { const d = i * 5 - 45; return [d, +(d < 0 ? 98 - d / 9 : 98 - d * 4 / 45).toFixed(1), 4, 4]; }).flat() };
+CITIES.marshalltee = { ...CITIES.marshall, n: "Marshall T-Ball", own: 5, base: 50, mound: 31, size: .5, grow: 1.8, trees: 1, q: Array.from({ length: 19 }, (_, i) => { const d = i * 5 - 45; return [d, +(d < 0 ? 98 - d / 9 : 98 - d * 4 / 45).toFixed(1), 8, 8]; }).flat() };
 CITIES.marshall95 = { ...CITIES.marshall, n: "Old Marshall Park 1995", own: 4, base: 60, mound: 46 };
 CITIES.mcnally = { n: "McNally Field", own: 2, base: 60, mound: 46, q: Array.from({ length: 19 }, (_, i) => [i * 5 - 45, far(i * 5 - 45), 4, 4]).flat(), s: "#55762f", w: "#7d867f", open: [[-46, 46]], c: 0 }; }
 /* The field in the woods by the road. One straight fence, set by how far it is down the left line and in center; it ends in right center with a taller piece that turns in, and right field is open, out to the
@@ -2028,8 +2028,8 @@ const SCREEN = {
   <label><span>Hits in a bucket, at least</span><select data-cfg="least">${[0, 5, 6, 7, 8, 9, 10, 12, 15, 20].map(n => `<option value="${n}" ${+(db.cfg.least ?? LEAST) === n ? "selected" : ""}>${n || "Don't count"}</option>`).join("")}</select></label>
   ${pickOf("air", airF(), [[50, "Cold, 50°"], [70, "Normal, 70°"], [90, "Hot, 90°"]], "Air")}<p class="dim small">Balls carry a little farther in hot air. Distances are estimates from physicist Alan Nathan's published baseball numbers: the R10 measures how the ball leaves the bat, not where it lands.</p>
   ${stationSet()}<!--card--><button class="full" data-act="newsession">Count hits from here as a new night</button>`,
-  park: () => `<!--card-->${parkRow()}${isMini() ? `<p class="dim small pline">${parkLine()}</p>` : ""}
-  <h2>Kids in the field</h2>${tog(`data-act="men"`, menOn(), "Put fielders out", "Nine pretend kids chase each hit, and the TV calls it an out, a single, a double, a triple or a home run")}${flick("kids", kidsOn(), "Fielders make mistakes", "Errors and close plays. Off, all nine play the same")}${flick("runs", runnersOn(), "Show runners on base")}<p class="dim small">Each fielder has their own height, speed and arm, from 4 foot 6 to 5 foot 2. How often they catch it is our guess.</p>
+  park: () => `<!--card-->${parkRow()}${isMini() ? `<p class="dim small pline">${parkLine()}</p>` : ""}${hasSeason() ? seasonPick() : ""}
+  <h2>Kids in the field</h2>${tog(`data-act="men"`, menOn(), "Put fielders out", "Nine pretend kids chase each hit, and the TV calls it an out, a single, a double, a triple or a home run")}${flick("kids", kidsOn(), "Fielders make mistakes", "Errors and close plays. Off, all nine play the same")}${flick("runs", runnersOn(), "Show runners on base")}${isMini() && hasSides(parkKey()) ? flick("nextdoor", sidesOn(), "Games on the other fields", "Kids playing on the two Marshall fields next to this one, far off. Not at night") : ""}<p class="dim small">Each fielder has their own height, speed and arm, from 4 foot 6 to 5 foot 2. How often they catch it is our guess.</p>
   <h2>Derby</h2>${seg("dkind", derbyKind(), Object.entries(KINDS).map(([k, v]) => [k, v[1]]), "Kind of derby")}<p class="dim">${{ homer: "Count the balls that leave the park. Fouls and balls off the wall are swings too.", target: "The first board the ball meets takes it, and a ball that rolls up the ramp keeps going. Set a target to 0 to take it off the field.", ripken: "Set up from memory, not from a rules sheet, so change anything that's off. It uses the park's own fence, or a closer one if you put one up." }[derbyKind()]}</p>
   <button data-act="derby" class="${derbyOn() ? "" : "go"}">${derbyOn() ? "End" : "Start"} ${KINDS[derbyKind()][0]}</button>
   ${derbyKind() === "ripken" ? `<label><span>Time on the clock</span><select data-derby="secs">${[[60, "1 minute"], [75, "1:15"], [90, "1:30"], [120, "2 minutes"], [180, "3 minutes"]].map(([v, n]) => `<option value="${v}" ${(derby().secs ?? 90) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label><label><span>Timeouts</span><select data-derby="outs">${[0, 1, 2, 3].map(v => `<option ${(derby().outs ?? 1) === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>` : `<label><span>Swings in a turn</span><select data-derby="swings">${[[5, "5"], [8, "8"], [10, "10"], [15, "15"], [0, "No limit"]].map(([v, n]) => `<option value="${v}" ${(derby().swings ?? 10) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`}
@@ -2151,7 +2151,7 @@ const PARK = "on", park3 = () => db.cfg.real || PARK;   /* which park shows unti
 const want3d = () => view3d && isMini() && park3() !== "off" && !store.get(SLOW, false);
 /* The file is fetched quietly after the app opens. The park itself is built when the TV view opens, before any ball flies. */
 function load3d(ahead) {
-  if (P3.state === "ready" && P3.built !== looks3d()) { try { P3.park.stop(); } catch (e) {} P3.cv.remove(); Object.assign(P3, { state: "none", park: null, cv: null }); }   /* another park was picked */
+  if (P3.state === "ready" && P3.built !== looks3d()) { try { P3.park.stop(); } catch (e) {} P3.cv.remove(); Object.assign(P3, { state: "none", park: null, cv: null, kidsUp: false, sides: false }); }   /* another park was picked */
   if (P3.state !== "none" || !want3d()) return;
   if (typeof Park3D !== "undefined") return ahead ? 0 : make3d();
   P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = () => { P3.state = "none"; if (tvOn || touring) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
@@ -2163,20 +2163,42 @@ const big = v => v / sizeNow, blow = T => sizeNow === 1 || !T ? T : { ...T, pts:
 function skyAt(k) { const s = db.cfg.sky; return s === "night" ? "night" : cityOf(k)?.own ? "day" : s === "day" ? "day" : "sunset"; }
 function skyNow() { return skyAt(parkKey()); }
 function night() { return skyNow() === "night"; }
-const looks3d = () => parkKey() + { day: "/day", night: "/night", sunset: "" }[skyNow()];
+/* The town fields have a season: spring, summer or fall, starting on summer. Winter is a joke that stays out of sight until the word Season is pressed and held. The big league parks have none. */
+const SEASONS = [["spring", "Spring"], ["summer", "Summer"], ["fall", "Fall"], ["winter", "Winter"]], hasSeason = () => !!cityOf(parkKey())?.own, seasonNow = () => SEASONS.some(([k]) => k === db.cfg.season) ? db.cfg.season : "summer"; let snowSeen = false;
+const seasonPick = () => { const on = seasonNow(), l = SEASONS.filter(([k]) => k !== "winter" || snowSeen || on === "winter"); return `<div class="lab"><b class="snowkey">Season</b></div><div class="seg" role="group" aria-label="Season">${l.map(([k, n]) => `<button type="button" data-pick="season|${k}" aria-pressed="${k === on}">${n}</button>`).join("")}</div>`; };
+const looks3d = () => parkKey() + { day: "/day", night: "/night", sunset: "" }[skyNow()] + (hasSeason() ? "/" + seasonNow() : "");
 function setSky(v) { if (v === "night" || v === "day") db.cfg.sky = v; else delete db.cfg.sky; kept = null; hot = null; anim = 0; save(); }
 function picOf(k) { return `parks/${skyAt(k) === "night" ? "night/" : skyAt(k) === "day" && !cityOf(k)?.own ? "day/" : ""}${k}.webp`; }   /* the picker's picture of it, in the same light */
 const nextSky = () => { const l = cityOf(parkKey())?.own ? ["day", "night"] : ["day", "sunset", "night"]; return l[(l.indexOf(skyNow()) + 1) % l.length]; };
-const spec3d = () => { const base = big(park()[3]), C = cityOf(onNow), seats = MINIWALL.slice(0, -1).map((_, i) => seatsAt(i)?.map(big) || null), wall = sizeNow === 1 ? MINIWALL : MINIWALL.map(p => ({ d: p.d, r: big(p.r), h0: big(p.h0), h1: big(p.h1) })); return C ? { wall, size: sizeNow, night: night(), day: skyNow() === "day", seats, base, tall: -1, colors: { seat: C.s, seat2: C.s, wall: C.w }, board: C.b, tex: C.t, props: C.p, berm: C.berm, city: C.c, seed: 11 + [...C.n].reduce((a, c) => a * 31 + c.charCodeAt(0) & 65535, 7), hiTop: C.hi, grow: C.grow, own: C.own, name: C.own && C.n.toUpperCase() } : { wall, size: sizeNow, night: night(), day: skyNow() === "day", seats, base, tall: 0, boston: true, props: [["flag", -9], ["pens", 16.5, 38.5], ["ladder"], ["redseat", 30.5], ["backwall", -8, 38]] }; };
+const spec3d = () => { const base = big(park()[3]), C = cityOf(onNow), seats = MINIWALL.slice(0, -1).map((_, i) => seatsAt(i)?.map(big) || null), wall = sizeNow === 1 ? MINIWALL : MINIWALL.map(p => ({ d: p.d, r: big(p.r), h0: big(p.h0), h1: big(p.h1) })); return C ? { wall, size: sizeNow, night: night(), day: skyNow() === "day", seats, base, tall: -1, colors: { seat: C.s, seat2: C.s, wall: C.w }, board: C.b, tex: C.t, props: C.p, berm: C.berm, city: C.c, seed: 11 + [...C.n].reduce((a, c) => a * 31 + c.charCodeAt(0) & 65535, 7), hiTop: C.hi, grow: C.grow, own: C.own, ...(C.own ? { season: seasonNow() } : {}), name: C.own && C.n.toUpperCase() } : { wall, size: sizeNow, night: night(), day: skyNow() === "day", seats, base, tall: 0, boston: true, props: [["flag", -9], ["pens", 16.5, 38.5], ["ladder"], ["redseat", 30.5], ["backwall", -8, 38]] }; };
 function make3d() {
   if (!demo && hot && anim && performance.now() - anim < 9000 && tvOn) { P3.state = "loading"; setTimeout(make3d, 1500); return; }   /* never in the middle of a hit */
   try {
     const cv = document.createElement("canvas"); cv.id = "tv3d"; cv.addEventListener("webglcontextlost", e => { e.preventDefault(); drop3d("the phone took its graphics back"); });
     P3.built = looks3d(); P3.park = Park3D.stadium(cv, spec3d());
-    Object.assign(P3, { cv, state: "ready", level: 0, key: "", size: "", n: 0, sum: 0 }); log("3D park ready"); if (demo && !touring) shown(demo); if (tvOn) field();
+    Object.assign(P3, { cv, state: "ready", level: 0, key: "", size: "", n: 0, sum: 0 }); log("3D park ready"); kids3d(); if (demo && !touring) shown(demo); if (tvOn) field();
   } catch (e) { drop3d(e.message); }
 }
-function drop3d(why, slow) { log("3D park off: " + why); try { P3.park && P3.park.stop(); } catch (e) {} P3.cv && P3.cv.remove(); Object.assign(P3, { state: slow ? "none" : "broken", park: null, cv: null }); if (slow) store.set(SLOW, true); if (tvOn) field(); }
+/* The kids in the games on the other fields. They come in after the park does, so nothing waits on them, and only at Marshall. If their file doesn't load, those fields stay empty and nothing else changes. */
+async function kids3d() {
+  if (!Park3D.loadKids || !P3.park.games || !hasSides(parkKey()) || skyNow() === "night" || !sidesOn() || P3.slowSides) return; const park = P3.park;
+  try {
+    P3.kids ||= fetch("kids.glb").then(r => { if (!r.ok) throw new Error("not there"); return r.arrayBuffer(); }).then(Park3D.loadKids); const K = await P3.kids;
+    const go = () => { if (P3.park !== park) return; if (anim && performance.now() - anim < 9000 && tvOn && !demo) return setTimeout(go, 700);   /* never in the middle of a hit */ P3.kidsUp = true; sides(K); }; go();
+  } catch (e) { P3.kids = null; log("The games on the other fields didn't load: " + e.message); }
+}
+/* The town park has three fields. While kids hit on one, made up games go on at the other two, far off and small. They're only for looks: no call, hit or number has anything to do with them.
+   They're the first thing to go when a phone falls behind. Nobody plays there at night: those fields have no lights. */
+const sidesOn = () => db.cfg.nextdoor !== "off", hasSides = k => [1, 3, 5].includes(cityOf(k)?.own);
+async function sides(K) {
+  const park = P3.park, want = !!park?.games && sidesOn() && P3.kidsUp && !P3.slowSides && !P3.level; if (!park || want === !!P3.sides) return; if (!want) { P3.sides = false; park.games?.(null); return; }
+  P3.sides = true; park.heard = farCrack; park.games(K || await P3.kids);
+}
+/* a bat, a long way off */
+function farCrack() {
+  if (!SND.bed || !tvOn || !soundOn() || anim && performance.now() - anim < 9000) return; const a = SND.ac, n = a.currentTime, o = a.createOscillator(), f = a.createBiquadFilter(), g = a.createGain(); o.type = "triangle"; o.frequency.setValueAtTime(1500 + Math.random() * 300, n); o.frequency.exponentialRampToValueAtTime(900, n + .08); f.type = "lowpass"; f.frequency.value = 1700; g.gain.setValueAtTime(.0001, n); g.gain.linearRampToValueAtTime(.022, n + .004); g.gain.exponentialRampToValueAtTime(.0001, n + .13); o.connect(f).connect(g).connect(SND.out); o.start(n); o.stop(n + .15);
+}
+function drop3d(why, slow) { log("3D park off: " + why); try { P3.park && P3.park.stop(); } catch (e) {} P3.cv && P3.cv.remove(); Object.assign(P3, { state: slow ? "none" : "broken", park: null, cv: null, kidsUp: false, sides: false }); if (slow) store.set(SLOW, true); if (tvOn) field(); }
 function size3d() {
   const tv = $("#tv"), w = tv.clientWidth, h = tv.clientHeight, box = tv.getBoundingClientRect(), bar = $("#tv .bar").getBoundingClientRect(), me = $("#tv .me").getBoundingClientRect(), foot = $("#tv .foot").getBoundingClientRect(), tall = h >= w;
   const fly = tv.classList.contains("fly"), lb = $("#tv .lb")?.getBoundingClientRect(), left = fly || tall ? 0 : me.width * .8 / w, right = fly || tall || !lb || !lb.width ? 1 : 1 - lb.width * .92 / w;
@@ -2192,6 +2214,7 @@ const onFire = h => !!h && !!h.p && !demo && hotPct() > 0 && r0(h.mph * 10) >= r
 /* At contact the picture starts at the hitter's own eyes, then goes up over the plate. Setup can keep it up high. */
 const eyesOn = () => db.cfg.eyes !== "off";
 function field3d(last, flying, still, tell) {
+  sides();
   onScreen = young(last && drawn(last) && last !== demo ? last.p : db.up);
   const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + shape() + (derbyOn() && !demo ? JSON.stringify(derby()) : "") + (menOn() && !demo) + shirts() + kidsOn() + holds(nowOn()) + onScreen + eyesOn(), run = t && last ? runs(last) : [];
   if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
@@ -2202,7 +2225,7 @@ function field3d(last, flying, still, tell) {
     const s = flying && !still ? (now - anim) / 1000 : t ? t.secs + 90 : 0, busy = flying && !still && s < P3.park.length(t) + 2; if (tv.classList.contains("fly") !== wide) { wide = !wide; size3d(); } if (flying && !still && !encore && s >= P3.park.again(t)) { encore = true; cheer(t, .6); }
     if (!busy && gap < 62) return; P3.last = now;            /* between hits the crowd moves at an easy pace, to keep the phone cool */
     if (busy && s > .4 && gap < 250) {
-      P3.sum += gap; if (++P3.n >= 45) { const avg = P3.sum / P3.n; P3.n = P3.sum = 0; if (avg > 42) { if (++P3.level >= DETAIL.length) { P3.level = 0; return drop3d(`${r0(1000 / avg)} pictures a second on the lowest detail`, true); } log(`3D park detail down to ${P3.level + 1}, was ${r0(1000 / avg)} pictures a second`); size3d(); } }
+      P3.sum += gap; if (++P3.n >= 45) { const avg = P3.sum / P3.n; P3.n = P3.sum = 0; if (avg > 42 && P3.sides) { P3.slowSides = true; sides(); log(`The games on the other fields stopped: ${r0(1000 / avg)} pictures a second`); } else if (avg > 42) { if (++P3.level >= DETAIL.length) { P3.level = 0; return drop3d(`${r0(1000 / avg)} pictures a second on the lowest detail`, true); } log(`3D park detail down to ${P3.level + 1}, was ${r0(1000 / avg)} pictures a second`); size3d(); } }
     }
     try { P3.park.runners?.(blowAt(flying && !still && s < t.secs + .6 ? whereRun(run, s) : standing()).map(q => ({ ...q, kit: kitOf(q) }))); P3.park.frame(t ? Math.min(1, s / t.secs) : 0, s, now / 1000); } catch (e) { return drop3d(e.message); }
     if (t && !told && s >= t.secs) { told = true; tell(); }
@@ -2725,7 +2748,7 @@ const act = {
 /* One setting changes: from a list, a row of choices or a switch. */
 const stay = () => { const y = window.scrollY; draw(); if (!tvOn) scrollTo(0, y); };
 function setCfg(k, v) {
-  db.cfg[k] = k === "ft" ? +v : v; if (k === "ft") r10?.setTee(+v); if (k === "ack" && r10) r10.oldAck = v === "old"; if (k === "real") store.set(SLOW, false); save(); if (k === "kids" || k === "runs") kept = null; if (k === "field") stay();
+  db.cfg[k] = k === "ft" ? +v : v; if (k === "ft") r10?.setTee(+v); if (k === "ack" && r10) r10.oldAck = v === "old"; if (k === "real") store.set(SLOW, false); save(); if (k === "kids" || k === "runs") kept = null; if (k === "field") stay(); if (k === "nextdoor" && P3.park) kids3d();
   if (k === "turn") { if (stayWide()) goWide(); else if (canTurn) { lockWide(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } }
 }
 const pickCfg = (k, v) => { setCfg(k, v); stay(); };
@@ -2860,6 +2883,8 @@ for (const el of [$("#app"), $("#sheet")]) {
   el.addEventListener("pointerdown", e => { if (e.pointerType === "mouse" && e.button === 0) grab(e.target, e.clientX, e.clientY, true); });
   document.addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; if (press && Math.abs(e.clientY - press.y) > 6) lift(); slide(e.clientX, e.clientY); }); document.addEventListener("pointerup", e => { if (e.pointerType === "mouse") dropIt(true); });
   el.addEventListener("contextmenu", e => { if (e.target.closest(".strips,.hold")) e.preventDefault(); });
+  /* Press and hold the word Season, and winter turns up. */ {
+  let snow = 0; const thaw = () => { clearTimeout(snow); snow = 0; }; el.addEventListener("pointerdown", e => { if (!e.target.closest(".snowkey")) return; thaw(); snow = setTimeout(() => { snow = 0; if (snowSeen) return; snowSeen = true; navigator.vibrate?.(30); stay(); }, 800); }); for (const k of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(k, thaw); el.addEventListener("contextmenu", e => { if (e.target.closest(".snowkey")) e.preventDefault(); }); }
   el.addEventListener("keydown", e => { const p = e.target.dataset?.grip, d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!p || !d) return; e.preventDefault(); if (e.target.closest("[data-own]")) { const l = [...e.target.closest(".strips").querySelectorAll(".bar")]; linPick([p, Math.min(l.length - 1, l.findIndex(x => x.dataset.row === p) + d)], "move"); return void $(`[data-grip="${p}"]`)?.focus(); } const at = order().indexOf(p); if (place(p, at + d)) { draw(); reorder(); $(`[data-grip="${p}"]`)?.focus(); } });
   document.addEventListener("click", e => { if (Date.now() - noClick < 400) { noClick = 0; e.stopPropagation(); e.preventDefault(); } }, true);
   /* The list's lid: pull it up to open, down to close. A tap does either. */
@@ -2967,8 +2992,17 @@ function movedBar() { const m = atOld && !practice && store.get(MOVED); return m
 const moveBox = () => { const m = store.get(MOVED); return atOld ? `<h2>Cage Night has its own address</h2><p class="dim">${m ? `${many(m.n, "hit")} went there on ${day(m.at)}. This one kept its copy.` : "It's cagenight.web.app now. Take your players and hits there, then add that one to your home screen."}</p><button data-act="movehome" class="${m ? "" : "go"}">${m ? "Take newer hits there" : "Take my hits there"}</button>` : G.home && !db.hits.length && !guest() ? `<h2>Bring your hits over</h2><p class="dim">On this same phone, open the old Cage Night, go to Setup, and tap Take my hits there.</p>` : ""; };
 
 /* ---------- start ---------- */
-const toKids = () => { if (location.hash !== KIDLINK || !G.home) return; kidsDay = kidOpen = null; kidsLvl = ""; tab = "kids"; draw(); scrollTo(0, 0); };
-draw(); toKids(); window.addEventListener("hashchange", toKids);
+/* The look-only link opens on every kid. That's for the other coach: the owner's phone opens on Home, however it was opened, and the ending comes off the address so a saved tab or shortcut can't keep bringing it back.
+   Tapped while the app is already open, the link still goes there for either of them. */
+const toKids = first => { if (location.hash !== KIDLINK || !G.home) return; if (!guest()) { try { history.replaceState(history.state, "", location.href.split("#")[0]); } catch (e) {} if (first === true) return; } kidsDay = kidOpen = null; kidsLvl = ""; tab = "kids"; draw(); scrollTo(0, 0); };
+draw(); toKids(true); window.addEventListener("hashchange", () => toKids());
+/* A phone brings an app back on whatever screen was up last, even the next day. After AWAY it comes back on Home instead. Never with a session running, the R10 on or connecting, the TV view up, a message open or something half typed. */
+const AWAY = 5 * 60000; let awayAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") { awayAt = Date.now(); return; } const long = awayAt && Date.now() - awayAt > AWAY; awayAt = 0;
+  if (!long || framed || looking() || tab === "home" || running() || live.on || live.state === "busy" || tvOn || drag || !$("#sheet").hidden || [...document.querySelectorAll("#app input, #app textarea")].some(e => /^(text|number|date|tel|email|search|textarea)$/.test(e.type) && e.value !== e.defaultValue)) return;
+  window.CageTour?.back(); window.CageParks?.back(); SPIN.shut(); part_ = null; sure = null; tab = "home"; draw(); scrollTo(0, 0);
+});
 takeAdd(); window.addEventListener("hashchange", takeAdd);
 if (!framed) { addEventListener("storage", e => { if (e.key === (practice ? KEY.practice : KEY.real)) heardOther(); }); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") heardOther(); }); }
 if (G.home && G.cloud && !framed && typeof TeamSync !== "undefined") {
@@ -2982,5 +3016,5 @@ cover();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ night, skyNow, picOf, nextSky, setSky, looks3d, SPIN, oneHit, localDay, FIELD, where_: dir, bestFive: best, get demo_() { return demo; }, fly, flew, trip, ride, play, get SINCE() { return SINCE; }, set SINCE(v) { SINCE = v; memo.clear(); trips.clear(); rides.clear(); plays.clear(); }, onFire, hotLine, watchGame, shirts, batSide, cast, kitOf, outTimes, outsAt, midPlay, basesNow, basesSay, get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, seeing, readBox, watchNight, watchHit, popsOf, coachNight, improved, groupNeeds, goodWord, coachText, basesAfter, runsFor, inning, atBat, sideUp, sideOut, outsNow, runsBy, did, batted, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, young, playAs, leg_, DIA, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, log, takeIn, save, joinKids, twins, counted, ofSession, player, setAside, putBack, keepOff, backOn, kidCards, unshared, link, tally: countSheet, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ open: (t, p) => { tab = t; part_ = p || null; draw(); }, night, skyNow, picOf, nextSky, setSky, looks3d, SPIN, oneHit, localDay, FIELD, where_: dir, bestFive: best, get demo_() { return demo; }, fly, flew, trip, ride, play, get SINCE() { return SINCE; }, set SINCE(v) { SINCE = v; memo.clear(); trips.clear(); rides.clear(); plays.clear(); }, onFire, hotLine, watchGame, shirts, batSide, cast, kitOf, outTimes, outsAt, midPlay, basesNow, basesSay, get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, seeing, readBox, watchNight, watchHit, popsOf, coachNight, improved, groupNeeds, goodWord, coachText, basesAfter, runsFor, inning, atBat, sideUp, sideOut, outsNow, runsBy, did, batted, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, young, playAs, leg_, DIA, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, log, takeIn, save, joinKids, twins, counted, ofSession, player, setAside, putBack, keepOff, backOn, kidCards, unshared, link, tally: countSheet, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }
