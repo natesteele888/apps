@@ -6,3 +6,7 @@ Both taken from the npm package game-sound-effects 0.2.6, which passes them on u
 CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
 
 The glove pop, the slide and the fence are made for this app out of noise and tones, mixed with the sounds above, and are CC0 too.
+
+Sounds in outside.webm, outside.m4a, folks.webm and folks.m4a
+
+The breeze, the birds and the clapping are made for this app from scratch, out of noise and tones, with no recording in them. They are CC0 too.
