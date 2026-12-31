@@ -868,9 +868,11 @@ const TARGETS = [
   ["bl", "Big left board", -25, .85, 20, 12, 6, 200], ["br", "Big right board", 27, .85, 20, 12, 6, 200],
   ["top", "High board", 2, .88, 20, 12, 16, 300]
 ].map(([id, name, deg, far, w, tall, up, pts]) => ({ id, name, deg, far, w, tall, up, pts }));
-const PAYS = { hr: ["Home run", 250], wall: ["Off the wall", 100] };
+const PAYS = { hr: ["Home run", 500], wall: ["Off the wall", 100] };
 const derby = () => db.cfg.derby || {}, derbyOn = () => !!derby().on && isMini(), SWINGS = () => derbyKind() === "ripken" ? 0 : derby().swings ?? 10;
-const worth = (id, def) => { const v = (derby().pts || {})[id]; return v == null ? def : v; };
+const sign = (id, def) => { const v = (derby().pts || {})[id]; return v == null ? def : v; };
+/* A home run is the best thing a kid can hit: never under 500, and always more than the biggest sign up that night, whatever an older phone has saved. */
+const worth = (id, def) => id === "hr" ? Math.max(PAYS.hr[1], sign("hr", 0), 50 + Math.max(...TARGETS.map(t => sign(t.id, t.pts)))) : sign(id, def);
 const targets = () => derbyKind() !== "target" ? [] : TARGETS.filter(t => worth(t.id, t.pts) > 0).map(t => { const r = fence(t.deg) * t.far, [x, y] = pol(r, t.deg); return { ...t, pts: worth(t.id, t.pts), r, x, y }; });
 /* The whole ride: through the air, the bounces and the roll, until a board, the wall or the grass stops it. */
 const rides = new Map();
@@ -891,8 +893,9 @@ function ride(h) {
     else { vr -= 9 * dt; if (vr < 1) break; r += vr * dt; z = 0; }
     let stop = false;
     for (const t of T) {
+      /* the ramp takes any ball that meets it: one that rolls up it, one that hops onto it, and one that comes down on it out of the air. Slow ones stop on it, and still get paid. */
+      if (t.ramp) { if (t.done || r < t.at || r0 > t.at + 16) continue; const top = Math.max(0, Math.min(1, (r - t.at) / 16)) * t.tall, low = r0 < t.at && z0 + (z - z0) * (t.at - r0) / (r - r0 || 1) < .12; if (z > top + .1 && !low) continue; t.done = true; if (air !== false) vr *= .85; on = t; air = false; if (low) { r = t.at; z = 0; } else z = top; put(r, z); pay(t, out.pts.length - 1); continue; }
       if (t.done || r < t.at || r0 >= t.at) continue; const k = (t.at - r0) / (r - r0 || 1), hz = z0 + (z - z0) * k;
-      if (t.ramp) { if (hz < 1.2 && air !== true && vr > 16) { t.done = true; on = t; air = false; put(t.at, 0); pay(t, out.pts.length - 1); r = t.at; z = 0; } continue; }
       if (hz >= t.up - .12 && hz <= t.up + t.tall + .12) { t.done = true; put(t.at - .3, Math.max(0, hz)); pay(t, out.pts.length - 1); out.hit = out.pts.length - 1; out.call = "target"; for (let s = dt, y = hz; y > 0; s += dt) { y = hz - 16.1 * s * s; put(t.at - .3 - 7 * s, Math.max(0, y)); } stop = true; break; }
     }
     if (stop) break;
