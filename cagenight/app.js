@@ -971,16 +971,26 @@ function after(S, T, roll) {
     return go < 1.5 ? { x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 } : { x0: m.x, y0: m.y, x1: m.x + (tx - m.x) / d * go, y1: m.y + (ty - m.y) / d * go, t0: wait, t1: wait + go / sp };
   });
 }
+/* What a ball does once it's down: a few hops, each one lower, then it rolls until it dies or comes off the fence at `most` feet out. Adds a point for every hundredth of a second. */
+function rollOn(pts, call, d, most) {
+  const dt = .01, end = pts.length - 1, A = pts[Math.max(0, end - 3)], B = pts[Math.max(0, end - 1)], R = p => Math.hypot(p[0], p[1]);
+  let r = R(pts[end]), z = 0, vr = (R(B) - R(A)) / dt / Math.max(1, end - 1 - Math.max(0, end - 3)), vz = Math.max(2, (A[2] - B[2]) / dt / Math.max(1, end - 1 - Math.max(0, end - 3))) * .42, hop = true;
+  if (call === "wall") { vr = -9; vz = 0; hop = false; } else vr *= .72;
+  for (let n = 0; n < 900 && Math.abs(vr) > .8; n++) { if (hop) { vz -= 32.174 * dt; z += vz * dt; if (z <= 0) { z = 0; if (vz > -5) hop = false; else { vz *= -.42; vr *= .8; } } } else vr -= Math.sign(vr) * 9 * dt; r += vr * dt; if (r > most) { r = most; vr *= -.3; } pts.push([...pol(r, d), z]); }
+}
+/* With nobody in the field the ball still plays out: `roll` is where it goes after it lands. For the picture only: where it landed, how far it went and when the numbers come up stay as they were. A foul ball only trickles. */
+const rolls = new WeakMap(); function rolled(h) {
+  const T = trip(h); if (T.call === "over" || T.pts.length < 5) return T; if (rolls.has(T)) return rolls.get(T);
+  const pts = T.pts.map(p => [...p]), n = pts.length, d = brg(pts.at(-1)), out = Math.hypot(pts.at(-1)[0], pts.at(-1)[1]); rollOn(pts, T.call, d, T.call === "foul" ? out + 14 : wallAt(d).r - 1);
+  const S = { ...T, roll: pts.slice(n) }; rolls.set(T, S); return S;
+}
 function play_(h) {
   const T = trip(h), on = onAt(h), key = [h.id, dir(h), early(h), shape(), airF(), kidsOn(), on.join(""), outsAt(h), little(), kidWay].join("/"); if (plays.has(key)) return plays.get(key);
   const o0 = outsAt(h); let S = kidWay && kidsOn() ? stand(on, o0, dice({ ...h, id: "at" + h.id })) : stand(on); const KID = kidsOn(), { run: RUN_, wait: WAIT } = kidWay ? FAST : PACE, roll = dice(h), still = S.map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 })); let out;
   if (T.call === "over" || T.call === "foul") out = { ...T, men: KID ? after(S, T, dice({ ...h, id: "go" + h.id })) : still, base: T.call === "over" ? 4 : 0, ...(T.call === "over" && on.some(Boolean) ? { go: on.map(o => o ? 4 : null) } : {}) };
   else {
     const dt = .01, d = brg(T.pts.at(-1)), W = wallAt(d), b = leg_(), pts = T.pts.map(p => [...p]), down = T.call === "wall" ? T.hit : pts.length - 1, end = pts.length - 1;
-    const A = pts[Math.max(0, end - 3)], B = pts[Math.max(0, end - 1)], R = p => Math.hypot(p[0], p[1]);
-    let r = R(pts[end]), z = 0, vr = (R(B) - R(A)) / dt / Math.max(1, end - 1 - Math.max(0, end - 3)), vz = Math.max(2, (A[2] - B[2]) / dt / Math.max(1, end - 1 - Math.max(0, end - 3))) * .42, hop = true;
-    if (T.call === "wall") { vr = -9; vz = 0; hop = false; } else vr *= .72;
-    for (let n = 0; n < 900 && Math.abs(vr) > .8; n++) { if (hop) { vz -= 32.174 * dt; z += vz * dt; if (z <= 0) { z = 0; if (vz > -5) hop = false; else { vz *= -.42; vr *= .8; } } } else vr -= Math.sign(vr) * 9 * dt; r += vr * dt; if (r > W.r - 1) { r = W.r - 1; vr *= -.3; } pts.push([...pol(r, d), z]); }
+    rollOn(pts, T.call, d, W.r - 1);
     /* who gets there first */
     const RUN = m => RUN_[m.kind] * m.run, ARM = m => (kidWay ? HUM : PACE.throw) * m.arm, REACH = (m, air) => (air ? PACE.air : PACE.reach)[m.kind] * m.tall / 58;
     const quick = Math.max(0, h.mph - SHARP[0]) * SHARP[1], past = [], down1 = S.map((m, i) => { const p = KID ? beats(m, i, h) : 0; if (!p) return 0; const beat = roll() < p, by = roll() < (kidWay ? THRU : BYHIM); return beat ? by || i !== 1 && i && m.kind < 2 && (h.up || 0) >= 8 && Math.hypot(pts[down][0], pts[down][1]) - Math.hypot(m.x, m.y) > 8 ? 1 : 2 : 0; });   /* 1: it goes by him, 2: it knocks him down */
@@ -1203,7 +1213,7 @@ function readBox(n) { const j = justNow(), most = 40; return `<div class="read" 
 /* Upright, the list of kids is long, so the last hit also stands right under End. Sideways it has its own column. */
 const lastIn = r => { const hs = hitsIn(r), h = hs.at(-1), j = justNow(); return seeing() === "none" ? `<div class="lastin">${readBox(hs.length)}</div>` : seeing() === "num" ? `<div class="lastin" role="status"><b${j ? ` class="new"${j}` : ""}>${h ? r1(h.mph) : "--"}<small>mph</small></b>${h && h.up != null && real(h) ? `<span>${r0(fly(h).ft)} ft, est.</span>` : ""}</div>` : ""; };
 /* The hit the way the screen shows it: a derby swing rides on to the targets, fielders chase it when they're on, any other hit just flies. */
-const show = h => h.g ? ride(h) : h !== demo && menOn() ? play(h) : trip(h);
+const show = h => h.g ? ride(h) : h !== demo && menOn() ? play(h) : rolled(h);
 /* The All Star derby's clock belongs to the round. c: { on: running since, used: ms before that, outs: timeouts left, secs, end: when it ran out }.
    A ball hit just before the end is read a moment later, so it still counts for a couple of seconds. */
 const LAST = 2000, ripkenOn = () => derbyOn() && derbyKind() === "ripken", clocked = () => { const r = openRound(); return r?.c && ripkenOn() ? r : null; };
@@ -2352,7 +2362,7 @@ function load3d(ahead) {
   P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = () => { P3.state = "none"; if (tvOn || touring) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
 }
 /* The 3D park is always built at its 200 ft size. When a park is played smaller, everything sent to it is blown up to match, which looks the same and draws just as fast. */
-const big = v => v / sizeNow, blow = T => sizeNow === 1 || !T ? T : { ...T, pts: T.pts.map(p => p.map(big)), ...(T.men ? { men: T.men.map(m => { const o = { ...m }; for (const k of ["x0", "y0", "x1", "y1"]) if (o[k] != null) o[k] = big(o[k]); if (o.b) o.b = { ...o.b, x1: big(o.b.x1), y1: big(o.b.y1) }; return o; }) } : {}), ...(T.acts ? { acts: T.acts.map(a => a.far ? { ...a, far: big(a.far) } : a) } : {}) }, blowAt = l => sizeNow === 1 ? l : l.map(o => { const q = { ...o }; for (const k of ["x", "y", "dx", "dy", "r", "w", "tall", "up"]) if (typeof q[k] === "number" && !(k === "tall" && "look" in o)) q[k] = big(q[k]); if (q.next) q.next = q.next.map(p => p.map(big)); return q; });
+const big = v => v / sizeNow, blow = T => sizeNow === 1 || !T ? T : { ...T, pts: T.pts.map(p => p.map(big)), ...(T.roll ? { roll: T.roll.map(p => p.map(big)) } : {}), ...(T.men ? { men: T.men.map(m => { const o = { ...m }; for (const k of ["x0", "y0", "x1", "y1"]) if (o[k] != null) o[k] = big(o[k]); if (o.b) o.b = { ...o.b, x1: big(o.b.x1), y1: big(o.b.y1) }; return o; }) } : {}), ...(T.acts ? { acts: T.acts.map(a => a.far ? { ...a, far: big(a.far) } : a) } : {}) }, blowAt = l => sizeNow === 1 ? l : l.map(o => { const q = { ...o }; for (const k of ["x", "y", "dx", "dy", "r", "w", "tall", "up"]) if (typeof q[k] === "number" && !(k === "tall" && "look" in o)) q[k] = big(q[k]); if (q.next) q.next = q.next.map(p => p.map(big)); return q; });
 /* Day, sunset or night, for every park. Nothing picked is how each park has always looked: the local fields by day, the big league ones at sunset with the lights on.
    A local field has no sunset of its own, so there it's day. */
 function skyAt(k) { const s = db.cfg.sky; return s === "night" ? "night" : cityOf(k)?.own ? "day" : s === "day" ? "day" : "sunset"; }
@@ -2430,7 +2440,7 @@ function field3d(last, flying, still, tell) {
   const go = () => { raf = requestAnimationFrame(go); try { step(); } catch (e) { cancelAnimationFrame(raf); drop3d(e.message); } };
   const step = () => {
     const now = performance.now(), gap = now - P3.last; if (flying && still && !anim) { anim = now; cheer(t); tv.classList.remove("show"); plan(); } if (flying && !still && (!anim || now - anim < 9000)) { const r = ready(now, now - (P3.drew || 0), last); P3.drew = now; if (r === "open") tv.classList.remove("show"); if (r === "hit") { cheer(t, 1, contact.hang); if (SOUNDS && !demo) foley({ ...t, shot: P3.shot }, run, contact.hang); } if (r) plan(); }
-    const s = flying && !still ? (now - anim) / 1000 : t ? t.secs + 90 : 0, busy = flying && !still && s < P3.park.length(t) + 2; if (tv.classList.contains("fly") !== wide) { wide = !wide; size3d(); } if (flying && !still && !encore && s >= P3.park.again(t)) { encore = true; cheer(t, .6); }
+    const s = flying && !still ? (now - anim) / 1000 : t ? t.secs + 90 : 0, busy = flying && !still && s < P3.park.length(t) + (t.roll?.length || 0) * .01 + 2; if (tv.classList.contains("fly") !== wide) { wide = !wide; size3d(); } if (flying && !still && !encore && s >= P3.park.again(t)) { encore = true; cheer(t, .6); }
     if (!busy && gap < 62) return; P3.last = now;            /* between hits the crowd moves at an easy pace, to keep the phone cool */
     if (busy && s > .4 && gap < 250) {
       P3.sum += gap; if (++P3.n >= 45) { const avg = P3.sum / P3.n; P3.n = P3.sum = 0; if (avg > 42 && P3.sides) { P3.slowSides = true; sides(); log(`The games on the other fields stopped: ${r0(1000 / avg)} pictures a second`); } else if (avg > 42) { if (++P3.level >= DETAIL.length && P3.kidsUp) { P3.level--; P3.kidsUp = false; store.set(OLDKIDS, true); P3.park.kids(null); P3.key = ""; log(`The drawn players are back: ${r0(1000 / avg)} pictures a second`); return field(); } if (P3.level >= DETAIL.length) { P3.level = 0; return drop3d(`${r0(1000 / avg)} pictures a second on the lowest detail`, true); } log(`3D park detail down to ${P3.level + 1}, was ${r0(1000 / avg)} pictures a second`); size3d(); } }
