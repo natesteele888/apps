@@ -61,11 +61,17 @@ class FakeR10 {
     if (e[38]) {
       const c = fields(e[38]);
       if (c[3]) { res(fMsg(38, fMsg(4, fInt(1, this.o.wake)))); if (this.o.wake === 0) { this.phase(1); setTimeout(() => this.o.notLevel ? this.fault(3) : this.phase(2), this.o.delay * 5); } }
-      if (c[5]) res(fMsg(38, fMsg(6, fMsg(1, [...fFloat(1, 0.6), ...fFloat(2, this.o.pitch ?? 9.8)]))));
+      if (c[5]) { this.levels = (this.levels || 0) + 1; this.onLevel?.(); res(fMsg(38, fMsg(6, fMsg(1, [...fFloat(1, (this.o.roll ?? 0.6) + this.shake()), ...fFloat(2, (this.o.pitch ?? 9.8) + this.shake())])))); }
       if (c[7]) { res(fMsg(38, fMsg(8, fInt(1, 0)))); this.o.notLevel = false; this.report(fMsg(4, [...fInt(1, 1), ...fInt(2, 0)])); this.phase(2); }
     }
   }
   report(m) { this.tell(++this.num & 0xffff, fMsg(30, fMsg(3, [...fInt(1, 8), ...fMsg(1001, m)])), T.PB_REQ); }
+  shake() { return (Math.random() * 2 - 1) * (this.o.jitter || 0); }
+  /* Like a bump on the real one: a problem with no name while it's moving, then "not level" with where it came to rest, and Ready. In between it says nothing. */
+  bump(roll, pitch) { this.o.roll = roll; this.o.pitch = pitch; this.tip(0, roll + 1, pitch + 4); this.phase(2); this.tip(3, roll, pitch); this.phase(2); }
+  tip(c, roll, pitch) { this.report(fMsg(3, [...fInt(1, c), ...fInt(2, 2), ...fMsg(3, [...fFloat(1, roll), ...fFloat(2, pitch)])])); }
+  /* Somebody presses its button: it goes to sleep, and wakes when the app asks. */
+  press() { this.phase(0); }
   phase(p) { this.report(fMsg(1, fInt(1, p))); }
   fault(c) { this.report(fMsg(3, [...fInt(1, c), ...fInt(2, 2), ...fMsg(3, [...fFloat(1, 4.5), ...fFloat(2, 21)])])); }
   async hit(mph, up, side, spin = 2400) {
