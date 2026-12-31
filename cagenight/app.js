@@ -876,21 +876,27 @@ const worth = (id, def) => id === "hr" ? Math.max(PAYS.hr[1], sign("hr", 0), 50 
 const targets = () => derbyKind() !== "target" ? [] : TARGETS.filter(t => worth(t.id, t.pts) > 0).map(t => { const r = fence(t.deg) * t.far, [x, y] = pol(r, t.deg); return { ...t, pts: worth(t.id, t.pts), r, x, y }; });
 /* The whole ride: through the air, the bounces and the roll, until a board, the wall or the grass stops it. */
 const rides = new Map();
-function ride(h) {
+/* How the ground slows a ball that's down: what each hop keeps of its speed on a plain roll and in the derbies, and how much a rolling one loses every second, in feet a second. LAWN is a short big league cut, and
+   gravel. THICK is the grass at the local fields, a little longer, and it's only for the picture: games, and whether a derby ball gets to something that pays, still go by the first. */
+const LAWN = [.8, .74, 9], THICK = [.73, .67, 12];
+const sod = () => { const own = cityOf(parkKey())?.own; if (!own) return null; const b = park()[3], c = b * .707, R = own === 3 ? 58 : b * .84, bare = own === 3 || own === 5; return (r, d) => { const [x, y] = pol(r, d); return Math.hypot(x, y - c) < R && (bare || Math.abs(x) + Math.abs(y - c) > c - 6) || r < 10 ? LAWN : THICK; }; };
+function ride(h) { const a = ride_(h), g = sod(); if (!g || a.marks.length || a.call !== "in") return a; const b = ride_(h, g); return b.marks.length || b.call !== "in" ? a : b; }
+function ride_(h, turf) {
   if (h.late) { const t = trip(h); return { ...t, marks: [], score: 0, text: "After the clock, no points" }; }
-  const d = dir(h), key = [h.id, d, early(h), shape(), airF(), derbyKind(), JSON.stringify(derby().pts || 0)].join("/"); if (rides.has(key)) return rides.get(key);
+  const d = dir(h), key = [h.id, d, early(h), shape(), airF(), derbyKind(), JSON.stringify(derby().pts || 0), turf ? 1 : 0].join("/"); if (rides.has(key)) return rides.get(key);
   const f = flew(h), kind = derbyKind(), out = { pts: [], marks: [], cut: Infinity, call: "in", score: 0, text: "" };
   if (Math.abs(d) > 45) { const t = trip(h); return { ...t, marks: [], score: 0, text: derbyKind() === "homer" ? "Foul ball" : "Foul ball, no points" }; }
   const way = r => { const p = f.path.find(p => Math.hypot(p[0], p[1]) >= r); return p ? brg(p) : f.deg; }, W = wallAt(way(wallAt(f.deg).r)), T = targets().map(t => { const a = (way(t.r) - t.deg) * Math.PI / 180, ramp = t.id === "ramp"; return { ...t, at: t.r / Math.cos(a) - (ramp ? 8 : 0), off: Math.abs(t.r * Math.tan(a)), ramp }; }).filter(t => t.off < t.w / 2 + .12).sort((x, y) => x.at - y.at);
   const put = (r, z) => { const [x, y] = pol(r, r > 0 ? way(r) : d); out.pts.push([x, y, z]); }, pay = (t, i) => { out.marks.push({ i, id: t.id, name: t.name, pts: t.pts }); out.score += t.pts; };
   const P = f.path.map(p => [Math.hypot(p[0], p[1]), p[2]]), dt = .01; let i = 0, r = 0, z = P[0][1], vr = 0, vz = 0, air = true, on = null, n = 0;
+  const under = r => turf ? turf(r, way(r)) : LAWN;
   put(0, z);
   while (n++ < 1400) {
     const r0 = r, z0 = z;
     if (air === true) { i++; if (i >= P.length - 1) { const A = P[Math.max(0, P.length - 3)], B = P[Math.max(0, P.length - 2)]; vr = (B[0] - A[0]) / dt; vz = Math.min(-2, (B[1] - A[1]) / dt); r = P[P.length - 1][0]; z = 0; air = "hop"; vz = -vz * .42; vr *= .7; } else { [r, z] = P[i]; vr = (r - r0) / dt; vz = (z - z0) / dt; } }
     else if (on) { r += vr * dt; z = Math.min(on.tall, (r - on.at) / 16 * on.tall); vr -= 10 * dt; if (r >= on.at + 16) { vz = vr * .36; air = "hop"; on = null; } if (vr < 3) { put(r, z); break; } }
-    else if (air === "hop") { vz -= 32.174 * dt; r += vr * dt; z += vz * dt; if (z <= 0) { z = 0; if (vz > -5) { air = false; vz = 0; } else { vz *= -.42; vr *= .74; } } }
-    else { vr -= 9 * dt; if (vr < 1) break; r += vr * dt; z = 0; }
+    else if (air === "hop") { vz -= 32.174 * dt; r += vr * dt; z += vz * dt; if (z <= 0) { z = 0; if (vz > -5) { air = false; vz = 0; } else { vz *= -.42; vr *= under(r)[1]; } } }
+    else { vr -= under(r)[2] * dt; if (vr < 1) break; r += vr * dt; z = 0; }
     let stop = false;
     for (const t of T) {
       /* the ramp takes any ball that meets it: one that rolls up it, one that hops onto it, and one that comes down on it out of the air. Slow ones stop on it, and still get paid. */
@@ -972,16 +978,17 @@ function after(S, T, roll) {
   });
 }
 /* What a ball does once it's down: a few hops, each one lower, then it rolls until it dies or comes off the fence at `most` feet out. Adds a point for every hundredth of a second. */
-function rollOn(pts, call, d, most) {
+function rollOn(pts, call, d, most, turf) {
+  const under = r => turf ? turf(r, d) : LAWN;
   const dt = .01, end = pts.length - 1, A = pts[Math.max(0, end - 3)], B = pts[Math.max(0, end - 1)], R = p => Math.hypot(p[0], p[1]);
   let r = R(pts[end]), z = 0, vr = (R(B) - R(A)) / dt / Math.max(1, end - 1 - Math.max(0, end - 3)), vz = Math.max(2, (A[2] - B[2]) / dt / Math.max(1, end - 1 - Math.max(0, end - 3))) * .42, hop = true;
   if (call === "wall") { vr = -9; vz = 0; hop = false; } else vr *= .72;
-  for (let n = 0; n < 900 && Math.abs(vr) > .8; n++) { if (hop) { vz -= 32.174 * dt; z += vz * dt; if (z <= 0) { z = 0; if (vz > -5) hop = false; else { vz *= -.42; vr *= .8; } } } else vr -= Math.sign(vr) * 9 * dt; r += vr * dt; if (r > most) { r = most; vr *= -.3; } pts.push([...pol(r, d), z]); }
+  for (let n = 0; n < 900 && Math.abs(vr) > .8; n++) { if (hop) { vz -= 32.174 * dt; z += vz * dt; if (z <= 0) { z = 0; if (vz > -5) hop = false; else { vz *= -.42; vr *= under(r)[0]; } } } else vr -= Math.sign(vr) * under(r)[2] * dt; r += vr * dt; if (r > most) { r = most; vr *= -.3; } pts.push([...pol(r, d), z]); }
 }
 /* With nobody in the field the ball still plays out: `roll` is where it goes after it lands. For the picture only: where it landed, how far it went and when the numbers come up stay as they were. A foul ball only trickles. */
 const rolls = new WeakMap(); function rolled(h) {
   const T = trip(h); if (T.call === "over" || T.pts.length < 5) return T; if (rolls.has(T)) return rolls.get(T);
-  const pts = T.pts.map(p => [...p]), n = pts.length, d = brg(pts.at(-1)), out = Math.hypot(pts.at(-1)[0], pts.at(-1)[1]); rollOn(pts, T.call, d, T.call === "foul" ? out + 14 : wallAt(d).r - 1);
+  const pts = T.pts.map(p => [...p]), n = pts.length, d = brg(pts.at(-1)), out = Math.hypot(pts.at(-1)[0], pts.at(-1)[1]); rollOn(pts, T.call, d, T.call === "foul" ? out + 14 : wallAt(d).r - 1, sod());
   const S = { ...T, roll: pts.slice(n) }; rolls.set(T, S); return S;
 }
 function play_(h) {
