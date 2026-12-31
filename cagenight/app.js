@@ -1206,7 +1206,7 @@ const batOf = h => { const r = (db.rounds || []).findLast(r => r.id === h?.n); r
 const batSide = () => { if (demo || !bySides()) return null; const r = openRound(); return (hot && batOf(hot)) ?? (r?.d != null ? sideOut(r) ? 1 - r.d : r.d : sideIn(db.up) ?? sideUp()); };
 /* The side in the field wears its own color. */
 const shirts = () => { const d = batSide(); return d == null ? null : 1 - d; };
-const SKIN = ["#e9b98f", "#c98f68", "#8d5a3b", "#f0c8a4", "#d9a37c", "#6f452d", "#f3d2b5", "#a8734e", "#dca986"], KIT = [["#2563eb", "#17305e"], ["#dc2626", "#5f1616"]], PLAIN_KIT = ["#e9edf4", "#17305e"], kitOf = q => KIT[q.c] || KIT[0];   /* with no sides: white in the field, blue at bat */
+const SKIN = ["#e9b98f", "#c98f68", "#8d5a3b", "#f0c8a4", "#d9a37c", "#6f452d", "#f3d2b5", "#a8734e", "#dca986"], KIT = [["#2563eb", "#17305e"], ["#dc2626", "#5f1616"]], PLAIN_KIT = ["#f2ae17", "#17171a"], kitOf = q => KIT[q.c] || KIT[0];   /* with no sides: the other team in the field, gold and black, and ours at bat in blue */
 const cast = (men, t, run) => { const side = shirts(), kit = KIT[side] || PLAIN_KIT; return [...whereMen(men, t).map((q, i) => ({ ...q, tall: kidsOn() ? NINE[i][0] : 58, wide: kidsOn() ? NINE[i][4] : 1, shirt: kit[0], hat: kit[1], skin: kidsOn() ? SKIN[i] : "#d9a37c" })), ...run.map(q => ({ ...q, tall: 58, wide: 1, runner: true, shirt: kitOf(q)[0], hat: kitOf(q)[1], skin: "#d9a37c" }))]; };
 /* Is this hit an at bat in a game? Only there does somebody stand in the box, swing and run it out. In a bucket or a derby it's the ball and its line, nothing else. */
 const batsUp = h => { const r = h && (db.rounds || []).find(r => r.id === h.n); return r ? !!r.g : !!h && !h.n && !h.g && !h.top && !!db.cfg.game; };
