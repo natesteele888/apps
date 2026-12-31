@@ -3054,7 +3054,7 @@ document.addEventListener("click", e => {
   else if (d.kind) linPick(d.kind, "kind");
   else if (d.see) { if (db.cfg.see === d.see) return; const was = seeing(); db.cfg.see = d.see; hot = null; anim = 0; partyT.forEach(clearTimeout); save(); if (!$("#sheet").hidden) return linPick(null, "see"); if (tvOn && (was === "field") !== (seeing() === "field")) seeing() === "field" ? openSound() : closeSound(); draw(); }
   else if (d.dkind) $("#sheet").hidden ? (setKind(d.dkind), save(), draw()) : linPick(d.dkind, "dkind");
-  else if (d.fence != null || d.deep) { if (d.deep) db.cfg.deep = +d.deep; else { const n = d.fence === "own" ? readFence() : +d.fence; if (n == null) return; db.cfg.fence = n; } kept = null; hot = null; anim = 0; save(); draw(); fenceSheet(); }
+  else if (d.fence != null || d.deep) { if (d.deep) db.cfg.deep = +d.deep; else { const n = d.fence === "own" ? readFence() : +d.fence; if (n == null) return; db.cfg.fence = n; } kept = null; hot = null; anim = 0; save(); draw(); if (!d.deep) fenceSheet(); }
   else if (d.strikes) linPick(d.strikes, "strikes");
   else if (d.start != null) act.lineup(d.start);
   else if (d.game) { gameTap(d.game); save(); draw(); }
