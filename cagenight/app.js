@@ -1035,7 +1035,7 @@ function showOf(o, S, h) {
   if (o.ump && o.ump.to === 1 || m.kind < 2 && !o.base && !o.caught && !o.nab && o.crest - t > 1 && o.who !== 2) l.push({ kind: "bang", t0: (o.ump?.at ?? o.crest ?? o.secs) - 1.15, t1: (o.ump?.at ?? o.crest ?? o.secs) + .75, i: 2 });
   return l.length ? { all: l, pick: roll() } : null;
 }
-const cutFor = o => { const l = o?.show?.all.filter(c => c.kind !== lastCut && (c.kind !== "turn" || runnersOn())) || []; if (!l.length) return null; const c = l[Math.floor(o.show.pick * l.length)]; lastCut = c.kind; return c; };
+const cutFor = (o, h) => { const l = o?.show?.all.filter(c => c.kind !== lastCut && (c.kind !== "turn" || runnersOn() && (!h || batsUp(h)))) || []; if (!l.length) return null; const c = l[Math.floor(o.show.pick * l.length)]; lastCut = c.kind; return c; };
 /* Where the others go. Every bag that can get a throw has a kid on it: first baseman at first, third baseman at third, catcher home, and at second the shortstop or the
    second baseman, whichever isn't out in the grass as the cutoff. The pitcher backs up the throw. `COVER` is how fast they get there, in feet a second. */
 const COVER = 13, LEG = () => kidWay ? DIA() / DASH[+little()] + .25 : DIA() === 70 ? 4.1 : 3.6;   /* the seconds a runner already on takes for one base */
@@ -1178,7 +1178,9 @@ const batSide = () => { if (demo || !bySides()) return null; const r = openRound
 const shirts = () => { const d = batSide(); return d == null ? null : 1 - d; };
 const SKIN = ["#e9b98f", "#c98f68", "#8d5a3b", "#f0c8a4", "#d9a37c", "#6f452d", "#f3d2b5", "#a8734e", "#dca986"], KIT = [["#2563eb", "#17305e"], ["#dc2626", "#5f1616"]], PLAIN_KIT = ["#e9edf4", "#17305e"], kitOf = q => KIT[q.c] || KIT[0];   /* with no sides: white in the field, blue at bat */
 const cast = (men, t, run) => { const side = shirts(), kit = KIT[side] || PLAIN_KIT; return [...whereMen(men, t).map((q, i) => ({ ...q, tall: kidsOn() ? NINE[i][0] : 58, wide: kidsOn() ? NINE[i][4] : 1, shirt: kit[0], hat: kit[1], skin: kidsOn() ? SKIN[i] : "#d9a37c" })), ...run.map(q => ({ ...q, tall: 58, wide: 1, runner: true, shirt: kitOf(q)[0], hat: kitOf(q)[1], skin: "#d9a37c" }))]; };
-let kept = null; const runs = h => { const k = h.id + "/" + takes; if (kept?.k !== k) kept = { k, l: runsFor(h) }; return kept.l; };
+/* Is this hit an at bat in a game? Only there does somebody stand in the box, swing and run it out. In a bucket or a derby it's the ball and its line, nothing else. */
+const batsUp = h => { const r = h && (db.rounds || []).find(r => r.id === h.n); return r ? !!r.g : !!h && !h.n && !h.g && !h.top && !!db.cfg.game; };
+let kept = null; const runs = h => { const k = h.id + "/" + takes; if (kept?.k !== k) kept = { k, l: runsFor(h).filter(r => !r.me || batsUp(h)) }; return kept.l; };
 /* Hits, at bats and home runs for a set of hits, if the fielders had been out there for all of them. A foul doesn't count. */
 const line = hs => { const a = hs.filter(h => drawn(h) && !h.g).map(play).filter(p => p.call !== "foul"); return { ab: a.length, h: a.filter(p => p.base > 0 && !p.err && !p.fc).length, hr: a.filter(p => p.base === 4).length, xb: a.filter(p => !p.err && p.base === 2 || !p.err && p.base === 3).length }; };
 
@@ -2403,28 +2405,28 @@ const HOT = 10, SOLID = .75, WARMUP = 8, LASTS = 300, hotPct = () => db.cfg.fire
 const hotLine = h => { const ball = (sess(h.s) || {}).ball, l = db.hits.filter(x => x.p === h.p && x.id !== h.id && x.t <= h.t && x.mph > 0 && (sess(x.s) || {}).ball === ball).sort((a, b) => b.t - a.t).slice(0, LASTS).map(x => x.mph).sort((a, b) => b - a), hard = l[Math.floor(l.length * .15)], ok = l.filter(m => m >= hard * SOLID); return ok.length < WARMUP ? Infinity : ok[Math.max(0, Math.ceil(ok.length * hotPct() / 100) - 1)]; };
 const onFire = h => !!h && !!h.p && !demo && hotPct() > 0 && r0(h.mph * 10) >= r0(hotLine(h) * 10);
 /* Contact comes first. The picture opens right behind home plate with the ball still there, and waits for the phone to draw it smoothly (LOOK at least, MOSTWAIT at most). No bat sound: the real one is in the room. A HANG later the ball
-   leaves from that spot. The clock (anim) reads zero as it leaves, so a slow phone, a late reading or a long first picture never eats the start of a hit. */
-const LOOK = .28, MOSTWAIT = 1.3, HANG = .12, contact = { take: -1, struck: -1, n: 0, t0: 0 };
-function ready(now, gap) {
-  if (!anim) { Object.assign(contact, { take: takes, n: 0, t0: now }); anim = now + (LOOK + HANG) * 1000; return "open"; }
+   leaves from that spot. With nobody in the box (a bucket or a derby) there's no swing to look at, so it goes as soon as the phone is drawing smoothly. The clock (anim) reads zero as it leaves, so a slow phone, a late reading or a long first picture never eats the start of a hit. */
+const LOOK = .28, MOSTWAIT = 1.3, HANG = .12, contact = { take: -1, struck: -1, n: 0, t0: 0, hang: HANG };
+function ready(now, gap, h) {
+  const swung = batsUp(h), hang = swung ? HANG : .03; if (!anim) { Object.assign(contact, { take: takes, n: 0, t0: now, hang }); anim = now + ((swung ? LOOK : 0) + hang) * 1000; return "open"; }
   if (contact.struck === takes) { const s = (now - anim) / 1000; if (gap > 140 && gap < 5000 && s < 1.6 + gap / 1000) { anim = Math.min(now, anim + gap - 34); return "late"; } return ""; }   /* a hitch right after contact: pick up where the ball was */
-  if (gap < 100) contact.n++; else contact.n = 0; if (contact.n < 3 && now - contact.t0 < MOSTWAIT * 1000) anim = Math.max(anim, now + HANG * 1000 + 60);
-  if (now < anim - HANG * 1000) return ""; contact.struck = takes; anim = now + HANG * 1000; return "hit";
+  if (gap < 100) contact.n++; else contact.n = 0; if (contact.n < 3 && now - contact.t0 < MOSTWAIT * 1000) anim = Math.max(anim, now + hang * 1000 + 60);
+  if (now < anim - hang * 1000) return ""; contact.struck = takes; anim = now + hang * 1000; return "hit";
 }
 /* At contact the picture is right behind the plate, then goes up over it. Setup can send it higher sooner. */
 const eyesOn = () => db.cfg.eyes !== "off";
-/* Whoever hit it swings, in the 3D stadium only. With fielders out he's the runner too. On an open field, in a derby or on a foul he swings and watches it go. For the picture only: the hit was already read. */
-const withBat = (l, run, h, s) => { const me = run.find(r => r.me), q = me && l.find(q => q.k === me.k); if (q) q.bat = s; else if (h && !me) l.push({ k: "bat" + h.id, p: h.p, x: -2, y: -1.5, go: false, c: batOf(h), bat: s, stay: true }); return l; };
+/* In a game whoever hit it swings, in the 3D stadium only, and he's the runner too. On a foul he swings and watches it go. For the picture only: the hit was already read. */
+const withBat = (l, run, h, s) => { const me = run.find(r => r.me), q = me && l.find(q => q.k === me.k); if (q) q.bat = s; else if (batsUp(h) && !me) l.push({ k: "bat" + h.id, p: h.p, x: -2, y: -1.5, go: false, c: batOf(h), bat: s, stay: true }); return l; };
 function field3d(last, flying, still, tell) {
   sides();
   onScreen = young(last && drawn(last) && last !== demo ? last.p : db.up);
   const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + shape() + (derbyOn() && !demo ? JSON.stringify(derby()) : "") + (menOn() && !demo) + shirts() + kidsOn() + girlsOn() + girlUp() + holds(nowOn()) + onScreen + eyesOn(), run = t && last ? runs(last) : [];
   if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
-  size3d(); if (P3.key !== key) { P3.key = key; if (P3.kidsUp) P3.park.girls?.(girlsOn(), girlUp()); P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.bags?.(big(leg_())); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.low = eyesOn(); P3.park.back = !!demo?.top; const v = t?.ump?.to > 1 ? { ...t, ump: null } : t;   /* the park only moves in on first; for a play at another bag it stays with the ball */ const v2 = !v ? v : onFire(last) ? { ...blow(v), hot: true } : { ...blow(v) }; P3.shot = null; if (v2) P3.shot = v2.shot = flying && !still && !demo && CUTAWAYS && db.cfg.cuts !== "off" ? cutFor(v) : null; P3.park.play(v && inTrees(v) >= 0 ? { ...v2, leaf: inTrees(v) } : v2, t && r1(last.mph) + " MPH"); }
+  size3d(); if (P3.key !== key) { P3.key = key; if (P3.kidsUp) P3.park.girls?.(girlsOn(), girlUp()); P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.bags?.(big(leg_())); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.low = eyesOn(); P3.park.back = !!demo?.top; const v = t?.ump?.to > 1 ? { ...t, ump: null } : t;   /* the park only moves in on first; for a play at another bag it stays with the ball */ const v2 = !v ? v : onFire(last) ? { ...blow(v), hot: true } : { ...blow(v) }; P3.shot = null; if (v2) P3.shot = v2.shot = flying && !still && !demo && CUTAWAYS && db.cfg.cuts !== "off" ? cutFor(v, last) : null; P3.park.play(v && inTrees(v) >= 0 ? { ...v2, leaf: inTrees(v) } : v2, t && r1(last.mph) + " MPH"); }
   let told = false, encore = false, wide = tv.classList.contains("fly");
   const go = () => { raf = requestAnimationFrame(go); try { step(); } catch (e) { cancelAnimationFrame(raf); drop3d(e.message); } };
   const step = () => {
-    const now = performance.now(), gap = now - P3.last; if (flying && still && !anim) { anim = now; cheer(t); tv.classList.remove("show"); plan(); } if (flying && !still && (!anim || now - anim < 9000)) { const r = ready(now, now - (P3.drew || 0)); P3.drew = now; if (r === "open") tv.classList.remove("show"); if (r === "hit") { cheer(t, 1, HANG); if (SOUNDS && !demo) foley({ ...t, shot: P3.shot }, run, HANG); } if (r) plan(); }
+    const now = performance.now(), gap = now - P3.last; if (flying && still && !anim) { anim = now; cheer(t); tv.classList.remove("show"); plan(); } if (flying && !still && (!anim || now - anim < 9000)) { const r = ready(now, now - (P3.drew || 0), last); P3.drew = now; if (r === "open") tv.classList.remove("show"); if (r === "hit") { cheer(t, 1, contact.hang); if (SOUNDS && !demo) foley({ ...t, shot: P3.shot }, run, contact.hang); } if (r) plan(); }
     const s = flying && !still ? (now - anim) / 1000 : t ? t.secs + 90 : 0, busy = flying && !still && s < P3.park.length(t) + 2; if (tv.classList.contains("fly") !== wide) { wide = !wide; size3d(); } if (flying && !still && !encore && s >= P3.park.again(t)) { encore = true; cheer(t, .6); }
     if (!busy && gap < 62) return; P3.last = now;            /* between hits the crowd moves at an easy pace, to keep the phone cool */
     if (busy && s > .4 && gap < 250) {
@@ -2639,7 +2641,7 @@ function field() {
   let told = false; const over = last && drawn(last) && show(last).call === "over" && !still ? show(last) : null;
   const go = () => {
     const now = performance.now(); if (flying && still && !anim) { anim = now; if (last && drawn(last)) cheer(show(last)); $("#tv").classList.remove("show"); plan(); }
-    if (flying && !still) { const r = ready(now, now - (P3.drew || 0)); P3.drew = now; if (r === "open") $("#tv").classList.remove("show"); if (r === "hit" && last && drawn(last)) { cheer(show(last), 1, HANG); } if (r) plan(); }
+    if (flying && !still) { const r = ready(now, now - (P3.drew || 0), last); P3.drew = now; if (r === "open") $("#tv").classList.remove("show"); if (r === "hit" && last && drawn(last)) { cheer(show(last), 1, contact.hang); } if (r) plan(); }
     const f = flying && !still ? Math.max(0, Math.min(1, (performance.now() - anim) / (secs * 1000))) : 1; park3d(cv, hs, last, f);
     const s = flying && anim ? (performance.now() - anim) / 1000 : 99; if (over && s > partyAt(over) && s < partyAt(over) + PARTY) sparks(cv, s - partyAt(over));
     if (f < 1 || over && s < partyAt(over) + PARTY) raf = requestAnimationFrame(go);
