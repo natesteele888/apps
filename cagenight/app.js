@@ -13,7 +13,7 @@ const avg = a => a.reduce((x, y) => x + y, 0) / a.length, r1 = n => n.toFixed(1)
 const KEY = { real: "cagenight.v1", practice: "cagenight.practice.v1", mode: "cagenight.mode", log: "cagenight.log.v1", watch: "cagenight.watch.v1", odd: "cagenight.unread.v1" };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
 const BATS = ["USA", "USSSA"];   /* up here because made-up players need it while the app is still starting */
-const blank = () => ({ v: 1, players: [], sessions: [], hits: [], cfg: { ball: "Baseball", ft: 7, park: "small", board: "ever" }, up: null });
+const blank = () => ({ v: 1, players: [], sessions: [], hits: [], cfg: { ball: "Baseball", ft: 7, park: "small", board: "ever", empty: 1 }, up: null });
 let practice = framed || store.get(KEY.mode) === "practice";
 let last = null, saveBad = false, odd = "", twice = 0;   /* last: what this copy of the app last read or wrote. odd: saved hits that couldn't be read, and where they were put */
 let db = load();
@@ -26,7 +26,7 @@ function load() {
 /* A birth date stays in this phone's own storage. Everything else in the app only ever uses the age worked out from it.
    An age typed in before there were birth dates stays until one is entered. */
 function yrs(born, at) { const [y, m, d] = born.split("-").map(Number), t = new Date(at || Date.now()); return t.getFullYear() - y - (t.getMonth() + 1 < m || t.getMonth() + 1 === m && t.getDate() < d ? 1 : 0); }
-function grow(d) { for (const p of d.players || []) if (p.born) p.age = yrs(p.born); return d; }
+function grow(d) { for (const p of d.players || []) if (p.born) p.age = yrs(p.born); if (d.cfg && !d.cfg.empty) { if (d.cfg.men) d.cfg.men = false; d.cfg.empty = 1; } return d; }   /* the field starts out empty in buckets: whoever had the pretend fielders on gets them switched off, once. Games always have them, derbies never do. */
 /* ---------- the app open twice on one phone ----------
    Each open copy holds the whole list, so a copy left open in the background used to write its old list over the new hits. Now every save first looks at what's on
    the phone. If another copy has changed it since, both changes are kept: what each one added, took off or edited since the last time they agreed.
