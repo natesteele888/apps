@@ -2425,7 +2425,7 @@ function field3d(last, flying, still, tell) {
   onScreen = young(last && drawn(last) && last !== demo ? last.p : db.up);
   const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + shape() + (derbyOn() && !demo ? JSON.stringify(derby()) : "") + (menOn() && !demo) + shirts() + kidsOn() + girlsOn() + girlUp() + holds(nowOn()) + onScreen + eyesOn(), run = t && last ? runs(last) : [];
   if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
-  size3d(); if (P3.key !== key) { P3.key = key; if (P3.kidsUp) P3.park.girls?.(girlsOn(), girlUp()); P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.bags?.(big(leg_())); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.low = eyesOn(); P3.park.back = !!demo?.top; const v = t?.ump?.to > 1 ? { ...t, ump: null } : t;   /* the park only moves in on first; for a play at another bag it stays with the ball */ const v2 = !v ? v : onFire(last) ? { ...blow(v), hot: true } : { ...blow(v) }; P3.shot = null; if (v2) P3.shot = v2.shot = flying && !still && !demo && CUTAWAYS && db.cfg.cuts !== "off" ? cutFor(v, last) : null; P3.park.play(v && inTrees(v) >= 0 ? { ...v2, leaf: inTrees(v) } : v2, t && r1(last.mph) + " MPH"); }
+  size3d(); if (P3.key !== key) { P3.key = key; if (P3.kidsUp) P3.park.girls?.(girlsOn(), girlUp()); P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.bags?.(big(leg_())); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.low = eyesOn(); P3.park.back = !!demo?.top; const v = t?.ump?.to > 1 ? { ...t, ump: null } : t;   /* the park only moves in on first; for a play at another bag it stays with the ball */ const v2 = !v ? v : onFire(last) ? { ...blow(v), hot: true } : { ...blow(v) }; P3.shot = null; if (v2) P3.shot = v2.shot = flying && !still && !demo && CUTAWAYS && db.cfg.cuts === "on" ? cutFor(v, last) : null; P3.park.play(v && inTrees(v) >= 0 ? { ...v2, leaf: inTrees(v) } : v2, t && r1(last.mph) + " MPH"); }
   let told = false, encore = false, wide = tv.classList.contains("fly");
   const go = () => { raf = requestAnimationFrame(go); try { step(); } catch (e) { cancelAnimationFrame(raf); drop3d(e.message); } };
   const step = () => {
@@ -2496,14 +2496,14 @@ async function openSound() {
   } catch (e) { SND.buf = {}; log("No crowd noise: " + (e && e.message)); }
 }
 /* At a town field it isn't a stadium: a light breeze, a bird now and then, and a few parents clapping. All of it is ours, made from scratch by soundmaker/outside.py. The big league parks keep their crowd. */
-const townNow = () => !!cityOf(onNow)?.own, FOLKS = [[0, 2.2], [2.4, 3], [5.6, 4.2]];
+const townNow = () => !!cityOf(onNow)?.own, FOLKS = [[0, 3], [3.2, 4.6]];
 async function bedNow() {
   const town = townNow(); if (SND.bed && SND.bed.town !== town) { const { src, g } = SND.bed, n = SND.ac.currentTime; SND.bed = null; hush(); g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, .3); try { src.stop(n + 1.5); } catch (e) {} }
   if (town && !SND.buf.outside) { SND.buf.outside = SND.buf.folks = 1; try { for (const n of ["outside", "folks"]) SND.buf[n] = await clip(n); } catch (e) { log("No outdoor sounds: " + (e && e.message)); } }
   const b = SND.buf[town ? "outside" : "crowd"]; if (SND.bed || !b?.duration || !tvOn || !soundOn() || town !== townNow()) return;
   const src = SND.ac.createBufferSource(), g = SND.ac.createGain(), at = town ? .5 : 1; src.buffer = b; src.loop = true; src.loopStart = at; src.loopEnd = town ? 36.5 : 19; g.gain.value = 0; g.gain.linearRampToValueAtTime(town ? OUTSIDE : .22, SND.ac.currentTime + 1.5); src.connect(g).connect(SND.out); src.start(0, at); SND.bed = { src, g, town };
 }
-const OUTSIDE = .7;
+const OUTSIDE = .2;
 /* how many hands: 0 a few, 1 some, 2 all of them */
 function claps(n, at, v) { const b = SND.buf.folks; if (!b?.duration) return; const src = SND.ac.createBufferSource(), g = SND.ac.createGain(); src.buffer = b; src.playbackRate.value = .96 + Math.random() * .08; g.gain.value = v; src.connect(g).connect(SND.out); src.start(at, ...FOLKS[n]); SND.roar = { src, g }; }
 function hush(secs = .3) { for (const s of SND.play || []) try { s.stop(); } catch (e) {} SND.play = null; if (!SND.roar) return; const { src, g } = SND.roar, n = SND.ac.currentTime; g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, secs / 3); try { src.stop(n + secs * 2); } catch (e) {} SND.roar = null; }
@@ -2531,7 +2531,7 @@ function foley(t, run, wait = 0) {
   for (const q of noisesOf(t, run)) { const [at, len] = takeOf(q.k), src = SND.ac.createBufferSource(), g = SND.ac.createGain(), near = t.shot && q.t > t.shot.t0 && q.t < t.shot.t1 ? 1.5 : 1; src.buffer = b; src.playbackRate.value = .93 + Math.random() * .14; g.gain.value = q.v * near * .8 * (.88 + Math.random() * .2); src.connect(g).connect(SND.out); src.start(n + q.t, at, len + .02); SND.play.push(src); }
 }
 function cheer(t, k = 1, wait = 0) {
-  if (!SND.bed || !t) return; hush(); branches(inTrees(t), wait); const n = SND.ac.currentTime + wait, g = SND.bed.g.gain, at = t.cut < Infinity ? t.cut * .01 : (t.score ? t.marks[0].i : t.crest != null ? t.crest * 100 : t.hit ?? t.pts.length - 1) * .01, top = Math.max(...t.pts.map(p => p[2])), big = t.call === "over"; if (SND.bed.town) { if (t.call !== "foul") { const good = t.call === "wall" || t.score || t.base > 1; claps(big ? 2 : good ? 1 : 0, n + at + .15, (big ? .5 : good ? .36 : .2) * k); } return; } const peak = big ? .8 : t.call === "wall" || t.score || t.base > 1 ? .65 : t.call === "foul" ? .28 : Math.min(.5, .24 + top / 160);
+  if (!SND.bed || !t) return; hush(); branches(inTrees(t), wait); const n = SND.ac.currentTime + wait, g = SND.bed.g.gain, at = t.cut < Infinity ? t.cut * .01 : (t.score ? t.marks[0].i : t.crest != null ? t.crest * 100 : t.hit ?? t.pts.length - 1) * .01, top = Math.max(...t.pts.map(p => p[2])), big = t.call === "over"; if (SND.bed.town) { if (big || t.call !== "foul" && (t.call === "wall" || t.score || t.base > 1)) claps(big ? 1 : 0, n + at + .15, (big ? .36 : .26) * k); return; } const peak = big ? .8 : t.call === "wall" || t.score || t.base > 1 ? .65 : t.call === "foul" ? .28 : Math.min(.5, .24 + top / 160);
   g.cancelScheduledValues(n); g.setValueAtTime(Math.max(.05, g.value), n); g.linearRampToValueAtTime(peak, n + Math.max(.3, at)); g.setTargetAtTime(.22, n + at + (big ? 4 : .4), big ? 1.4 : .8);
   if ((big || t.call === "wall" || t.score || t.base > 1) && SND.buf.roar.duration) { const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = SND.buf.roar; if (!big) src.playbackRate.value = .93; v.gain.value = big ? .8 : .3; v.gain.value *= k; src.connect(v).connect(SND.out); src.start(n + at); if (!big) v.gain.setTargetAtTime(0, n + at + 1, .5); SND.roar = { src, g: v }; }
 }
@@ -2543,7 +2543,7 @@ async function branches(i, wait = 0) {
   const b = SND.buf.trees, at = Math.max(SND.ac.currentTime, due); if (!b?.duration || at - due > .4 || !SND.bed) return; const src = SND.ac.createBufferSource(), v = SND.ac.createGain(); src.buffer = b; src.playbackRate.value = .92 + Math.random() * .16; v.gain.value = 1; src.connect(v).connect(SND.out); src.start(at);
 }
 /* A short roar for a best or a milestone, over whatever the crowd is doing. */
-function hurrah() { if (SND.bed?.town && soundOn()) return claps(1, SND.ac.currentTime, .4); if (!SND.bed || !SND.buf.roar?.duration || !soundOn()) return; const src = SND.ac.createBufferSource(), v = SND.ac.createGain(), n = SND.ac.currentTime; src.buffer = SND.buf.roar; v.gain.value = .55; src.connect(v).connect(SND.out); src.start(n); v.gain.setTargetAtTime(0, n + 2, .6); }
+function hurrah() { if (SND.bed?.town && soundOn()) return claps(0, SND.ac.currentTime, .28); if (!SND.bed || !SND.buf.roar?.duration || !soundOn()) return; const src = SND.ac.createBufferSource(), v = SND.ac.createGain(), n = SND.ac.currentTime; src.buffer = SND.buf.roar; v.gain.value = .55; src.connect(v).connect(SND.out); src.start(n); v.gain.setTargetAtTime(0, n + 2, .6); }
 document.addEventListener("visibilitychange", () => { if (!SND.ac) return; document.visibilityState === "visible" ? tvOn && soundOn() && SND.ac.resume().catch(() => {}) : SND.ac.suspend().catch(() => {}); });
 
 document.fonts?.load?.("20px 'Bebas Neue'").catch(() => {});   /* the stadium paints its signs with it */
