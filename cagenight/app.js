@@ -135,6 +135,9 @@ const fly = h => { const k = h.id + "/" + dir(h) + "/" + airF(); if (!memo.has(k
    that moves no distance. The same date on every phone, so two coaches never see two scores. */
 let SINCE = Date.UTC(2026, 11, 30, 9);
 const early = h => !!h.t && h.t < SINCE && !h.top;   /* top: one played back from a card or a top five */
+/* Kid-sized fielding: where the infield stands, how fast a kid gets there and what a weak grounder is worth. SMART turns it on, and then a hit from before KIDS keeps the call it got that night. Off, every call is worked out the way it always was. CUTAWAYS and SOUNDS are the quick looks at a play and the sounds of it. */
+let SMART = true, CUTAWAYS = true; const SOUNDS = true;
+let KIDS = Date.UTC(2026, 11, 31, 0, 28), kidWay = SMART; const oldCall = h => !SMART || !!h.t && h.t < KIDS && !h.top;
 const flew = h => { const f = fly(h); if (!early(h) || !f.bend) return f; const k = h.id + "/" + dir(h) + "/" + airF() + "/s"; if (!memo.has(k)) { const w = dir(h) * Math.PI / 180, x = Math.sin(w), y = Math.cos(w); memo.set(k, { ...f, bend: 0, deg: dir(h), path: f.path.map(p => { const r = Math.hypot(p[0], p[1]); return [x * r, y * r, p[2]]; }) }); } return memo.get(k); };
 
 /* ---------- reading the numbers fairly ---------- */
@@ -283,21 +286,24 @@ const bySides = () => !!db.tonight?.sides && mode() === "game", sideIn = p => db
 const sideRounds = d => (db.rounds || []).filter(r => r.d === d && r.t >= (db.tonight?.at ?? 0));
 /* One at bat: who scores, who is out, who is on after it. `go` is where the play sent each runner: a base, 4 for home, 0 if he was thrown out. Without one (a tap, or the
    coach's own call) everybody moves up with the hitter, and a single brings a runner in from second. With `cut`, the runner headed for that base was thrown out. */
-function atBat(b, outs, o, cut, go) {
-  if (o === "BB") { const full = b[0] && b[1] && b[2]; return { b: [1, b[1] || b[0] ? 1 : 0, b[2] || b[0] && b[1] ? 1 : 0], outs, runs: full ? 1 : 0 }; }
-  const n = BASES[o] || 0, c = [0, 0, 0], one = n === 1 && o[0] !== "E" && o !== "FC"; let runs = 0; if (!n) outs++;
-  b.forEach((on, i) => { if (!on) return; const to = go ? go[i] ?? i + 1 : !n ? i + 1 : i + 1 + n === cut ? 0 : i + 1 + n + (one && i === 1 ? 1 : 0); if (!to) outs++; else if (to > 3) runs++; else c[to - 1] = 1; });
-  if (n > 3) runs++; else if (n) c[n - 1] = 1;
+/* w and me: the same runners by name (which at bat put each of them on), for the picture only. */
+function atBat(b, outs, o, cut, go, w = [], me = null) {
+  if (o === "BB") { const full = b[0] && b[1] && b[2]; return { b: [1, b[1] || b[0] ? 1 : 0, b[2] || b[0] && b[1] ? 1 : 0], outs, runs: full ? 1 : 0, w: [me, b[0] ? w[0] : w[1], b[0] && b[1] ? w[1] : w[2]] }; }
+  const n = BASES[o] || 0, c = [0, 0, 0], nw = [], one = n === 1 && o[0] !== "E" && o !== "FC"; let runs = 0; if (!n) outs++;
+  b.forEach((on, i) => { if (!on) return; const to = go ? go[i] ?? i + 1 : !n ? i + 1 : i + 1 + n === cut ? 0 : i + 1 + n + (one && i === 1 ? 1 : 0); if (!to) outs++; else if (to > 3) runs++; else { c[to - 1] = 1; nw[to - 1] = w[i]; } });
+  if (n > 3) runs++; else if (n) { c[n - 1] = 1; nw[n - 1] = me; }
   if (outs >= OUTS && (!n || n === 1 && cut && (!go || go.indexOf(0) === cut - 2) && b.slice(0, cut - 1).every(Boolean))) runs = 0;   /* no run scores when the third out is the hitter's or a force */
-  return { b: c, outs, runs };
+  return { b: c, outs, runs, w: nw };
 }
+/* Which at bat put each runner on, so the same body stays that runner from play to play, and a hitter's own pick follows them around the bases. */
+const tag_ = (r, i) => ({ k: r.id + "/" + i, p: r.p }), whoOn = (r, n) => !r?.g ? [] : r.d != null && r.t >= (db.tonight?.at ?? 0) ? inning(r.d, { r, n }).w : r.g.ab.slice(0, n).reduce((x, o, i) => atBat(x.b, 0, o, r.g.cut?.[i], r.g.go?.[i], x.w, tag_(r, i)), { b: [0, 0, 0], w: [] }).w;
 /* A side's whole game so far, or up to just before one at bat: { r, n }. `done` means its last at bat ended the side's turn. */
 function inning(d, till) {
-  let b = [0, 0, 0], outs = 0, runs = 0, here = 0, turns = 0, done = false, n = 0; const by = new Map(), end = () => { done = true; turns++; b = [0, 0, 0]; }, out = () => ({ b, outs, runs, here, turns, done, n, by });
+  let b = [0, 0, 0], outs = 0, runs = 0, here = 0, turns = 0, done = false, n = 0, w = []; const by = new Map(), end = () => { done = true; turns++; b = [0, 0, 0]; w = []; }, out = () => ({ b, outs, runs, here, turns, done, n, by, w });
   for (const r of sideRounds(d)) {
     const ab = r.g?.ab || []; for (let i = 0; i <= ab.length; i++) {
       if (till && till.r === r && till.n === i) return out(); if (i === ab.length) break; if (done) { done = false; outs = here = n = 0; }
-      const x = atBat(b, outs, ab[i], r.g.cut?.[i], r.g.go?.[i]); b = x.b; outs = x.outs; runs += x.runs; here += x.runs; n++; by.set(r.id, (by.get(r.id) || 0) + x.runs); if (outs >= OUTS) end();
+      const x = atBat(b, outs, ab[i], r.g.cut?.[i], r.g.go?.[i], w, tag_(r, i)); b = x.b; w = x.w; outs = x.outs; runs += x.runs; here += x.runs; n++; by.set(r.id, (by.get(r.id) || 0) + x.runs); if (outs >= OUTS) end();
     }
     if (r.off && n && !done) end();
   }
@@ -560,7 +566,8 @@ const PH = { 0: "Waking it up", 1: "Checking the radar", 2: "Ready for a hit", 3
 /* The R10 caught something, but not where the ball went: "foul" when a ball was hit and lost, like one that goes dead left or dead right into the net, and "swing" when nothing says a
    ball was hit at all. A direction or an angle of exactly zero is how a reading that never came looks, so it's never drawn as a ball hit straight up the middle. With no ball in the
    reading, it takes a real swing with a bat speed to call it a foul: a pitch going by or a practice swing gets no call, and Foul is one tap away. */
-const lostBall = x => { const b = x.ball, seen = b && b.mph >= 5; return seen && b.up && b.side ? "" : seen || x.regular && x.bat?.mph >= 5 ? "foul" : "swing"; };
+const CANT = b => !(b.mph <= 130) || Math.abs(b.up) > 90 || Math.abs(b.side) > 90;   /* no ball off any bat does that, so it's a reading gone wrong */
+const lostBall = x => { const b = x.ball && !CANT(x.ball) ? x.ball : null, seen = b && b.mph >= 5; return seen && b.up && b.side ? "" : seen || x.regular && x.bat?.mph >= 5 ? "foul" : "swing"; };
 /* In a game a lost ball is a foul, and the coach can change that with one tap. In a bucket or a derby it isn't a hit: no speed is saved, no best, no average, and it uses up no swing. */
 function noRead(lost, who) {
   const r = openRound(); live.miss = null;
@@ -574,6 +581,15 @@ function noRead(lost, who) {
   gameTap("foul"); g.auto = 1; g.last = "Foul ball"; if (tab === "home" && !running()) tab = "hit"; save(); return 1;
 }
 let lostAt = 0;
+/* A hit that comes in with nobody picked is never thrown away. It waits in db.loose until somebody says whose it was, and counts for nobody till then. */
+const loose = () => db.loose || [];
+function holdHit(b, at) { db.loose = [...loose(), { id: uid(), t: at || Date.now(), mph: +b.mph.toFixed(1), up: +b.up.toFixed(1), side: +b.side.toFixed(1), ...(b.spin ? { sp: [Math.round(b.spin), Math.round(b.axis || 0), b.spinHow] } : {}) }].slice(-60); log(`Nobody was picked, so that hit waits: ${loose().length} waiting`); save(); }
+function giveLoose(p) {
+  const l = loose(); if (!l.length || !player(p)) return 0; delete db.loose; const on = openRound(); if (on && on.p !== p && !hitsIn(on).length) endRound(); callUp(p);
+  for (const x of l) addHit({ mph: x.mph, up: x.up, side: x.side, src: "r10", sp: x.sp || null, at: x.t }, p); hot = null; anim = 0; save(); return l.length;
+}
+const looseBox = () => { const l = loose(); return l.length ? `<div class="msg ask"><b>${l.length > 1 ? `Whose ${l.length} hits were these?` : "Whose hit was that?"}</b>Nobody was picked, so ${l.length > 1 ? "they're" : "it's"} saved and waiting.<div class="row"><button data-act="loose">Pick who hit ${l.length > 1 ? "them" : "it"}</button></div></div>` : ""; };
+function looseSheet() { const l = loose(); if (!l.length) return shut(); sheet(`<h2 style="margin-top:0">Who hit ${l.length > 1 ? `these ${l.length}` : "it"}?</h2><p class="dim">${unseen() ? plural(l.length, "hit", "hits") : l.slice(-6).map(x => r1(x.mph) + " mph").join(", ")}, read with nobody picked.</p>${kidBars(db.players, p => `data-loose="${p}"`)}<div class="row"><button type="button" data-act="shut">Not now</button><button type="button" data-act="looseno">Nobody, throw ${l.length > 1 ? "them" : "it"} out</button></div>`, shut); }
 /* ---------- whose hit, when a reading comes in late ----------
    Every reading carries the R10's own clock at contact, in thousandths of a second. The quickest one so far says how far that clock is from the phone's, so a reading that got held up shows
    by how much, and goes to the round that was going when the ball was hit. When even that can't tell, it stays with the kid who's up and asks. Nothing already saved is ever moved. */
@@ -610,13 +626,13 @@ function heard(e) {
   if (e.hit) {
     const b = e.hit.ball, { who, late, at, rid, ask } = whoHit(e.hit.clock); live.swinger = null; if (late >= HELDUP) log(`That reading came ${(late / 1000).toFixed(1)} seconds late`);
     const lost = lostBall(e.hit); if (lost) { if (noRead(lost, who)) { hot = null; anim = 0; demo = null; } }
-    else if (!who) { live.miss = `Read ${seeing() === "none" ? "a hit" : r1(b.mph) + " mph"}, but nobody was picked. Tap who's up.`; live.read++; }
+    else if (!who || !player(who)) { live.miss = null; live.read++; if (!(Date.now() - dropped < LATE && !tonight())) holdHit(b, at); }
     else if (Date.now() - dropped < LATE && !tonight()) live.miss = null;   /* it was already in the air when the session was thrown out */
     else { live.miss = null; live.read++; if (tab === "home" && !running()) tab = "hit"; const h = addHit({ mph: b.mph, up: b.up, side: b.side, src: "r10", sp: b.spin ? [Math.round(b.spin), Math.round(b.axis || 0), b.spinHow] : null, ...(late >= HELDUP ? { at, rid } : {}) }, who); if (ask && player(ask)) { h.q = ask; save(); }
       if (rid && rid !== openRound()?.id) live.miss = `${seeing() === "none" ? "A hit" : r1(b.mph) + " mph"} came in ${Math.round(late / 1000)} seconds late, so it went to ${player(who).name}'s last turn.`; shown(h); }
     if (live.read) live.gotHit = true;
   }
-  toWatch(); draw();
+  try { toWatch(); draw(); } catch (x) { log("The picture stopped: " + x.message + ". Starting it over"); hot = null; anim = 0; demo = null; cancelAnimationFrame(raf); try { draw(); } catch (y) { log("It stopped again: " + y.message); } }   /* the hit is saved before this, and the next one gets in */
 }
 const HOLD = "Only one phone or tablet can hold the R10. Close Drop N Launch and Garmin Golf on every phone nearby, and turn Bluetooth off on the phone that used it last.";
 function why(e) {
@@ -811,18 +827,29 @@ const PACE = { run: [5, 9, 14], wait: [.5, .4, .7], reach: [1.8, 2.8, 3], air: [
 /* A kid from Minors or younger bats in a game the way he plays all spring: 60 foot bases, a mound at 46 and a defense his own age. It goes by the level on the player, for that at bat only,
    and the next Majors kid gets the big diamond back. A runner keeps the base he's on; the bags move, not him. The fence and the ball never change.
    `asLvl` is whose at bat is being worked out, `onScreen` whose is on the screen. */
-const YOUNG = ["T-ball", "Farm", "Rookies", "Minors"], young = id => !!db.cfg.game && !!player(id) && YOUNG.includes(lvlOf(player(id))); let asLvl = null, onScreen = false; const little = () => asLvl ?? onScreen, playAs = (v, f) => { const was = asLvl; asLvl = v; try { return f(); } finally { asLvl = was; } };
+const YOUNG = ["T-ball", "Farm", "Rookies", "Minors"], young = id => { const k = db.cfg.game && player(id) ? YOUNG.indexOf(lvlOf(player(id))) : -1; return k < 0 ? 0 : k === 3 ? 1 : k === 2 ? 2 : 3; }; let asLvl = null, onScreen = false; const OUTBOX = .55, DASH = [19.2, 17.8, 16.2, 14.6], HUM = 66; const little = () => asLvl ?? onScreen, playAs = (v, f) => { const was = asLvl; asLvl = v; try { return f(); } finally { asLvl = was; } };
 const SMALLER = { tall: 4, run: .94, arm: .92, miss: 1.2, sharp: 0, deep: 138, mound: 46 };   /* what a Minors defense means, all our guess: 4 inches shorter, 6% slower, 8% less arm, 1.2 times the bobbles, and the outfield 19 feet closer in. Hit night's own balls, nudged a little, are outs about 42 times in 100 for a Minors kid and 52 for a Majors kid */
-const base0 = () => cityOf(onNow)?.base || 60, DIA = () => little() ? Math.min(60, base0()) : base0(), leg_ = () => park()[3] * DIA() / base0(), RUNS = () => DIA() === 70 ? [4.7, 8.8, 12.9, 17.2] : DIA() === 50 ? [3.5, 6.5, 9.5, 12.5] : PACE.bases;
+const base0 = () => cityOf(onNow)?.base || 60, DIA = () => little() ? Math.min(60, base0()) : base0(), leg_ = () => park()[3] * DIA() / base0(), RUNS = () => { if (kidWay) { const leg = DIA() / DASH[+little()], one = OUTBOX + leg; return [one, one + leg + .05, one + 2 * leg + .1, one + 3 * leg + .15]; } return DIA() === 70 ? [4.7, 8.8, 12.9, 17.2] : DIA() === 50 ? [3.5, 6.5, 9.5, 12.5] : PACE.bases; };
+/* How long it really takes. A 12 year old gets down a 70 foot line in about 4.35 seconds from contact on average, and a good 12U group covers 75 feet in 3.93 from a standing start, so ours are at the quick end: 4.2.
+   OUTBOX is the swing and the first step, DASH the feet a second after that for Majors, Minors, Rookies, and Farm and T-ball. Everybody at a level runs the same. HUM is a Majors infielder's throw, 45 miles an hour. */
 /* The infield is drawn smaller than the 60 foot diamond kids really play on, while the ball keeps its real speed, so infielders cover less of the drawn ground here. */
 const menOn = () => !!(db.cfg.men || db.cfg.game) && !derbyOn() && isMini();   /* a game always has them */
+/* The same for Rookies, and for Farm and T-ball: shorter, slower, softer arms, and everybody plays closer in. All our guess. */
+const YOUNGER = [null, { ...SMALLER, sharp: 4 }, { ...SMALLER, sharp: 9, tall: 9, run: .88, arm: .8, miss: 1.7, deep: 116 }, { ...SMALLER, sharp: 13, tall: 14, run: .8, arm: .66, miss: 2.4, deep: 98 }], ageOf = () => kidWay ? YOUNGER[+little()] || null : little() ? SMALLER : null;
+/* Where the infield stands: degrees off center and how many feet behind the line between the bases, on 60 foot bases. That's straight up, about halfway to the next bag. DEPTH pulls the younger ones in.
+   TWO is double play depth, a few steps in and toward the bag, only with a runner on first and less than two outs. With a runner on third the corners come in. */
+const SPOT = { 2: [35.5, 8], 3: [19.5, 17], 4: [-19.5, 17], 5: [-35.5, 8] }, DEPTH = [1, .85, .6, .45], TWO = [15, 9], IN = 4;
+const spotOf = (i, on, outs, roll) => { const b = leg_(), q = b / 60; let [a, back] = SPOT[i]; const mid = i === 3 || i === 4; if (outs < 2 && on?.[0] && mid) { a = Math.sign(a) * TWO[0]; back = TWO[1]; } else if (outs < 2 && on?.[2] && !mid) back -= IN; back *= DEPTH[+little()] ?? 1;
+  if (roll) { a += (roll() - .5) * 3.6; back += (roll() - .5) * 6; } const t = Math.abs(a) * Math.PI / 180; return pol(b * Math.SQRT2 / (Math.cos(t) + Math.sin(t)) + Math.max(-2, back) * q, a); };
 /* With a runner on first and nobody on second, the first baseman holds him on. That opens a hole on the right side. */
 const holds = on => kidsOn() && !!on?.[0] && !on[1], nowOn = () => { const g = gameOn()?.g; return g || !bySides() || !runnersOn() ? basesNow(g) : inning(batSide() ?? sideUp()).b; };
-function stand(on = nowOn()) { const b = leg_(), k = b / 90, Y = little(), own = cityOf(onNow)?.own, C = cityOf(onNow); return MEN.map(([name, deg, r, kind], i) => { let [x, y] = i ? i === 1 ? [0, -4] : pol(own ? (kind === 2 ? own === 5 ? fence(deg) - 9 : Math.min(Y ? SMALLER.deep : own === 6 && deg > -5 ? (deg < 9 ? 195 : 185) - (Y ? 157 - SMALLER.deep : 0) : own !== 2 ? 157 : 1e3, fence(deg) - 32) : Math.min(r * (own === 1 ? Y ? .58 : .67 : own === 5 ? .47 : .58), fence(deg) - 8)) : Math.min(r * k, fence(deg) - 13), deg) : [0, own ? (Y ? Math.min(SMALLER.mound, C.mound) : C.mound) + 1 : b * .67 + 1]; let [tall, run, arm, miss, wide, look] = kidsOn() ? NINE[i] : [58, 1, 1, 0, 1, -1]; if (Y && kidsOn()) { tall -= SMALLER.tall; run *= SMALLER.run; arm *= SMALLER.arm; miss *= SMALLER.miss; } if (i === 2 && holds(on)) [x, y] = pol(b - 3, 42); return { name, kind, x, y, tall, run, arm, miss, wide, look }; }); }
+function stand(on = nowOn(), outs = 0, roll = null) { const b = leg_(), k = b / 90, Y = ageOf(), own = cityOf(onNow)?.own, C = cityOf(onNow); return MEN.map(([name, deg, r, kind], i) => { let [x, y] = i ? i === 1 ? [0, -4] : pol(own ? (kind === 2 ? own === 5 ? fence(deg) - 9 : Math.min(Y ? Y.deep : own === 6 && deg > -5 ? (deg < 9 ? 195 : 185) - (Y ? 157 - Y.deep : 0) : own !== 2 ? 157 : 1e3, fence(deg) - 32) : Math.min(r * (own === 1 ? Y ? .58 : .67 : own === 5 ? .47 : .58), fence(deg) - 8)) : Math.min(r * k, fence(deg) - 13), deg) : [0, own ? (Y ? Math.min(Y.mound, C.mound) : C.mound) + 1 : b * .67 + 1]; let [tall, run, arm, miss, wide, look] = kidsOn() ? NINE[i] : [58, 1, 1, 0, 1, -1]; if (Y && kidsOn()) { tall -= Y.tall; run *= Y.run; arm *= Y.arm; miss *= Y.miss; } if (kidWay && kind === 1) [x, y] = spotOf(i, on, outs, roll); else if (kidWay && kind === 2 && roll) { const r = Math.hypot(x, y), d = deg + (roll() - .5) * 8; [x, y] = pol(Math.min(r + (roll() - .5) * 14, fence(d) - 13), d); } if (i === 2 && holds(on)) [x, y] = pol(b - 3, 42); return { name, kind, x, y, tall, run, arm, miss, wide, look }; }); }
 /* The nine: how tall in inches, how fast against the average, how strong an arm, how often a ball gets away against the average, how broad, and a look.
    All made up. Heights run from 4 foot 6 to 5 foot 2, the usual span at 11 and 12. */
 const NINE = [[60, .95, 1.08, 1, 1.05, 0], [57, .85, 1.05, 1, 1.12, 1], [62, .86, .96, .85, 1.12, 2], [54, 1.08, .9, .95, .9, 3], [59, 1.12, 1.08, .8, .96, 4], [60, .95, 1.1, 1.1, 1.06, 5], [56, .95, .94, 1.35, 1, 6], [58, 1.14, 1.04, .9, .94, 7], [55, .88, .9, 1.4, .98, 8]];
 const kidsOn = () => db.cfg.kids !== "off";
+/* Girls among the made-up players: off until the switch in Setup is on. Then they can be in the field, and each hitter's own page has the pick of a boy or a girl to bat and run as them. It starts on a boy, and the pick stays on this phone. */
+const girlsOn = () => db.cfg.girls === "on", asGirl = p => girlsOn() && !!p?.girl, girlUp = () => girlsOn() && (tonight() ? tonight().some(x => player(x.p)?.girl) : !!player(db.up)?.girl);
 const dice = h => { let q = 7; for (const c of String(h.id) + Math.round(h.mph * 10) + Math.round(h.up || 0)) q = (q * 31 + c.charCodeAt(0)) % 2147483647; q = q * 16807 % 2147483647; return () => (q = q * 16807 % 2147483647) / 2147483647; };
 /* How often a kid doesn't come up with it. There's no published table for this at 11 and 12, so these are guesses: an easy one gets away about 1 time in 14,
    a 60 mile an hour grounder about 1 in 4, and a long run or a weaker glove makes it likelier. */
@@ -834,10 +861,12 @@ const lean = (q, P) => Math.min(.16, 26 / Math.max(1, Math.hypot(P[0] - q.x0, P[
 const TURN = [36, .1, -1.2, 1.8], turn = (m, P) => m.kind === 2 ? Math.max(TURN[2], Math.min(TURN[3], (Math.hypot(P[0] - m.x, P[1] - m.y) - TURN[0]) * TURN[1])) - (cityOf(onNow)?.own && DIA() === 60 && fence(0) > 195 ? 1.7 : 0) : 0;
 const plays = new Map();
 const whereMen = (men, t) => (men || stand().map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 }))).map(m => { const leg = (x0, y0, q) => { const u = Math.max(0, Math.min(1, (t - q.t0) / Math.max(.01, q.t1 - q.t0))); return { x: x0 + (q.x1 - x0) * u, y: y0 + (q.y1 - y0) * u }; }; return m.b && t > m.b.t0 ? leg(m.x1, m.y1, m.b) : leg(m.x0, m.y0, m); });
-const play = h => playAs(young(h.p) && h.n != null, () => play_(h));
+const called = (h, f) => { const was = kidWay; kidWay = !oldCall(h); try { return playAs(h.n != null && young(h.p), f); } finally { kidWay = was; } }, play = h => called(h, () => play_(h));
+/* How fast a kid moves in the field, in feet a second, and how long before he goes: pitcher and catcher, infield, outfield. The first numbers had a pitcher walking to a ball in front of him. */
+const FAST = { run: [12, 13, 15], wait: [.35, .35, .6] };
 function play_(h) {
-  const T = trip(h), on = onAt(h), key = [h.id, dir(h), early(h), shape(), airF(), kidsOn(), on.join(""), outsAt(h), little()].join("/"); if (plays.has(key)) return plays.get(key);
-  let S = stand(on); const o0 = outsAt(h), KID = kidsOn(), roll = dice(h), still = S.map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 })); let out;
+  const T = trip(h), on = onAt(h), key = [h.id, dir(h), early(h), shape(), airF(), kidsOn(), on.join(""), outsAt(h), little(), kidWay].join("/"); if (plays.has(key)) return plays.get(key);
+  const o0 = outsAt(h); let S = kidWay && kidsOn() ? stand(on, o0, dice({ ...h, id: "at" + h.id })) : stand(on); const KID = kidsOn(), { run: RUN_, wait: WAIT } = kidWay ? FAST : PACE, roll = dice(h), still = S.map(m => ({ x0: m.x, y0: m.y, x1: m.x, y1: m.y, t0: 0, t1: 1 })); let out;
   if (T.call === "over" || T.call === "foul") out = { ...T, men: still, base: T.call === "over" ? 4 : 0, ...(T.call === "over" && on.some(Boolean) ? { go: on.map(o => o ? 4 : null) } : {}) };
   else {
     const dt = .01, d = brg(T.pts.at(-1)), W = wallAt(d), b = leg_(), pts = T.pts.map(p => [...p]), down = T.call === "wall" ? T.hit : pts.length - 1, end = pts.length - 1;
@@ -846,13 +875,13 @@ function play_(h) {
     if (T.call === "wall") { vr = -9; vz = 0; hop = false; } else vr *= .72;
     for (let n = 0; n < 900 && Math.abs(vr) > .8; n++) { if (hop) { vz -= 32.174 * dt; z += vz * dt; if (z <= 0) { z = 0; if (vz > -5) hop = false; else { vz *= -.42; vr *= .8; } } } else vr -= Math.sign(vr) * 9 * dt; r += vr * dt; if (r > W.r - 1) { r = W.r - 1; vr *= -.3; } pts.push([...pol(r, d), z]); }
     /* who gets there first */
-    const RUN = m => PACE.run[m.kind] * m.run, ARM = m => PACE.throw * m.arm, REACH = (m, air) => (air ? PACE.air : PACE.reach)[m.kind] * m.tall / 58;
-    const quick = Math.max(0, h.mph - SHARP[0]) * SHARP[1], past = [], down1 = S.map((m, i) => { const p = KID ? beats(m, i, h) : 0; if (!p) return 0; const beat = roll() < p, by = roll() < BYHIM; return beat ? by || i !== 1 && i && m.kind < 2 && (h.up || 0) >= 8 && Math.hypot(pts[down][0], pts[down][1]) - Math.hypot(m.x, m.y) > 8 ? 1 : 2 : 0; });   /* 1: it goes by him, 2: it knocks him down */
+    const RUN = m => RUN_[m.kind] * m.run, ARM = m => (kidWay ? HUM : PACE.throw) * m.arm, REACH = (m, air) => (air ? PACE.air : PACE.reach)[m.kind] * m.tall / 58;
+    const quick = Math.max(0, h.mph - SHARP[0]) * SHARP[1], past = [], down1 = S.map((m, i) => { const p = KID ? beats(m, i, h) : 0; if (!p) return 0; const beat = roll() < p, by = roll() < (kidWay ? THRU : BYHIM); return beat ? by || i !== 1 && i && m.kind < 2 && (h.up || 0) >= 8 && Math.hypot(pts[down][0], pts[down][1]) - Math.hypot(m.x, m.y) > 8 ? 1 : 2 : 0; });   /* 1: it goes by him, 2: it knocks him down */
     const upTo = m => m.kind === 2 ? 7 : KID ? m.tall * OVER[0] + OVER[1] : 7.5, liner = KID && (h.up || 0) < 22 ? OVER[3] : 0;
-    const land = Math.hypot(pts[down][0], pts[down][1]), hang = down * dt; let who = -1, at = pts.length - 1; S.forEach((m, i) => { const m0 = Math.hypot(m.x, m.y) || 1; for (let n = 12; n < at; n++) { const p = pts[n], air = n < down; if (p[2] > (air ? upTo(m) : 7.5)) continue; let gap = Math.hypot(p[0] - m.x, p[1] - m.y); if (KID && m.kind < 2 && i !== 1 && !air && (h.up || 0) >= 8 && Math.hypot(pts[down][0], pts[down][1]) > m0 + 4 && Math.hypot(p[0], p[1]) > m0 + 4) continue;   /* it landed behind him: that one belongs to the outfield */ const t = n * dt, inf = KID && m.kind < 2 && air && i !== 1; if (inf) { if (hang < POPUP && land - m0 > PAST[0]) continue; const back = Math.max(0, (p[0] * m.x + p[1] * m.y) / m0 - m0); if (back > PAST[1]) continue; const over = Math.sqrt(Math.max(0, gap * gap - back * back)); gap = Math.hypot(over, back / OVER[2]); } if (gap <= Math.min(inf && liner && Math.hypot(pts[down][0], pts[down][1]) - m0 > 8 ? OVER[4] : 1e3, REACH(m, air) + RUN(m) * Math.max(0, t - PACE.wait[m.kind] - (KID && m.kind < 2 ? quick : 0) - (inf ? liner : 0)))) { if (down1[i] === 1) { past.push([n, i]); break; } at = n; who = i; break; } } });
+    const land = Math.hypot(pts[down][0], pts[down][1]), hang = down * dt; let who = -1, at = pts.length - 1; S.forEach((m, i) => { const m0 = Math.hypot(m.x, m.y) || 1; for (let n = 12; n < at; n++) { const p = pts[n], air = n < down; if (p[2] > (air ? upTo(m) : 7.5)) continue; let gap = Math.hypot(p[0] - m.x, p[1] - m.y); if (KID && m.kind < 2 && i !== 1 && !air && (h.up || 0) >= 8 && Math.hypot(pts[down][0], pts[down][1]) > m0 + 4 && Math.hypot(p[0], p[1]) > m0 + 4) continue;   /* it landed behind him: that one belongs to the outfield */ const t = n * dt, inf = KID && m.kind < 2 && air && i !== 1; if (inf) { if (hang < POPUP && land - m0 > PAST[0]) continue; const back = Math.max(0, (p[0] * m.x + p[1] * m.y) / m0 - m0); if (back > PAST[1]) continue; const over = Math.sqrt(Math.max(0, gap * gap - back * back)); gap = Math.hypot(over, back / OVER[2]); } if (gap <= Math.min(inf && liner && Math.hypot(pts[down][0], pts[down][1]) - m0 > 8 ? OVER[4] : 1e3, REACH(m, air) + RUN(m) * Math.max(0, t - WAIT[m.kind] - (KID && m.kind < 2 ? quick : 0) - (inf ? liner : 0)))) { if (down1[i] === 1) { past.push([n, i]); break; } at = n; who = i; break; } } });
     for (let k = past.length; k--;) if (past[k][0] > at) past.splice(k, 1);
-    if (who < 0) { const q = pts[at], [t, i] = S.map((m, i) => [PACE.wait[m.kind] + Math.max(0, Math.hypot(q[0] - m.x, q[1] - m.y) - REACH(m)) / RUN(m), i]).sort((a, c) => a[0] - c[0])[0]; who = i; while (pts.length * dt < t) pts.push([...q]); at = pts.length - 1; }   /* it stopped before anyone got there */
-    const m = S[who], P = pts[at], t = at * dt, first = pol(b, 45), second = [0, b * Math.SQRT2], third = pol(b, -45), far = q => Math.hypot(q[0] - P[0], q[1] - P[1]), men = still.map((q, i) => i === who ? { ...q, x1: P[0], y1: P[1], t0: Math.min(PACE.wait[m.kind], t * .6), t1: Math.max(.2, t) } : { ...q, x1: q.x0 + (P[0] - q.x0) * lean(q, P), y1: q.y0 + (P[1] - q.y0) * lean(q, P), t0: .5, t1: Math.max(1.4, t) });
+    if (who < 0) { const q = pts[at], [t, i] = S.map((m, i) => [WAIT[m.kind] + Math.max(0, Math.hypot(q[0] - m.x, q[1] - m.y) - REACH(m)) / RUN(m), i]).sort((a, c) => a[0] - c[0])[0]; who = i; while (pts.length * dt < t) pts.push([...q]); at = pts.length - 1; }   /* it stopped before anyone got there */
+    const m = S[who], P = pts[at], t = at * dt, first = pol(b, 45), second = [0, b * Math.SQRT2], third = pol(b, -45), far = q => Math.hypot(q[0] - P[0], q[1] - P[1]), men = still.map((q, i) => i === who ? { ...q, x1: P[0], y1: P[1], t0: Math.min(WAIT[m.kind], t * .6), t1: Math.max(.2, t) } : { ...q, x1: q.x0 + (P[0] - q.x0) * lean(q, P), y1: q.y0 + (P[1] - q.y0) * lean(q, P), t0: .5, t1: Math.max(1.4, t) });
     const line = pts.slice(0, at + 1), side = ["left", "left center", "center", "right center", "right"][Math.min(4, Math.max(0, Math.floor((Math.atan2(P[0], P[1]) * 180 / Math.PI + 45) / 18)))], wall = T.call === "wall" && at >= T.hit;
     const ran = Math.hypot(P[0] - m.x, P[1] - m.y), air = at < down, tough = m.kind < 2 && !air ? hardTo(m, h, d, who) : 0, knock = down1[who] === 2, miss = knock || KID && roll() < (m.kind < 2 && !air ? m.miss * (MUFF0 + MUFF * tough) + (who === 0 ? Math.max(0, h.mph - 50) * .03 : 0) : slip(m, h.mph, ran, air));
     if (KID) S = goFor(S, pts, at, who), men.forEach((q, i) => { if (S[i].go) men[i] = tryFirst(S[i]); });
@@ -869,13 +898,40 @@ function play_(h) {
     const caught = at < down && !miss;
     /* With two outs everybody runs on contact. Before that, on an out on the ground: whoever is pushed has to go, and a runner on second takes third on a ball to the right side. On a caught ball they stay. */
     if (!out.go && on.some(Boolean)) out.go = on.map((o, i) => !o ? null : !out.base ? o0 === 2 || !caught && (on.slice(0, i).every(Boolean) || i === 1 && !on[2] && (who === 2 || who === 3)) ? i + 2 : i + 1 : Math.min(4, i + 1 + out.base + (out.base === 1 && !out.err && m.kind === 2 && i === 1 ? 1 : 0)));
-    out = { cut: Infinity, ...(T.hit < out.pts.length ? { hit: T.hit } : {}), men, at, caught, ...out }; out.secs = out.pts.length * dt;
+    out = { cut: Infinity, ...(T.hit < out.pts.length ? { hit: T.hit } : {}), men, at, caught, who, ...out }; out.acts = actsOf(out, S, h); out.show = showOf(out, S, h); out.secs = out.pts.length * dt;
   }
   if (plays.size > 4000) plays.clear(); plays.set(key, out); return out;
 }
+/* What the kids do with their bodies, for the picture only: who bends for the ball, who throws and when, and an infielder who lays out for one that gets by him. Each is { i: which kid, t, for: seconds, do }.
+   Nothing here changes the call. */
+function actsOf(o, S, h) {
+  const l = [], P = o.pts, at = o.at, pick = P[Math.min(at, P.length - 1)], roll = dice({ ...h, id: "act" + h.id }); if (at < P.length && pick[2] < 2.4) l.push({ i: o.who, t: at * .01 - .3, for: .55, do: "bend" });
+  const near = (p, t) => whereMen(o.men, t).map((m, i) => [Math.hypot(m.x - p[0], m.y - p[1]), i]).sort((a, b) => a[0] - b[0])[0];
+  for (let j = at + 4; j < P.length - 3; j++) { const v = k => Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); if (v(j) < .1 && v(j + 1) > .16) { const [d, i] = near(P[j], j * .01); if (d < 9) l.push({ i, t: j * .01 - .28, for: .5, do: "throw" }); } }
+  if (S[o.who].kind === 2 && h.mph >= 44 && (h.up || 0) < 16) {
+    let best = null; S.forEach((m, i) => { if (m.kind === 2 || i === 1) return; let n = 0, d = 1e9; for (let k = 8; k < at; k++) { const w = Math.hypot(P[k][0] - (m.go?.x ?? m.x), P[k][1] - (m.go?.y ?? m.y)); if (w < d) { d = w; n = k; } } if (P[n][2] < 5 && d > 1.2 && d < 9 && (!best || d < best.d)) best = { i, n, d }; });
+    if (best && roll() < .75) { const t = best.n * .01 - .26, m = whereMen(o.men, t)[best.i], x = P[best.n][0] - m.x, y = P[best.n][1] - m.y, d = Math.hypot(x, y) || 1; if (t > .25 && d > 1) l.push({ i: best.i, t, for: 1.5, do: "dive", dx: x / d, dy: y / d, far: Math.min(5, Math.max(1.5, d - 1.6)) }); }
+  }
+  return l;
+}
+/* Now and then the picture cuts away for a second or two, picked by what the ball did: a kid laying out, the ball skipping past an infielder, an outfielder coming in on it, a catch, a close one at first, a turn at first on the way to second.
+   About one hit in CUTS that could have one gets it, and never the same kind twice in a row. { kind, t0, t1, i } */
+const CUTS = 3; let lastCut = "";
+function showOf(o, S, h) {
+  if (o.call === "over" || o.call === "foul") return null; const roll = dice({ ...h, id: "cut" + h.id }), t = o.at * .01, m = S[o.who], l = [], dive = o.acts.find(a => a.do === "dive"), top = Math.max(...o.pts.slice(0, o.at + 1).map(p => p[2]));
+  /* a double or a triple: often a look at the hitter making his turn at first, while the ball's still out there */
+  const luck = roll(), turn = { kind: "turn", t0: RUNS()[0] - 1, t1: RUNS()[0] + 1.35 }; if (luck * CUTS > 1) return o.base > 1 && luck < .8 ? { all: [turn], pick: 0 } : null; if (o.base > 1) l.push(turn);
+  if (dive) l.push({ kind: "dive", t0: dive.t - .35, t1: dive.t + 1.15, i: dive.i });
+  if (m.kind === 2 && !o.caught && (h.up || 0) < 14 && t > 1.7) l.push({ kind: "chase", t0: .45, t1: Math.min(t - .2, 2.2) });
+  if (m.kind === 2 && !o.caught && t > 2) l.push({ kind: "grass", t0: t - 1.2, t1: t + .7, i: o.who });
+  if (o.caught && top > 18 && t > 2) l.push({ kind: "catch", t0: t - 1.3, t1: t + .8, i: o.who });
+  if (o.ump && o.ump.to === 1 || m.kind < 2 && !o.base && !o.caught && !o.nab && o.crest - t > 1 && o.who !== 2) l.push({ kind: "bang", t0: (o.ump?.at ?? o.crest ?? o.secs) - 1.15, t1: (o.ump?.at ?? o.crest ?? o.secs) + .75, i: 2 });
+  return l.length ? { all: l, pick: roll() } : null;
+}
+const cutFor = o => { const l = o?.show?.all.filter(c => c.kind !== lastCut && (c.kind !== "turn" || runnersOn())) || []; if (!l.length) return null; const c = l[Math.floor(o.show.pick * l.length)]; lastCut = c.kind; return c; };
 /* Where the others go. Every bag that can get a throw has a kid on it: first baseman at first, third baseman at third, catcher home, and at second the shortstop or the
    second baseman, whichever isn't out in the grass as the cutoff. The pitcher backs up the throw. `COVER` is how fast they get there, in feet a second. */
-const COVER = 13, LEG = () => DIA() === 70 ? 4.1 : 3.6;   /* the seconds a runner already on takes for one base */
+const COVER = 13, LEG = () => kidWay ? DIA() / DASH[+little()] + .25 : DIA() === 70 ? 4.1 : 3.6;   /* the seconds a runner already on takes for one base */
 /* A runner waits on a ball in the air until it looks like it's coming down, or he'd be doubled off. */
 const READ = () => DIA() === 70 ? [.1, .3] : [.6, 1.2], jumpOf = (T, h) => { const [k, most] = READ(); return h.up < 5 ? 0 : Math.min(most, (T.call === "wall" ? T.hit : T.pts.length) * .01 * k); };
 const reachBy = (m, x, y) => m.go ? m.go.t + .3 + Math.hypot(x - m.go.x, y - m.go.y) / (COVER * m.run) : .35 + Math.hypot(x - m.x, y - m.y) / (COVER * m.run);
@@ -891,13 +947,16 @@ const MUFF0 = .02, MUFF = .16, WIDE = .12, SHARP = [52, .0145], hardTo = (m, h, 
 /* A ball hit over 60 is as hard as anybody hits it at this age. A liner or a grounder at an infielder starts to beat him before that, and by the high 60s he hardly ever comes up with
    it, the pitcher least of all, since he's the closest. BEAT: for the pitcher and for the others, the speed where it starts, how many more miles an hour until it nearly always does, and the
    most it ever is. Most of those go right by him into the outfield, and the rest knock him down (BYHIM is the share that goes by). */
-const BEAT = [[54, 11, .95], [56, 14, .88]], BYHIM = .62, TANK = 57, beats = (m, who, h) => { if (m.kind > 1 || who === 1 || (h.up || 0) > 18) return 0; if (who === 0 && h.mph >= TANK - .05) return 1;   /* 57 or harder back at the pitcher is never an out: it gets by him, or it knocks him down and everybody is safe */
-  const [from, over, most] = BEAT[who === 0 ? 0 : 1]; return Math.max(0, Math.min(most, (h.mph - from + (little() ? SMALLER.sharp : 0)) / over)); };
+/* ROCKET is the same since the kid-sized rules: a hard one finds the grass more often. It starts sooner, and sooner still for the younger levels (sharp), and it goes by him more than it knocks him down. */
+const ROCKET = [[52, 11, .92], [52, 11, .86]], THRU = .76, BEAT = [[54, 11, .95], [56, 14, .88]], BYHIM = .62, TANK = 57, beats = (m, who, h) => { if (m.kind > 1 || who === 1 || (h.up || 0) > 18) return 0; if (who === 0 && h.mph >= TANK - .05) return 1;   /* 57 or harder back at the pitcher is never an out: it gets by him, or it knocks him down and everybody is safe */
+  const [from, over, most] = (kidWay ? ROCKET : BEAT)[who === 0 ? 0 : 1]; return Math.max(0, Math.min(most, (h.mph - from + (ageOf()?.sharp || 0)) / over)); };
 /* A ball in the air over an infielder. He reaches up as high as a kid that tall can with a glove and a little jump (feet for each inch of him, and the jump), he goes back at only a part of the
    speed he goes sideways, and on a liner it takes him longer to get going. One that carries past him he only gets if it's right at him, within a step and a reach. So a ball that clears the infield drops in, and a pop up around him is still an out. */
 const OVER = [.107, .2, .35, .4, 5];
 /* Infielders stay in the infield. A ball that comes down more than PAST[0] feet behind one is the outfielders' to get to, unless it's a real pop up, in the air POPUP seconds or more, and nobody on the infield ever goes back more than PAST[1] feet for one. */
 const PAST = [9, 11], POPUP = 3;
+/* A weak grounder somebody gets to is an out, for the most part. When the throw would be a little late, he hurries it and it's a bang-bang out at first. Now and then the runner still beats it. */
+const WEAK = 48, EASY = .35, HURRY = .95, BANG = [.92, .85, .68, .5], rush = (late, roll) => { const go = roll() < (BANG[+little()] ?? BANG[0]); return late > -.06 && late < HURRY && go ? late + .06 + roll() * .12 : 0; };
 /* What happens once a kid gets to the ball: caught, dropped, fielded clean or kicked away, and then the throw against the runner. */
 function kidPlay({ h, on, o0, knock, past, tough, T, S, m, who, men, line, at, t, P, air, miss, roll, b, first, second, third, far, ARM, side, wall, dt }) {
   const inf = m.kind < 2, top = Math.max(...line.map(p => p[2])), run = RUNS(), Q = [P[0], P[1]], hold = secs => { const z = line.at(-1)[2], n = Math.max(6, Math.round(secs / dt)); for (let k = 1; k <= n; k++) line.push([Q[0], Q[1], z + (2.5 - z) * Math.min(1, k / 6)]); };
@@ -920,7 +979,7 @@ function kidPlay({ h, on, o0, knock, past, tough, T, S, m, who, men, line, at, t
   }
   const from = q => Math.hypot(q[0] - Q[0], q[1] - Q[1]);
   if (inf) {   /* across the diamond to first: real throws cover 60 feet between bases, whatever size it is drawn */
-    const far_ = DIA() / b, grab = miss ? .7 + roll() * .85 : .8 + roll() * .4 + tough * (.35 + roll() * .9), hot = miss && (knock || h.mph >= 57 || who === 0);
+    const far_ = DIA() / b, weak = kidWay && !air && h.mph < WEAK - (ageOf()?.sharp || 0), grab = miss ? .7 + roll() * .85 : (weak ? .6 : kidWay ? .7 : .8) + roll() * (weak ? .35 : .4) + tough * (.35 + roll() * .9), hot = miss && (knock || h.mph >= 57 || who === 0);
     /* Where the runners go on a ball on the ground: whoever is pushed has to run. From second he goes on a ball to the right side, from third on one hit to the middle of the infield. */
     const right = who === 2 || who === 3, middle = who === 3 || who === 4 || miss, home = on[2] && (on[0] && on[1] || middle), go = o0 === 2 ? on.map((o, i) => o ? i + 2 : null) : [on[0] ? 2 : null, on[1] ? on[0] || right && (!on[2] || home) ? 3 : 2 : null, on[2] ? home ? 4 : 3 : null];
     /* The lead runner, if there's time: home with the bases full on a ball in front of them, or second. */
@@ -934,7 +993,7 @@ function kidPlay({ h, on, o0, knock, past, tough, T, S, m, who, men, line, at, t
       hold(Math.max(.8, run[0] + .2 - line.length * dt)); return { pts: line, call: "hit", fc: true, base: 1, go, nab, ump, crest: at2, text: `Fielder's choice. Out at ${name}` };
     }
     const wide = !miss && who !== 2 && roll() < WIDE * tough, off = [first[0] - 5, first[1] - 3];
-    const toss = grab + from(first) * far_ / ARM(m), solo = who === 2 ? from(first) / 9 / m.run + .5 : Infinity, cov = who === 2 ? Math.max(0, reachBy(S[0], first[0], first[1]) + .1 - now) : 0, bag0 = Math.min(solo, Math.max(toss, cov)), slow = knock && who === 0 && h.mph >= TANK - .05 ? Math.max(0, run[0] + .15 + roll() * .5 - now - bag0) : 0, bag = bag0 + slow, there = now + bag, late = there >= run[0], safe = late || wide, clean = t + Math.min(who === 2 ? Math.hypot(P[0] - first[0], P[1] - first[1]) / 9 / m.run + .5 : Infinity, 1 + Math.hypot(P[0] - first[0], P[1] - first[1]) * far_ / ARM(m)), close = !wide && Math.abs(there - run[0]) < .4, bagAt = Math.max(.15, bag - .35 - slow);
+    const toss = grab + from(first) * far_ / ARM(m), solo = who === 2 ? from(first) / (kidWay ? 13 : 9) / m.run + (kidWay ? .35 : .5) : Infinity, cov = who === 2 ? Math.max(0, reachBy(S[0], first[0], first[1]) + .1 - now) : 0, bag0 = Math.min(solo, Math.max(toss, cov)) * 1, hurry = (weak || kidWay && !air && tough < EASY) && !miss && !wide ? rush(now + Math.min(solo, Math.max(toss, cov)) - run[0], roll) : 0, slow = knock && who === 0 && h.mph >= TANK - .05 ? Math.max(0, run[0] + .15 + roll() * .5 - now - bag0) : 0, bag = bag0 - hurry + slow, there = now + bag, late = there >= run[0], safe = late || wide, clean = t + Math.min(who === 2 ? Math.hypot(P[0] - first[0], P[1] - first[1]) / 9 / m.run + .5 : Infinity, 1 + Math.hypot(P[0] - first[0], P[1] - first[1]) * far_ / ARM(m)), close = !wide && Math.abs(there - run[0]) < .4, bagAt = Math.max(.15, bag - .35 - slow);
     if (there < run[0] + 1.7) { const aim = wide ? off : [first[0], first[1]]; hold(Math.min(.35, bag0 * .6) + slow); lob(aim, bagAt, solo <= bag ? 0 : 14); if (solo <= bag) men[2] = { ...men[2], b: { x1: first[0], y1: first[1], t0: now + .1, t1: there } }; else if (who === 2) sendTo(men, S, 0, first[0], first[1]); else { const g = S[2].go, e = Math.min(there - .1, 2.8), f = g && Math.hypot(aim[0] - 1 - g.x, aim[1] + 1 - g.y) / Math.max(.01, e - g.t - .1); men[2] = g && e > g.t + .2 && f < 20 ? { ...tryFirst(S[2]), b: { x1: aim[0] - 1, y1: aim[1] + 1, t0: g.t + .1, t1: e } } : { x0: S[2].x, y0: S[2].y, x1: aim[0] - 1, y1: aim[1] + 1, t0: .4, t1: e }; } }
     else hold(.8);
     const pad = Math.max(0, Math.round((run[0] + .25) / dt) - line.length); if ((safe || close) && pad) hold(pad * dt);
@@ -975,18 +1034,35 @@ function kidPlay({ h, on, o0, knock, past, tough, T, S, m, who, men, line, at, t
 const offBag = B => [1, 2, 3].map(i => { const [x, y] = B[i], [u, v] = B[i + 1], q = 9 / DIA(); return [x + (u - x) * q, y + (v - y) * q]; });
 /* Where the runners are through a play: each has a path of [seconds, x, y], and is gone after the last one if they score or are out. One typical pace for everyone. */
 const BAGS = () => { const b = leg_(); return [[0, 0], pol(b, 45), [0, b * Math.SQRT2], pol(b, -45), [0, 0]]; };
-function runsFor(h) {
-  if (!runnersOn() || !h || !drawn(h) || demo || !menOn()) return []; const T = play(h), B = BAGS(), r = (db.rounds || []).find(r => r.g?.was.some(w => w.h === h.id)), on = onAt(h), c = batOf(h), out = [];
-  if (T.call === "foul") return on.map((o, i) => o && { path: [[0, ...offBag(B)[i]], [.6, ...offBag(B)[i]], [1.8, ...B[i + 1]]], c }).filter(Boolean);
+function runsFor(h) { return h && !demo && drawn(h) ? called(h, () => runsFor_(h)) : []; }
+function runsFor_(h) {
+  if (!runnersOn() || !h || !drawn(h) || demo || !menOn()) return []; const T = play(h), B = BAGS(), r = (db.rounds || []).find(r => r.g?.was.some(w => w.h === h.id)), on = onAt(h), c = batOf(h), out = [], nth = r ? r.g.was.findLast(w => w.h === h.id).n : 0, w = r ? whoOn(r, nth) : [];
+  if (T.call === "foul") return on.map((o, i) => o && { ...w[i], path: [[0, ...offBag(B)[i]], [.6, ...offBag(B)[i]], [1.8, ...B[i + 1]]], c }).filter(Boolean);
   const n = T.base, off = offBag(B);
-  on.forEach((o, i) => { if (!o) return; const [x, y] = B[i + 1], path = [[0, ...off[i]]], to = T.nab?.from === i + 1 ? T.nab.to : T.go?.[i] ?? i + 1 + n, far = Math.min(4, to) - i - 1, J = T.jump || 0; if (far > 0) { if (J) path.push([.3 + J, ...off[i]]); for (let k = 1; k <= far; k++) path.push([.3 + J - LEAD + LEG() * k, ...B[i + 1 + k]]); } else path.push([.5, ...off[i]], [1.5, x, y]); if (T.tag && far > 0) { path.length = 1; path.push([1, x, y], [T.tag + .3, x, y], [T.tag + .35 + LEG(), ...B[i + 2]]); } out.push({ path, c, home: T.nab?.from !== i + 1 && far > 0 && to >= 4, gone: T.nab?.from === i + 1 ? T.ump.at + .8 : far > 0 && to >= 4 ? path.at(-1)[0] : Infinity }); });
+  on.forEach((o, i) => { if (!o) return; const [x, y] = B[i + 1], path = [[0, ...off[i]]], to = T.nab?.from === i + 1 ? T.nab.to : T.go?.[i] ?? i + 1 + n, far = Math.min(4, to) - i - 1, J = T.jump || 0; if (far > 0) { if (J) path.push([.3 + J, ...off[i]]); for (let k = 1; k <= far; k++) path.push([.3 + J - LEAD + LEG() * k, ...B[i + 1 + k]]); } else path.push([.5, ...off[i]], [1.5, x, y]); if (T.tag && far > 0) { path.length = 1; path.push([1, x, y], [T.tag + .3, x, y], [T.tag + .35 + LEG(), ...B[i + 2]]); } out.push({ ...w[i], path, c, home: T.nab?.from !== i + 1 && far > 0 && to >= 4, gone: T.nab?.from === i + 1 ? T.ump.at + .8 : far > 0 && to >= 4 ? path.at(-1)[0] : Infinity }); });
   const path = [[0, 1.5, .5], [.35, 1.5, .5]]; for (let k = 1; k <= Math.max(1, n); k++) path.push([RUNS()[k - 1], ...B[k]]); if (!n && T.caught) { const [x, y] = B[1], u = Math.min(.72, Math.max(.12, (T.at * .01 - .35) / (RUNS()[0] - .35))), s = .35 + u * (RUNS()[0] - .35); path.length = 2; path.push([s, x * u, y * u], [s + 1.4, x * u + 9, y * u - 7]); } else if (!n) { const [x, y] = B[1]; path.push([RUNS()[0] + .5, x * 1.09, y * 1.09]); }
-  out.push({ path, c, me: true, home: n === 4, gone: n === 4 ? path.at(-1)[0] : n ? Infinity : Math.max(T.secs + .4, T.ump ? RUNS()[0] + .9 : 0) });
+  out.push({ k: r ? r.id + "/" + nth : h.id, p: h.p, path, c, me: true, home: n === 4, gone: n === 4 ? path.at(-1)[0] : n ? Infinity : Math.max(T.secs + .4, T.ump ? RUNS()[0] + .9 : 0) });
+  /* he slides into second, third or home when the ball is on its way there too */
+  for (const r of out) { const [s, x, y] = r.path.at(-1), k = B.findIndex((b, i) => i > 1 && Math.hypot(b[0] - x, b[1] - y) < 1); if ((k > 1 || r.home) && !T.tag && T.call !== "over" && (T.ump?.to === (r.home ? 4 : k) || Math.abs(T.secs - s) < 1.2)) r.slide = s - .62; }
+  { const me = out.at(-1); if (me.me && n === 1 && T.call !== "over") me.past = T.who > 5 || T.at == null ? "turn" : "through"; }
   return out;
 }
-const whereRun = (l, t) => l.filter(r => t < r.gone || r.gone == null || r.gone === Infinity).map(r => { const p = r.path; let i = 0; while (i < p.length - 1 && t > p[i + 1][0]) i++; const a = p[i], b = p[i + 1]; if (!b || t <= a[0]) return { x: a[1], y: a[2], go: false, c: r.c }; const u = (t - a[0]) / Math.max(.01, b[0] - a[0]), go = Math.hypot(b[1] - a[1], b[2] - a[2]) > 1; return { x: a[1] + (b[1] - a[1]) * u, y: a[2] + (b[2] - a[2]) * u, go, dx: b[1] - a[1], dy: b[2] - a[2], c: r.c }; });
+/* How a kid really runs the bases, for the picture only: when he gets to each bag comes from the play and never moves. Going on past a bag, he bows out a few steps before it, hits the inside corner in stride and swings wide on the way out.
+   A single to the outfield gets a turn toward second and back. A ball on the infield, he runs straight through first, on the foul edge of the bag, so the first baseman has the other side. */
+const lanes = new WeakMap(), laneOf = r => {
+  if (lanes.has(r)) return lanes.get(r); const thru = r.me && (r.past === "through" || r.path.length === 4 && r.path[2][1] > 9 && Math.abs(r.path[3][1] - r.path[2][1] * 1.09) < .01), p = thru ? r.path.map((q, i) => i > 1 ? [q[0], q[1] + .92, q[2] - .92] : q) : r.path, legs = [], B = BAGS(), bag = q => B.some((b, i) => i && i < 4 && Math.hypot(b[0] - q[1], b[1] - q[2]) < .5), len = i => p[i + 1] ? Math.hypot(p[i + 1][1] - p[i][1], p[i + 1][2] - p[i][2]) : 0, dir = i => { const n = len(i) || 1; return [(p[i + 1][1] - p[i][1]) / n, (p[i + 1][2] - p[i][2]) / n]; }, far = leg_() * .7;
+  const turn = i => { if (i < 1 || !(len(i - 1) > far * .8 && len(i) > far) || !bag(p[i])) return null; const a = dir(i - 1), b = dir(i), n = Math.hypot(a[0] + b[0], a[1] + b[1]); return n > .5 ? [(a[0] + b[0]) / n, (a[1] + b[1]) / n] : null; };
+  const curve = (a, c1, c2, b, l) => { for (let k = 1; k <= 14; k++) { const u = k / 14, v = 1 - u; l.push([0, 1].map(i => v * v * v * a[i] + 3 * v * v * u * c1[i] + 3 * v * u * u * c2[i] + u * u * u * b[i])); } }, on = (q, d, n) => [q[0] + d[0] * n, q[1] + d[1] * n];
+  const lay = (l, t0, t1) => { let s = 0; const at = [0]; for (let k = 1; k < l.length; k++) at.push(s += Math.hypot(l[k][0] - l[k - 1][0], l[k][1] - l[k - 1][1])); legs.push({ t0, t1, l, at, s }); };
+  for (let i = 0; i < p.length - 1; i++) { const A = [p[i][1], p[i][2]], C = [p[i + 1][1], p[i + 1][2]], L = len(i), d = dir(i), out = turn(i), inn = turn(i + 1), M = on(A, d, L / 2), l = [A]; if (out) curve(A, on(A, out, L * .24), on(M, d, -L * .2), M, l); else if (inn) l.push(M); if (inn) curve(M, on(M, d, L * .16), on(C, inn, -L * .27), C, l); else l.push(C); lay(l, p[i][0], p[i + 1][0]); }
+  const z = p.at(-1), q = [z[1], z[2]]; if (r.past && p.length > 1) { const d = dir(p.length - 2), k = leg_(); if (r.past === "turn") { const n = [-Math.SQRT1_2, Math.SQRT1_2], T = [0, 1], w = on(on(q, T, k * .1), n, k * .16), l = [q]; curve(q, on(q, T, k * .13), on(w, n, -k * .05), w, l); lay(l, z[0], z[0] + 1.15); lay([w, q], z[0] + 1.5, z[0] + 3.4); } else { const w = on(q, d, k * .2); lay([q, w], z[0], z[0] + .95); lay([w, q], z[0] + 1.4, z[0] + 3.6); } }
+  lanes.set(r, legs); return legs;
+};
+const onLane = (L, t) => { let i = 0; while (i < L.length - 1 && t > L[i + 1].t0) i++; const g = L[i], u = Math.max(0, Math.min(1, (t - g.t0) / Math.max(.01, g.t1 - g.t0))), s = u * g.s; let k = 1; while (k < g.l.length - 1 && g.at[k] < s) k++; const a = g.l[k - 1], b = g.l[k] || a, w = g.l[k] ? (s - g.at[k - 1]) / Math.max(1e-6, g.at[k] - g.at[k - 1]) : 0; return { x: u >= 1 ? b[0] : a[0] + (b[0] - a[0]) * w, y: u >= 1 ? b[1] : a[1] + (b[1] - a[1]) * w, go: t > g.t0 && t <= g.t1 && g.s > 1, dx: b[0] - a[0], dy: b[1] - a[1] }; };
+/* next: where he'll be over the next second and a half, so a fielder can be out of his way before he gets there */
+const whereRun = (l, t) => { const who = r => r.k ? { k: r.k, p: r.p } : null; return l.filter(r => t < r.gone || r.gone == null || r.gone === Infinity).map(r => { const slid = r.slide && t > r.slide ? { slide: t - r.slide } : null, L = laneOf(r); if (!L.length) return { x: r.path[0][1], y: r.path[0][2], go: false, c: r.c, ...who(r) }; const { x, y, go, dx, dy } = onLane(L, t), next = [.2, .4, .6, .8, 1, 1.25, 1.5].map(d => { const q = onLane(L, t + d); return [q.x, q.y]; }); return go ? { x, y, go, dx, dy, next, c: r.c, ...(r.me && r.path.length > 3 && Math.abs(t - r.path[2][0]) < 1.1 ? { turn: true } : {}), ...slid, ...who(r) } : { x, y, go: false, next, c: r.c, ...slid, ...who(r) }; }); };
 /* Between hits: whoever is on base in the turn that's going now. */
-const standing = () => { const r = gameOn(), c = batSide(); if (demo || !menOn() || !r && (c == null || !runnersOn())) return []; const B = offBag(BAGS()), on = c == null ? basesNow(r.g) : inning(c).b; return on.map((o, i) => o && { x: B[i][0], y: B[i][1], go: false, c }).filter(Boolean); };
+const standing = () => { const r = gameOn(), c = batSide(); if (demo || !menOn() || !r && (c == null || !runnersOn())) return []; const B = offBag(BAGS()), side = c == null ? null : inning(c), on = side ? side.b : basesNow(r.g), w = side ? side.w : whoOn(r, r.g.ab.length); return on.map((o, i) => o && { x: B[i][0], y: B[i][1], go: false, c, ...w[i] }).filter(Boolean); };
 /* Which side is batting in the picture: Blue or Red, and never nothing while two sides are playing. While a ball is in the air it's the side that hit it. Once three are out it's the
    other side, whether or not Next has been tapped, and a ball hit before that tap belongs to the side coming up. A ball that made an out stays with the side that made it. */
 const batOf = h => { const r = (db.rounds || []).findLast(r => r.id === h?.n); return r?.d == null ? null : !r.g?.was.some(w => w.h === h.id) && sideOut(r) ? 1 - r.d : r.d; };
@@ -1287,7 +1363,7 @@ const firstUp = () => isApple && canBT && !practice && !live.on && live.state !=
 const manual = `<button data-act="manual">Type a hit in</button>`;
 const lightBar = () => { const [c, t, more] = light(); return `<button class="light ${c || "off"}" ${live.state === "off" && !live.err && (practice || firstUp() || db.hits.some(h => h.src === "r10")) ? `data-act="quick"` : `data-tab="setup"`} role="status"><span class="lamp"></span><b>${t}</b><i>${more}</i></button>`; };
 const alone = () => db.tonight?.auto && tonight() ? `<div class="msg ask"><b>This started with ${esc(player(tonight()[0].p).name)}'s first hit</b>Pick who else is here and they're in the order too.<div class="row"><button class="go" data-act="lineup">Who's here</button></div></div>` : "";
-const troubles = () => `${live.on && live.fault ? `<div class="msg"><b>${FAULT[live.fault][0]}</b>${FAULT[live.fault][1]}${live.fault === "level" ? `<p><button data-act="cal">Reset level</button></p>` : ""}</div>` : ""}${live.miss ? `<div class="msg">${esc(live.miss)}</div>` : ""}${askWho()}`;
+const troubles = () => `${live.on && live.fault ? `<div class="msg"><b>${FAULT[live.fault][0]}</b>${FAULT[live.fault][1]}${live.fault === "level" ? `<p><button data-act="cal">Reset level</button></p>` : ""}</div>` : ""}${live.miss ? `<div class="msg">${esc(live.miss)}</div>` : ""}${looseBox()}${askWho()}`;
 /* A reading that came in right as two kids switched: one tap says whose it was. It stays where it is until then, and the question goes away by itself with that kid's third hit. */
 const unsure = () => { const h = db.hits.findLast(h => h.q), o = openRound(); if (h?.nx && !(o && (o.id === h.n || o.p === h.q && !o.g?.was.length))) return null; return h && Date.now() - h.t < 3e5 && player(h.q) && player(h.p) && db.hits.filter(x => x.p === h.p && x.t > h.t).length < 2 ? h : null; };
 const unsureTv = () => { const h = unsure(); return h && (h.nx ? h.n === openRound()?.id : !gameOn()) ? h : null; };   /* it never stands in for Ball and Strike once the next kid is up */
@@ -2029,7 +2105,7 @@ const SCREEN = {
   ${pickOf("air", airF(), [[50, "Cold, 50°"], [70, "Normal, 70°"], [90, "Hot, 90°"]], "Air")}<p class="dim small">Balls carry a little farther in hot air. Distances are estimates from physicist Alan Nathan's published baseball numbers: the R10 measures how the ball leaves the bat, not where it lands.</p>
   ${stationSet()}<!--card--><button class="full" data-act="newsession">Count hits from here as a new night</button>`,
   park: () => `<!--card-->${parkRow()}${isMini() ? `<p class="dim small pline">${parkLine()}</p>` : ""}${hasSeason() ? seasonPick() : ""}
-  <h2>Kids in the field</h2>${tog(`data-act="men"`, menOn(), "Put fielders out", "Nine pretend kids chase each hit, and the TV calls it an out, a single, a double, a triple or a home run")}${flick("kids", kidsOn(), "Fielders make mistakes", "Errors and close plays. Off, all nine play the same")}${flick("runs", runnersOn(), "Show runners on base")}${isMini() && hasSides(parkKey()) ? flick("nextdoor", sidesOn(), "Games on the other fields", "Kids playing on the two Marshall fields next to this one, far off. Not at night") : ""}<p class="dim small">Each fielder has their own height, speed and arm, from 4 foot 6 to 5 foot 2. How often they catch it is our guess.</p>
+  <h2>Kids in the field</h2>${tog(`data-act="men"`, menOn(), "Put fielders out", "Nine pretend kids chase each hit, and the TV calls it an out, a single, a double, a triple or a home run")}${flick("kids", kidsOn(), "Fielders make mistakes", "Errors and close plays. Off, all nine play the same")}${flick("girls", girlsOn(), "Girl players", girlsOn() ? "Girls play in the field too. Pick a boy or a girl to bat for each hitter under Team" : "Off, every made-up player is a boy")}${flick("runs", runnersOn(), "Show runners on base")}${isMini() && hasSides(parkKey()) ? flick("nextdoor", sidesOn(), "Games on the other fields", "Kids playing on the two Marshall fields next to this one, far off. Not at night") : ""}<p class="dim small">Each fielder has their own height, speed and arm, from 4 foot 6 to 5 foot 2. How often they catch it is our guess.</p>
   <h2>Derby</h2>${seg("dkind", derbyKind(), Object.entries(KINDS).map(([k, v]) => [k, v[1]]), "Kind of derby")}<p class="dim">${{ homer: "Count the balls that leave the park. Fouls and balls off the wall are swings too.", target: "The first board the ball meets takes it, and a ball that rolls up the ramp keeps going. Set a target to 0 to take it off the field.", ripken: "Set up from memory, not from a rules sheet, so change anything that's off. It uses the park's own fence, or a closer one if you put one up." }[derbyKind()]}</p>
   <button data-act="derby" class="${derbyOn() ? "" : "go"}">${derbyOn() ? "End" : "Start"} ${KINDS[derbyKind()][0]}</button>
   ${derbyKind() === "ripken" ? `<label><span>Time on the clock</span><select data-derby="secs">${[[60, "1 minute"], [75, "1:15"], [90, "1:30"], [120, "2 minutes"], [180, "3 minutes"]].map(([v, n]) => `<option value="${v}" ${(derby().secs ?? 90) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label><label><span>Timeouts</span><select data-derby="outs">${[0, 1, 2, 3].map(v => `<option ${(derby().outs ?? 1) === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>` : `<label><span>Swings in a turn</span><select data-derby="swings">${[[5, "5"], [8, "8"], [10, "10"], [15, "15"], [0, "No limit"]].map(([v, n]) => `<option value="${v}" ${(derby().swings ?? 10) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`}
@@ -2129,6 +2205,7 @@ function S_tv() {
   <div id="best" role="status"></div>
   <div id="ump" role="status"></div>
   <div class="foot">${S && (S.call === "over" || S.score) ? `<div class="boom" id="boom" role="status">${S.call === "over" ? `<b>Home run</b>${S.score && derbyKind() !== "homer" ? `<span class="pt">+${S.score}</span>` : ""}<span>${r0(fly(last).ft)} ft</span><span>${r1(last.mph)} mph</span>` : `<b>+${S.score}</b><span>${S.marks.map(m => m.name).join(" and ")}</span>`}</div>` : ""}<div class="call${saidNow(G) ? " tap" : ""}" id="call" role="status">${saidNow(G)}</div>${demo ? `<div class="big2"><button class="go" data-act="replay">Replay</button>${top && reel.list.length > 1 ? reel.i < reel.list.length - 1 ? `<button data-act="next">Next</button>` : `<button data-act="reel">Play them all again</button>` : ""}<button data-act="sound">${soundOn() ? "Mute crowd" : "Crowd noise"}</button>${top ? `${top !== "one" && reels(reel.p, reel.s, reel.by === "far" ? "hard" : "far").length ? `<button data-act="flipreel">${BY[reel.by === "far" ? "hard" : "far"]}</button>` : ""}<button data-act="reeloff">${reel.live ? "Back to hitting" : "Close"}</button>` : `<button data-act="tvhelp">Put it on a TV</button><button data-act="tvoff">Close</button>`}</div>` : ""}</div>
+  ${!demo && loose().length && !unsureTv() ? `<div class="cnt who"><b>${plural(loose().length, "hit is", "hits are")} saved</b><button data-act="loose">Whose?</button></div>` : ""}
   ${!CK && !demo && unsureTv() ? `<div class="cnt who"><b>Whose was the ${r1(unsure().mph)}?</b>${whoKeys(unsure())}</div>` : ""}
   ${CK ? `<div class="clk" role="timer" data-clk="${clockLook(CK)}">${clockBox(CK)}</div>` : ""}${G && !(!demo && unsureTv()) && !(sideOut(openRound()) && !G.fix) ? `<div class="cnt">${gameKeys(G)}</div>` : CK && clockKeys(CK) ? `<div class="cnt one">${clockKeys(CK)}</div>` : ""}
   ${ctl}`;
@@ -2145,7 +2222,7 @@ const cards = html => html.split(/<!--card-->|(?=<!--open-->)|(?=<h2[ >])/).map(
 /* ---------- the 3D park ----------
    park3d.js is our own code plus three.js. It loads only when the TV view opens. If the phone can't run it
    smoothly it steps down in detail, and after that the drawn park takes over, so there is always a picture. */
-const DETAIL = [[1.5, 1], [1, .7], [.75, .4]], SLOW = "cagenight.slow3d";
+const DETAIL = [[1.5, 1], [1, .7], [.75, .4]], SLOW = "cagenight.slow3d", OLDKIDS = "cagenight.oldkids";
 const P3 = { state: "none", park: null, cv: null, level: 0, key: "", n: 0, sum: 0, last: 0, size: "" };
 const PARK = "on", park3 = () => db.cfg.real || PARK;   /* which park shows until someone picks in Setup */
 const want3d = () => view3d && isMini() && park3() !== "off" && !store.get(SLOW, false);
@@ -2157,7 +2234,7 @@ function load3d(ahead) {
   P3.state = "loading"; const el = document.createElement("script"); el.src = "park3d.js"; el.onload = () => { P3.state = "none"; if (tvOn || touring) load3d(); }; el.onerror = () => { P3.state = "none"; log("The 3D park didn't load, so the drawn one is showing"); }; document.head.append(el);
 }
 /* The 3D park is always built at its 200 ft size. When a park is played smaller, everything sent to it is blown up to match, which looks the same and draws just as fast. */
-const big = v => v / sizeNow, blow = T => sizeNow === 1 || !T ? T : { ...T, pts: T.pts.map(p => p.map(big)), ...(T.men ? { men: T.men.map(m => { const o = { ...m }; for (const k of ["x0", "y0", "x1", "y1"]) if (o[k] != null) o[k] = big(o[k]); if (o.b) o.b = { ...o.b, x1: big(o.b.x1), y1: big(o.b.y1) }; return o; }) } : {}) }, blowAt = l => sizeNow === 1 ? l : l.map(o => { const q = { ...o }; for (const k of ["x", "y", "dx", "dy", "r", "w", "tall", "up"]) if (typeof q[k] === "number" && !(k === "tall" && "look" in o)) q[k] = big(q[k]); return q; });
+const big = v => v / sizeNow, blow = T => sizeNow === 1 || !T ? T : { ...T, pts: T.pts.map(p => p.map(big)), ...(T.men ? { men: T.men.map(m => { const o = { ...m }; for (const k of ["x0", "y0", "x1", "y1"]) if (o[k] != null) o[k] = big(o[k]); if (o.b) o.b = { ...o.b, x1: big(o.b.x1), y1: big(o.b.y1) }; return o; }) } : {}), ...(T.acts ? { acts: T.acts.map(a => a.far ? { ...a, far: big(a.far) } : a) } : {}) }, blowAt = l => sizeNow === 1 ? l : l.map(o => { const q = { ...o }; for (const k of ["x", "y", "dx", "dy", "r", "w", "tall", "up"]) if (typeof q[k] === "number" && !(k === "tall" && "look" in o)) q[k] = big(q[k]); if (q.next) q.next = q.next.map(p => p.map(big)); return q; });
 /* Day, sunset or night, for every park. Nothing picked is how each park has always looked: the local fields by day, the big league ones at sunset with the lights on.
    A local field has no sunset of its own, so there it's day. */
 function skyAt(k) { const s = db.cfg.sky; return s === "night" ? "night" : cityOf(k)?.own ? "day" : s === "day" ? "day" : "sunset"; }
@@ -2179,20 +2256,20 @@ function make3d() {
     Object.assign(P3, { cv, state: "ready", level: 0, key: "", size: "", n: 0, sum: 0 }); log("3D park ready"); kids3d(); if (demo && !touring) shown(demo); if (tvOn) field();
   } catch (e) { drop3d(e.message); }
 }
-/* The kids in the games on the other fields. They come in after the park does, so nothing waits on them, and only at Marshall. If their file doesn't load, those fields stay empty and nothing else changes. */
+/* The ballplayers come in after the park does, so nothing waits on them. If their file doesn't load, or this phone can't keep up with them, the drawn figures play instead. */
 async function kids3d() {
-  if (!Park3D.loadKids || !P3.park.games || !hasSides(parkKey()) || skyNow() === "night" || !sidesOn() || P3.slowSides) return; const park = P3.park;
+  if (!Park3D.loadKids || store.get(OLDKIDS, false)) return; const park = P3.park;
   try {
     P3.kids ||= fetch("kids.glb").then(r => { if (!r.ok) throw new Error("not there"); return r.arrayBuffer(); }).then(Park3D.loadKids); const K = await P3.kids;
-    const go = () => { if (P3.park !== park) return; if (anim && performance.now() - anim < 9000 && tvOn && !demo) return setTimeout(go, 700);   /* never in the middle of a hit */ P3.kidsUp = true; sides(K); }; go();
-  } catch (e) { P3.kids = null; log("The games on the other fields didn't load: " + e.message); }
+    const go = () => { if (P3.park !== park) return; if (anim && performance.now() - anim < 9000 && tvOn && !demo) return setTimeout(go, 700);   /* never in the middle of a hit */ park.girls?.(girlsOn(), girlUp()); park.kids(K); P3.kidsUp = true; P3.key = ""; sides(K); if (tvOn) field(); }; go();
+  } catch (e) { P3.kids = null; log("The new players didn't load, so the drawn ones are playing: " + e.message); }
 }
 /* The town park has three fields. While kids hit on one, made up games go on at the other two, far off and small. They're only for looks: no call, hit or number has anything to do with them.
-   They're the first thing to go when a phone falls behind. Nobody plays there at night: those fields have no lights. */
+   They need the new ballplayers, and they're the first thing to go when a phone falls behind. Nobody plays there at night: those fields have no lights. */
 const sidesOn = () => db.cfg.nextdoor !== "off", hasSides = k => [1, 3, 5].includes(cityOf(k)?.own);
 async function sides(K) {
-  const park = P3.park, want = !!park?.games && sidesOn() && P3.kidsUp && !P3.slowSides && !P3.level; if (!park || want === !!P3.sides) return; if (!want) { P3.sides = false; park.games?.(null); return; }
-  P3.sides = true; park.heard = farCrack; park.games(K || await P3.kids);
+  const park = P3.park, want = !!park?.games && sidesOn() && P3.kidsUp && !P3.slowSides && !P3.level; if (!park || want === !!P3.sides && (!want || P3.sideGirls === girlsOn())) return; if (!want) { P3.sides = false; park.games?.(null); return; }
+  P3.sides = true; park.heard = farCrack; P3.sideGirls = girlsOn(); park.games(K || await P3.kids, girlsOn());
 }
 /* a bat, a long way off */
 function farCrack() {
@@ -2203,7 +2280,7 @@ function size3d() {
   const tv = $("#tv"), w = tv.clientWidth, h = tv.clientHeight, box = tv.getBoundingClientRect(), bar = $("#tv .bar").getBoundingClientRect(), me = $("#tv .me").getBoundingClientRect(), foot = $("#tv .foot").getBoundingClientRect(), tall = h >= w;
   const fly = tv.classList.contains("fly"), lb = $("#tv .lb")?.getBoundingClientRect(), left = fly || tall ? 0 : me.width * .8 / w, right = fly || tall || !lb || !lb.width ? 1 : 1 - lb.width * .92 / w;
   const y = fly ? 0 : (tall ? me.bottom : bar.bottom) - box.top, end = fly ? h : tall ? Math.min(h, foot.top - box.top + 1) : h, dpr = Math.min(devicePixelRatio || 1, DETAIL[P3.level][0]), key = [w, h, Math.round(y), Math.round(end), dpr, P3.level, left.toFixed(2), right.toFixed(2)].join();
-  if (key === P3.size) return; P3.size = key; P3.park.size(w, h, dpr, { y, h: Math.max(120, end - y), left, right }); P3.park.crowd(DETAIL[P3.level][1]);
+  if (key === P3.size) return; P3.size = key; P3.park.size(w, h, dpr, { y, h: Math.max(120, end - y), left, right }); P3.park.crowd(DETAIL[P3.level][1]); P3.park.less = P3.level ? 1 : 0;
 }
 /* ---------- on fire ----------
    A ball gets a fire trail when it's in the top HOT percent of what this kid hits, against his own hits with the same ball and nobody else's. Only hits he got hold of count toward that
@@ -2216,18 +2293,19 @@ const eyesOn = () => db.cfg.eyes !== "off";
 function field3d(last, flying, still, tell) {
   sides();
   onScreen = young(last && drawn(last) && last !== demo ? last.p : db.up);
-  const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + shape() + (derbyOn() && !demo ? JSON.stringify(derby()) : "") + (menOn() && !demo) + shirts() + kidsOn() + holds(nowOn()) + onScreen + eyesOn(), run = t && last ? runs(last) : [];
+  const tv = $("#tv"), t = last && drawn(last) ? show(last) : null, key = (t ? last.id + "/" + takes : "empty") + shape() + (derbyOn() && !demo ? JSON.stringify(derby()) : "") + (menOn() && !demo) + shirts() + kidsOn() + girlsOn() + girlUp() + holds(nowOn()) + onScreen + eyesOn(), run = t && last ? runs(last) : [];
   if (P3.cv.parentNode !== tv) tv.prepend(P3.cv);
-  size3d(); if (P3.key !== key) { P3.key = key; P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.bags?.(big(leg_())); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.low = eyesOn(); P3.park.back = !!demo?.top; const v = t?.ump?.to > 1 ? { ...t, ump: null } : t;   /* the park only moves in on first; for a play at another bag it stays with the ball */ const v2 = onFire(last) ? { ...blow(v), hot: true } : blow(v); P3.park.play(v && inTrees(v) >= 0 ? { ...v2, leaf: inTrees(v) } : v2, t && r1(last.mph) + " MPH"); }
+  size3d(); if (P3.key !== key) { P3.key = key; if (P3.kidsUp) P3.park.girls?.(girlsOn(), girlUp()); P3.park.targets(derbyOn() && !demo ? blowAt(targets()) : []); P3.park.fence?.(closer() ? big(closer()) : 0, closer() + " FT"); P3.park.bags?.(big(leg_())); P3.park.men(menOn() && !demo ? blowAt(stand()) : [], KIT[shirts()]); P3.park.calm = still || !flying; P3.park.low = eyesOn(); P3.park.back = !!demo?.top; const v = t?.ump?.to > 1 ? { ...t, ump: null } : t;   /* the park only moves in on first; for a play at another bag it stays with the ball */ const v2 = !v ? v : onFire(last) ? { ...blow(v), hot: true } : { ...blow(v) }; P3.shot = null; if (v2) P3.shot = v2.shot = flying && !still && !demo && CUTAWAYS && db.cfg.cuts !== "off" ? cutFor(v) : null; P3.park.play(v && inTrees(v) >= 0 ? { ...v2, leaf: inTrees(v) } : v2, t && r1(last.mph) + " MPH"); }
   let told = false, encore = false, wide = tv.classList.contains("fly");
-  const go = () => {
-    raf = requestAnimationFrame(go); const now = performance.now(), gap = now - P3.last; if (flying && !anim) { anim = now; cheer(t); tv.classList.remove("show"); plan(); }
+  const go = () => { raf = requestAnimationFrame(go); try { step(); } catch (e) { cancelAnimationFrame(raf); drop3d(e.message); } };
+  const step = () => {
+    const now = performance.now(), gap = now - P3.last; if (flying && !anim) { anim = now; cheer(t); if (SOUNDS && !demo) foley({ ...t, shot: P3.shot }, run); tv.classList.remove("show"); plan(); }
     const s = flying && !still ? (now - anim) / 1000 : t ? t.secs + 90 : 0, busy = flying && !still && s < P3.park.length(t) + 2; if (tv.classList.contains("fly") !== wide) { wide = !wide; size3d(); } if (flying && !still && !encore && s >= P3.park.again(t)) { encore = true; cheer(t, .6); }
     if (!busy && gap < 62) return; P3.last = now;            /* between hits the crowd moves at an easy pace, to keep the phone cool */
     if (busy && s > .4 && gap < 250) {
-      P3.sum += gap; if (++P3.n >= 45) { const avg = P3.sum / P3.n; P3.n = P3.sum = 0; if (avg > 42 && P3.sides) { P3.slowSides = true; sides(); log(`The games on the other fields stopped: ${r0(1000 / avg)} pictures a second`); } else if (avg > 42) { if (++P3.level >= DETAIL.length) { P3.level = 0; return drop3d(`${r0(1000 / avg)} pictures a second on the lowest detail`, true); } log(`3D park detail down to ${P3.level + 1}, was ${r0(1000 / avg)} pictures a second`); size3d(); } }
+      P3.sum += gap; if (++P3.n >= 45) { const avg = P3.sum / P3.n; P3.n = P3.sum = 0; if (avg > 42 && P3.sides) { P3.slowSides = true; sides(); log(`The games on the other fields stopped: ${r0(1000 / avg)} pictures a second`); } else if (avg > 42) { if (++P3.level >= DETAIL.length && P3.kidsUp) { P3.level--; P3.kidsUp = false; store.set(OLDKIDS, true); P3.park.kids(null); P3.key = ""; log(`The drawn players are back: ${r0(1000 / avg)} pictures a second`); return field(); } if (P3.level >= DETAIL.length) { P3.level = 0; return drop3d(`${r0(1000 / avg)} pictures a second on the lowest detail`, true); } log(`3D park detail down to ${P3.level + 1}, was ${r0(1000 / avg)} pictures a second`); size3d(); } }
     }
-    try { P3.park.runners?.(blowAt(flying && !still && s < t.secs + .6 ? whereRun(run, s) : standing()).map(q => ({ ...q, kit: kitOf(q) }))); P3.park.frame(t ? Math.min(1, s / t.secs) : 0, s, now / 1000); } catch (e) { return drop3d(e.message); }
+    try { P3.park.runners?.(blowAt(flying && !still && s < t.secs + .6 ? whereRun(run, s) : standing()).map(q => ({ ...q, girl: asGirl(player(q.p)), kit: kitOf(q), tall: 58 - (onScreen ? YOUNGER[+onScreen]?.tall || 0 : 0) }))); P3.park.frame(t ? Math.min(1, s / t.secs) : 0, s, now / 1000); } catch (e) { return drop3d(e.message); }
     if (t && !told && s >= t.secs) { told = true; tell(); }
   }; go();
 }
@@ -2282,14 +2360,35 @@ async function openSound() {
   try {
     if (!SND.ac) { SND.ac = new AC(); SND.out = SND.ac.createDynamicsCompressor(); SND.out.connect(SND.ac.destination); }
     SND.ac.resume().catch(() => {});
-    if (!SND.buf.crowd) { SND.buf.crowd = SND.buf.roar = 1; for (const n of ["crowd", "roar"]) SND.buf[n] = await clip(n); }
+    if (!SND.buf.crowd) { SND.buf.crowd = SND.buf.roar = 1; for (const n of ["crowd", "roar"]) SND.buf[n] = await clip(n); if (SOUNDS) clip("field").then(b => { SND.buf.field = b; }).catch(e => log("No field sounds: " + (e && e.message))); }
     if (SND.bed || !SND.buf.crowd.duration || !tvOn || !soundOn()) return;
     const src = SND.ac.createBufferSource(), g = SND.ac.createGain(); src.buffer = SND.buf.crowd; src.loop = true; src.loopStart = 1; src.loopEnd = 19; g.gain.value = 0; g.gain.linearRampToValueAtTime(.22, SND.ac.currentTime + 1.5); src.connect(g).connect(SND.out); src.start(0, 1); SND.bed = { src, g };
   } catch (e) { SND.buf = {}; log("No crowd noise: " + (e && e.message)); }
 }
-function hush(secs = .3) { if (!SND.roar) return; const { src, g } = SND.roar, n = SND.ac.currentTime; g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, secs / 3); try { src.stop(n + secs * 2); } catch (e) {} SND.roar = null; }
+function hush(secs = .3) { for (const s of SND.play || []) try { s.stop(); } catch (e) {} SND.play = null; if (!SND.roar) return; const { src, g } = SND.roar, n = SND.ac.currentTime; g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, secs / 3); try { src.stop(n + secs * 2); } catch (e) {} SND.roar = null; }
 function closeSound() { if (!SND.ac) return; hush(.1); if (SND.bed) { try { SND.bed.src.stop(); } catch (e) {} SND.bed = null; } SND.ac.suspend().catch(() => {}); }
 /* It builds while the ball is in the air, roars if it clears the wall, and settles. A new hit cuts the old cheer short. */
+/* The sounds of the play: the ball into a glove, feet running, a kid sliding on the grass, a ball landing or off the fence. All in one small file, field.webm or .m4a: where each one starts and how long it is, in seconds.
+   Steps, leather, cloth and thuds are Kenney's (CC0, see sounds-license.txt); the pop, slide and fence are ours, made from noise and mixed with them. */
+const FOLEY = { pop: [[0.0,0.2],[0.26,0.2],[0.52,0.2],[0.78,0.2],[1.04,0.2],[1.3,0.2]], step: [[1.56,0.2],[1.82,0.2],[2.08,0.2],[2.34,0.2],[2.6,0.2]], dirt: [[2.86,0.18],[3.1,0.18],[3.34,0.18],[3.58,0.18]], turf: [[3.82,0.2],[4.08,0.2],[4.34,0.2],[4.6,0.2]], dive: [[4.86,0.7],[5.62,0.7],[6.38,0.7]], fence: [[7.14,0.6],[7.8,0.6]] };
+/* What's heard in a play and when: { k: which, t, v: how loud }. Read off the same moments that are drawn, so a pop is always a glove on the screen. */
+function noisesOf(t, run = []) {
+  const l = [], P = t.pts; if (P.length < 8) return l; const over = t.call === "over" || t.call === "foul", spd = k => Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]);
+  const lands = P.findIndex((p, k) => k > 12 && p[2] < .5); if (lands > 0 && !(t.hit <= lands) && (over || lands < t.at)) l.push({ k: "turf", t: lands * .01, v: .35 }); if (t.call === "wall" && t.hit > 0) l.push({ k: "fence", t: t.hit * .01, v: .6 });
+  if (over || t.at == null) return l;
+  if (t.at < P.length) l.push({ k: "pop", t: t.at * .01, v: t.caught ? .9 : P[t.at][2] < 2 ? .5 : .75 });
+  for (let j = t.at + 6; j < P.length - 1; j++) if (spd(j) > .16 && spd(j + 1) < .1) { const at = whereMen(t.men, j * .01).some(m => Math.hypot(m.x - P[j][0], m.y - P[j][1]) < 8); if (at && (!l.at(-1) || j * .01 - l.at(-1).t > .3)) l.push({ k: "pop", t: j * .01, v: 1 }); }
+  for (const a of t.acts || []) if (a.do === "dive") l.push({ k: "dive", t: a.t + .3, v: .8 });
+  const feet = (t0, t1, gap, k, v) => { for (let x = t0, i = 0; x < t1 && i < 40; x += gap * (.94 + (i * 7 % 5) * .03), i++) l.push({ k, t: x, v: v * (i % 2 ? 1 : .82) }); };
+  const me = run.find(r => r.me); if (me && me.path.length > 2) feet(.5, Math.min(me.path.at(-1)[0], t.secs + .3), .27, "dirt", .3);
+  const m = t.men?.[t.who]; if (m && Math.hypot(m.x1 - m.x0, m.y1 - m.y0) > 6) feet(m.t0 + .05, m.t1 - .08, .25, "step", .34);
+  return l.sort((a, b) => a.t - b.t);
+}
+const lastTake = {}, takeOf = k => { const n = FOLEY[k].length; let i; do i = Math.floor(Math.random() * n); while (n > 1 && i === lastTake[k]); lastTake[k] = i; return FOLEY[k][i]; };
+function foley(t, run) {
+  const b = SND.buf.field; if (!b?.duration || !SND.bed) return; const n = SND.ac.currentTime; SND.play = [];
+  for (const q of noisesOf(t, run)) { const [at, len] = takeOf(q.k), src = SND.ac.createBufferSource(), g = SND.ac.createGain(), near = t.shot && q.t > t.shot.t0 && q.t < t.shot.t1 ? 1.5 : 1; src.buffer = b; src.playbackRate.value = .93 + Math.random() * .14; g.gain.value = q.v * near * .8 * (.88 + Math.random() * .2); src.connect(g).connect(SND.out); src.start(n + q.t, at, len + .02); SND.play.push(src); }
+}
 function cheer(t, k = 1) {
   if (!SND.bed || !t) return; hush(); branches(inTrees(t)); const n = SND.ac.currentTime, g = SND.bed.g.gain, at = t.cut < Infinity ? t.cut * .01 : (t.score ? t.marks[0].i : t.crest != null ? t.crest * 100 : t.hit ?? t.pts.length - 1) * .01, top = Math.max(...t.pts.map(p => p[2])), big = t.call === "over", peak = big ? .8 : t.call === "wall" || t.score || t.base > 1 ? .65 : t.call === "foul" ? .28 : Math.min(.5, .24 + top / 160);
   g.cancelScheduledValues(n); g.setValueAtTime(Math.max(.05, g.value), n); g.linearRampToValueAtTime(peak, n + Math.max(.3, at)); g.setTargetAtTime(.22, n + at + (big ? 4 : .4), big ? 1.4 : .8);
@@ -2464,13 +2563,15 @@ function roster() {
 }
 const localDay = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
 let who_ = null;   /* whose sheet is open */
-function editPlayer(id, draft, old, team, lvl, then) {
+/* What the open form says: a girl, a boy, or nothing when the choice isn't there. */
+const girlNow = () => { const b = $('#pgirl [aria-pressed="true"]'); return b ? !!b.dataset.pgirl : undefined; };
+function editPlayer(id, draft, old, team, lvl, then, girl) {
   const p = player(id); who_ = id;
   sheet(`<h2 style="margin-top:0">${p ? esc(p.name) : "Add a player"}</h2><label><span>First name or nickname</span><input id="pname" maxlength="16" required autocomplete="off" value="${esc(draft || p?.name || "")}"></label>
   ${p ? `<div class="lab" style="margin-top:14px"><b>Bats</b></div>${batsOf(p).map(b => batRow(p, b, "data-editbat")).join("")}<button type="button" class="full addbat" data-editbat="">Add a bat</button>` : ""}${p && !p.o && db.players.filter(q => !q.o).length > 1 ? `<button type="button" class="txt full" data-joinpick="${p.id}">On the list twice? Join them</button>` : ""}
-  <div class="pick2" style="margin-top:14px"><label><span>Birth date</span><input id="pborn" type="date" min="1930-01-01" max="${localDay(Date.now())}" autocomplete="off" value="${esc(old ?? p?.born ?? "")}"></label>${p?.o ? "" : `<label><span>Level</span><input id="plevel" maxlength="24" autocomplete="off" placeholder="Majors" value="${esc(lvl ?? p?.level ?? "")}"></label>`}</div>${teamPick(team ?? teamOf(p)?.id, p?.o)}<p class="dim small">${p?.age && !p.born ? `Age ${p.age} stays until you pick a birth date. ` : ""}Birth date, level and team are optional. The date stays on this phone; coaches see only the age.${p?.o ? "" : " The level shows on their own page."}${teams().some(t => t.on) && !p?.o ? " Anyone on a shared team shows on both coaches' phones." : ""}</p>${btns(p ? "Save" : "Add", p && !p.o ? `${running() && tonight()?.some(x => x.p === p.id) && tonight().length > 1 ? `<button type="button" data-kidout="${p.id}">Just left for tonight</button>` : ""}<button type="button" class="warn" data-del="${p.id}">${sure === p.id ? of(p.id).length ? `Tap again. ${plural(of(p.id).length, "hit stays", "hits stay")} saved under Team` : "Tap again to take them off" : "Remove"}</button>` : "")}`, () => {
+  <div class="pick2" style="margin-top:14px"><label><span>Birth date</span><input id="pborn" type="date" min="1930-01-01" max="${localDay(Date.now())}" autocomplete="off" value="${esc(old ?? p?.born ?? "")}"></label>${p?.o ? "" : `<label><span>Level</span><input id="plevel" maxlength="24" autocomplete="off" placeholder="Majors" value="${esc(lvl ?? p?.level ?? "")}"></label>`}</div>${girlsOn() ? `<div class="lab" style="margin-top:14px"><b>Who bats as them</b><span>On the screen</span></div><div class="seg" id="pgirl" role="group" aria-label="Who bats as them">${[["", "Boy"], ["1", "Girl"]].map(([v, n]) => `<button type="button" data-pgirl="${v}" aria-pressed="${!!v === !!(girl ?? p?.girl)}">${n}</button>`).join("")}</div>` : ""}${teamPick(team ?? teamOf(p)?.id, p?.o)}<p class="dim small">${p?.age && !p.born ? `Age ${p.age} stays until you pick a birth date. ` : ""}Birth date, level and team are optional. The date stays on this phone; coaches see only the age.${p?.o ? "" : " The level shows on their own page."}${teams().some(t => t.on) && !p?.o ? " Anyone on a shared team shows on both coaches' phones." : ""}</p>${btns(p ? "Save" : "Add", p && !p.o ? `${running() && tonight()?.some(x => x.p === p.id) && tonight().length > 1 ? `<button type="button" data-kidout="${p.id}">Just left for tonight</button>` : ""}<button type="button" class="warn" data-del="${p.id}">${sure === p.id ? of(p.id).length ? `Tap again. ${plural(of(p.id).length, "hit stays", "hits stay")} saved under Team` : "Tap again to take them off" : "Remove"}</button>` : "")}`, () => {
     const n = $("#pname").value.trim(); if (!n) return; const born = $("#pborn").value, age = born ? yrs(born) : 0; if (born && !(age >= 1 && age <= 99)) return say("That birth date doesn't look right. Tap Edit and pick it again.");
-    const q = p || { id: uid() }; q.name = n; { const l = $("#plevel")?.value.trim().replace(/\s+/g, " "); if (l) q.level = l; else if (l === "") delete q.level; } if (born) { q.born = born; q.age = age; } else if (q.born) { delete q.born; delete q.age; } if (!q.o) { const pick = $("#pteam"), on = pick && pick.value !== "new" ? pick.value || null : teamId($("#pnew").value); if (q.team && q.team !== on) offTeam(q); if (on) q.team = on; else delete q.team; } if (!p) { db.players.push(q); db.up = db.up || q.id; } save(); shut(); draw(); then?.(q);
+    const q = p || { id: uid() }; q.name = n; { const g = girlNow(); if (g) q.girl = true; else if (g === false) delete q.girl; } { const l = $("#plevel")?.value.trim().replace(/\s+/g, " "); if (l) q.level = l; else if (l === "") delete q.level; } if (born) { q.born = born; q.age = age; } else if (q.born) { delete q.born; delete q.age; } if (!q.o) { const pick = $("#pteam"), on = pick && pick.value !== "new" ? pick.value || null : teamId($("#pnew").value); if (q.team && q.team !== on) offTeam(q); if (on) q.team = on; else delete q.team; } if (!p) { db.players.push(q); db.up = db.up || q.id; } save(); shut(); draw(); then?.(q);
   });
 }
 const batRow = (p, b, attr) => `<button type="button" class="batrow" ${attr}="${b.id}"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 34 31 7a4 4 0 0 1 5 5L10 36z"/><path d="M5 32l6 6"/></svg><span><b>${esc(b.n)}</b><small>${esc([same(b.m || "", b.n) ? "" : b.m, b.z].filter(Boolean).join(", ") || "No make or size yet")}</small></span><em class="${b.k === "USA" ? "usa" : ""}">${b.k}</em></button>`;
@@ -2683,6 +2784,7 @@ const act = {
   },
   nightover() { endRound(); over = null; if (tonight()) db.tonight.over = Date.now(); tab = "home"; save(); shut(); draw(); scrollTo(0, 0); if (ofSession().rounds.length) countSheet(); },
   reopen() { if (db.tonight) delete db.tonight.over; tab = "hit"; save(); draw(); scrollTo(0, 0); },
+  loose: () => looseSheet(), looseno() { log(`${loose().length} waiting hits thrown out by hand`); delete db.loose; save(); shut(); draw(); },
   undo() { const h = lastMine(db.up); if (h) { gameBack(h); TS.dead(db, h); db.hits = db.hits.filter(x => x !== h); save(); draw(); } },
   move() { const h = lastMine(db.up); if (h) whose(h.n || null, h); },
   kidin: () => kidIn(), kidout: () => kidOut(), setlevels() { levelling.clear(); setLevels(); }, kids() { kidsDay = kidOpen = null; kidsLvl = ""; kidsView = "group"; pairOf = []; tab = "kids"; draw(); scrollTo(0, 0); }, sharekids: shareKids, kidlink: () => copy(kidLink(), "Copied. Paste it into a text."),
@@ -2748,7 +2850,7 @@ const act = {
 /* One setting changes: from a list, a row of choices or a switch. */
 const stay = () => { const y = window.scrollY; draw(); if (!tvOn) scrollTo(0, y); };
 function setCfg(k, v) {
-  db.cfg[k] = k === "ft" ? +v : v; if (k === "ft") r10?.setTee(+v); if (k === "ack" && r10) r10.oldAck = v === "old"; if (k === "real") store.set(SLOW, false); save(); if (k === "kids" || k === "runs") kept = null; if (k === "field") stay(); if (k === "nextdoor" && P3.park) kids3d();
+  db.cfg[k] = k === "ft" ? +v : v; if (k === "ft") r10?.setTee(+v); if (k === "ack" && r10) r10.oldAck = v === "old"; if (k === "real") { store.set(SLOW, false); store.set(OLDKIDS, false); } save(); if (k === "kids" || k === "runs") kept = null; if (k === "field") stay();
   if (k === "turn") { if (stayWide()) goWide(); else if (canTurn) { lockWide(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } }
 }
 const pickCfg = (k, v) => { setCfg(k, v); stay(); };
@@ -2772,6 +2874,7 @@ document.addEventListener("click", e => {
   else if (d.klv != null) { kidsLvl = d.klv; draw(); }
   else if (d.kview) { kidsView = d.kview; kidsLvl = ""; draw(); scrollTo(0, 0); }
   else if (d.lset) { const [id, l] = d.lset.split("|"), p = player(id); if (p && !p.o) { p.level = l; save(); draw(); setLevels(); } }
+  else if (d.pgirl != null) for (const q of $("#pgirl").children) q.setAttribute("aria-pressed", q === b);
   else if (d.kday != null) { kidsDay = d.kday; draw(); }
   else if (d.kc != null) { if (d.kc && !kidOpen) { kidBack = scrollY; if (kidsView === "group") kidsDay = pairNow; } const back = !d.kc && kidOpen; kidOpen = d.kc || null; draw(); scrollTo(0, back ? kidBack : 0); }
   else if (d.fit != null) { kidsView = "group"; kidsLvl = d.fit; kidOpen = null; draw(); scrollTo(0, 0); }
@@ -2789,7 +2892,7 @@ document.addEventListener("click", e => {
   else if (d.batopen) batOpen(d.batopen);
   else if (d.batback) batUndo();
   else if (d.bats) batsOf(player(d.bats)).length ? batSheet(d.bats) : batForm(d.bats);
-  else if (d.editbat != null) { const id = who_, k = [$("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value]; batForm(id, d.editbat || null, () => editPlayer(id, ...k)); }
+  else if (d.editbat != null) { const id = who_, k = [$("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value, undefined, girlNow()]; batForm(id, d.editbat || null, () => editPlayer(id, ...k)); }
   else if (d.sheetdo) sheetDo[d.sheetdo]?.(d.v, b);
   else if (d.by) { topBy = d.by; draw(); }
   else if (d.top) { const hit = tab === "hit", kid = tab === "kids" && kidOpen, p = kid || (hit ? db.up : look), s = kid ? "day:" + (kidCards(kidsDay ?? nightDays()[0]).some(x => x.p.id === kid) ? kidsDay ?? nightDays()[0] : "") : hit ? cur()?.id : topNight(p); if (p && s) startReel(p, s, d.top === "all" ? null : d.top); }
@@ -2819,12 +2922,13 @@ document.addEventListener("click", e => {
   else if (d.wfl) { const w = watches().find(w => w.id === d.wfl); if (!w || !feed) return; feed.flick(w.id, !w.on).catch(() => {}).then(() => draw()); draw(); }
   else if (d.wrm) { if (sure !== d.wrm) { sure = d.wrm; draw(); } else { sure = null; feed?.remove(d.wrm).then(() => draw(), () => say("No signal right now, so it's still added. Try again in a moment.")); } }
   else if (d.noteam) { if (teams().find(t => t.id === d.noteam)?.on) return; for (const p of db.players) if (p.team === d.noteam) delete p.team; db.teams = teams().filter(t => t.id !== d.noteam); save(); shut(); draw(); }
-  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value); } else { const gone = player(d.del); if (!gone || gone.o) return; offTeam(gone); keepOff(gone); if (db.aside && !(db.aside = db.aside.filter(h => h.p !== gone.id)).length) delete db.aside; const off = gone.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); for (const x of [...db.players, ...db.hits]) if (x.bo === d.del) { delete x.bo; delete x.bid; } db.rounds = (db.rounds || []).filter(r => r.p !== d.del); if (db.up === d.del) db.up = null; sure = null; save(); shut(); draw(); } }
+  else if (d.del) { if (sure !== d.del) { sure = d.del; editPlayer(d.del, $("#pname").value, $("#pborn").value, $("#pteam")?.value, $("#plevel")?.value, undefined, girlNow()); } else { const gone = player(d.del); if (!gone || gone.o) return; offTeam(gone); keepOff(gone); if (db.aside && !(db.aside = db.aside.filter(h => h.p !== gone.id)).length) delete db.aside; const off = gone.web; if (off?.tried) db.gone = [...(db.gone || []), off.c]; db.players = db.players.filter(p => p.id !== d.del); db.hits = db.hits.filter(h => h.p !== d.del); for (const x of [...db.players, ...db.hits]) if (x.bo === d.del) { delete x.bo; delete x.bid; } db.rounds = (db.rounds || []).filter(r => r.p !== d.del); if (live.swinger === d.del) live.swinger = null; if (db.tonight?.who) { const q = nextUp(d.del), w = db.tonight.who.filter(x => x.p !== d.del); if (db.up === d.del) db.up = w.some(x => x.p === q) ? q : w[0]?.p || null; if (w.length) db.tonight.who = w; else delete db.tonight; } else if (db.up === d.del) db.up = null; if (hot && !player(hot.p) && hot !== demo) { hot = null; anim = 0; } sure = null; save(); shut(); draw(); } }
   else if (d.joinpick) { const id = d.joinpick, l = db.players.filter(q => q.id !== id && !q.o); sheet(`<h2 style="margin-top:0">Who's the same kid as ${esc(player(id).name)}?</h2>${kidBars(l, q => `data-twin="${id}|${q}"`)}<button type="button" data-act="shut">Close</button>`, shut); }
   else if (d.twin) askJoin(...d.twin.split("|"), !$("#sheet").hidden && $("#sheet .tally") ? countSheet : null);
   else if (d.join) { const back = sheetBack, n = joinKids(...d.join.split("|")); shut(); draw(); if (back && n) back(); else say(n ? `Joined. ${player(joined.id).name} has all ${plural(n, "hit", "hits")} now.` : "They couldn't be joined, so nothing changed."); }
   else if (d.notwin) { const back = sheetBack; db.notwins = [...new Set([...(db.notwins || []), ...d.notwin.split("|")])]; save(); shut(); draw(); if (back) back(); }
   else if (d.tally != null) tallyKid(d.tally);
+  else if (d.loose) { const n = giveLoose(d.loose), p = player(d.loose); shut(); draw(); if (n) say(`${plural(n, "hit", "hits")} went to ${p.name}.`); }
   else if (d.wh) { const [h, p] = d.wh.split("|"), x = db.hits.find(x => x.id === h); if (!x) return draw(); delete x.q; if (x.nx && x.p !== p) nextWas(x, p); else if (x.p !== p) moveHit(x, p); else { delete x.nx; save(); } draw(); }
   else if (d.mv) { const [h, p] = d.mv.split("|"); moveHit(db.hits.find(x => x.id === h), p); shut(); draw(); }
 });
@@ -3016,5 +3120,5 @@ cover();
 if (!framed && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 window.claude?.hot?.snapshot?.(() => ({ name: $("#pname")?.value || "" }));
 window.claude?.hot?.ready?.(d => { if (d && d.name) editPlayer(null, d.name); });
-if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ open: (t, p) => { tab = t; part_ = p || null; draw(); }, night, skyNow, picOf, nextSky, setSky, looks3d, SPIN, oneHit, localDay, FIELD, where_: dir, bestFive: best, get demo_() { return demo; }, fly, flew, trip, ride, play, get SINCE() { return SINCE; }, set SINCE(v) { SINCE = v; memo.clear(); trips.clear(); rides.clear(); plays.clear(); }, onFire, hotLine, watchGame, shirts, batSide, cast, kitOf, outTimes, outsAt, midPlay, basesNow, basesSay, get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, seeing, readBox, watchNight, watchHit, popsOf, coachNight, improved, groupNeeds, goodWord, coachText, basesAfter, runsFor, inning, atBat, sideUp, sideOut, outsNow, runsBy, did, batted, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, young, playAs, leg_, DIA, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, log, takeIn, save, joinKids, twins, counted, ofSession, player, setAside, putBack, keepOff, backOn, kidCards, unshared, link, tally: countSheet, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
+if (typeof globalThis.__test === "object") Object.defineProperties(globalThis.__test, Object.getOwnPropertyDescriptors({ open: (t, p) => { tab = t; part_ = p || null; draw(); }, night, skyNow, picOf, nextSky, setSky, looks3d, SPIN, oneHit, localDay, FIELD, where_: dir, bestFive: best, get demo_() { return demo; }, fly, flew, trip, ride, play, get SINCE() { return SINCE; }, noisesOf, takeOf, FOLEY, cutFor, get KIDS() { return KIDS; }, set KIDS(v) { KIDS = v; plays.clear(); }, get SMART() { return SMART; }, set SMART(v) { SMART = kidWay = v; plays.clear(); }, set CUTAWAYS(v) { CUTAWAYS = v; }, get kidWay() { return kidWay; }, RUNS, set SINCE(v) { SINCE = v; memo.clear(); trips.clear(); rides.clear(); plays.clear(); }, onFire, hotLine, watchGame, shirts, batSide, cast, kitOf, outTimes, outsAt, midPlay, basesNow, basesSay, get shrinks() { return shrinks; }, set shrinks(v) { shrinks = v; }, parksReady, closer, realAt, clocked, get sizeNow() { return sizeNow; }, clockLeft, setKind, derbyKind, shape, blow, get touring() { return touring; }, order, place, moveRound, turnOf, of, seeing, readBox, watchNight, watchHit, popsOf, coachNight, improved, groupNeeds, goodWord, coachText, basesAfter, runsFor, inning, atBat, sideUp, sideOut, outsNow, runsBy, did, batted, whereRun, standing, NINE, kidsOn, watchNight, watchHit, watchSaved, get feed() { return feed; }, profile, score, coming, nextUp, byBat, buckets, batKey, round, merge, recap, recapText, spec3d, parkKey, CITIES, shown, trip, ride, show, targets, turnOf, bestTurn, ranks, play, stand, young, playAs, leg_, DIA, line, menOn, gameOn, gameLine, lap, nextUp, roundsOf, openRound, mayUndo, quietRound, tonight, derby, wallAt, mini3d, SAMPLE, get demo() { return demo; }, get db() { return db; }, set db(v) { db = v; }, act, live, flight, sum, pair, board, addHit, chart, park3d, fly, of, connect, heard, draw, log, takeIn, save, joinKids, twins, counted, ofSession, player, setAside, putBack, keepOff, backOn, kidCards, unshared, link, tally: countSheet, why, get fake() { return fake; }, get r10() { return r10; }, logText, session, blank }));
 }

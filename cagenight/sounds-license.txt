@@ -1,0 +1,8 @@
+Sounds in field.webm and field.m4a
+
+Footsteps, soft hits, punches and light metal: "Impact Sounds" by Kenney (www.kenney.nl), CC0 1.0.
+Leather and cloth: "RPG Audio" by Kenney (www.kenney.nl), CC0 1.0.
+Both taken from the npm package game-sound-effects 0.2.6, which passes them on under CC0 1.0.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+
+The glove pop, the slide and the fence are made for this app out of noise and tones, mixed with the sounds above, and are CC0 too.
