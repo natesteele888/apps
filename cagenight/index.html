@@ -363,6 +363,12 @@ a.tcoach{display:block;box-sizing:border-box;margin:8px 0 0;padding:11px 14px;bo
 .rd{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.rd>div{display:grid;justify-items:center;gap:2px;padding:12px 8px;border-radius:14px;background:rgba(255,255,255,.05);border:2px solid transparent;text-align:center}.rd>div.on{border-color:#f2c81e}.rd b{font-size:2.6rem;line-height:1}.rd small{opacity:.8}
 .tl2 b{font:400 56px/1 var(--num);letter-spacing:.02em}.tl2 span{font-weight:600}#app .pick2 input[type=number]{font-size:20px}
 #tv .mvd{width:.26em;height:.26em;border-radius:50%;background:#ffb020;margin:-.1em 0 0 .1em;flex:none}
+/* flying around the park: only the picture, Done, and the keys under one thumb */
+#tv.drone>:not(canvas):not(.flykeys){display:none!important}#tv.drone canvas{touch-action:none;cursor:grab}
+.flykeys{position:absolute;inset:0;pointer-events:none;z-index:6}.flykeys button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;min-height:56px;padding:8px 16px;border-radius:12px;background:rgba(13,31,60,.82);border:1px solid rgba(255,255,255,.22);color:var(--text);font:600 17px/1.1 var(--body)}
+.flykeys .flyend{position:absolute;width:96px;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));background:var(--blue)}.flykeys p{position:absolute;left:12px;right:120px;top:calc(18px + env(safe-area-inset-top));margin:0;font:600 17px/1.35 var(--body);text-shadow:0 1px 6px #000}
+.flykeys .flypad{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));display:grid;width:250px;grid-template-columns:92px 150px;gap:8px}.flykeys .flypad button{width:100%}.flykeys .flypad .f{background:var(--blue)}.flykeys button:active{filter:brightness(1.35)}
+.aimhint{margin:0;font:600 17px/1.3 var(--body);text-align:center;text-shadow:0 1px 6px #000}#tv.fly .aimhint{display:none}
 /* ---------- the 1995 field only: score, count, bases and hit numbers dressed like a mid-nineties TV ball game ----------
    S_tv() puts .y95 on #tv when the park's own number is 4. Our own design: slanted type with a hard black shadow, blue and red
    plates with bright edges, yellow numbers. Nothing here moves a box that plan() or the camera measures by more than its edges. */
