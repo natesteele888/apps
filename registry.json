@@ -1,6 +1,6 @@
 {
   "about": "The one list of Nathan's apps. Live links, which apps show where, and each app's App Store listing (text, highlights, screenshots) all come from here. Edit listings and icons in the Toolbox; the sync job copies them here. Don't hand-edit text in store/index.html.",
-  "updated": "2026-12-30",
+  "updated": "2027-01-02",
   "toolbox": "https://natesteele888.github.io/apps/toolbox/",
   "store": "https://natesteele888.github.io/apps/store/",
   "apps": [
@@ -766,31 +766,31 @@
         ],
         "autoShots": [],
         "latest": {
-          "d": "Dec 30, 2026",
-          "t": "Bring the called-off game fix in with the computer calendar; versions 20261230b",
-          "url": "https://github.com/natesteele888/lybs-ballclub/commit/c00f47a3dec89d5da7c9864455601da7c6a51052"
+          "d": "Jan 2, 2027",
+          "t": "10U softball sees the Minors drills written for both sports, in softball's words; the live site no longer carries the repo's dot folders or the database rules file; versions 202701",
+          "url": "https://github.com/natesteele888/lybs-ballclub/commit/e0683a2af910b1d99707f4656f878624592792cf"
         },
-        "version": "1.55.1",
+        "version": "1.55.5",
         "history": [
+          {
+            "v": "1.55.5",
+            "t": "10U softball sees the Minors drills written for both sports, in softball's words; the live site no longer carries the repo's dot folders or the database rules file; versions 202701"
+          },
+          {
+            "v": "1.55.4",
+            "t": "Softball plays its own league's rules in the Coaching tab: level rules, drills, family booklets and quizzes follow North Central Mass Softball, not the baseball league; versions 20"
+          },
+          {
+            "v": "1.55.3",
+            "t": "Only an access admin makes a coach: a team's coach can still let a parent in, never a coach"
+          },
+          {
+            "v": "1.55.2",
+            "t": "Powell Field and Marshall Softball Field: new field names, old typed names still find them"
+          },
           {
             "v": "1.55.1",
             "t": "Bring the called-off game fix in with the computer calendar; versions 20261230b"
-          },
-          {
-            "v": "1.55.0",
-            "t": "A called-off game can't come back over a practice, by hand or through a swap; new block times that would stack two bookings are caught"
-          },
-          {
-            "v": "1.54.9",
-            "t": "The overlap fix under the computer calendar, together; versions 20261230b"
-          },
-          {
-            "v": "1.54.8",
-            "t": "Overlap screen test reads the same on the coming computer calendar"
-          },
-          {
-            "v": "1.54.7",
-            "t": "Bookings that overlap on one field block each other, also at the same second: a count per field and day in the rules, the board, moves, loaded games and called-off games covered; v"
           }
         ],
         "caps": [
